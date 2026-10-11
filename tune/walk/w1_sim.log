@@ -1,0 +1,33 @@
+[INFO] [launch]: All log files can be found below /root/.ros/log/2026-10-09-18-38-50-428419-wj-OMEN-by-HP-Gaming-Laptop-16-n0xxx-25
+[INFO] [launch]: Default logging verbosity is set to INFO
+[INFO] [robot_state_publisher-1]: process started with pid [85]
+[INFO] [ackermann_twist_adapter.py-2]: process started with pid [87]
+[INFO] [gzserver-3]: process started with pid [89]
+[INFO] [gzclient-4]: process started with pid [91]
+[INFO] [spawn_entity.py-5]: process started with pid [158]
+[gzserver-3] ALSA lib confmisc.c:855:(parse_card) cannot find card '0'
+[gzserver-3] ALSA lib conf.c:5182:(_snd_config_evaluate) function snd_func_card_inum returned error: No such file or directory
+[gzserver-3] ALSA lib confmisc.c:422:(snd_func_concat) error evaluating strings
+[gzserver-3] ALSA lib conf.c:5182:(_snd_config_evaluate) function snd_func_concat returned error: No such file or directory
+[gzserver-3] ALSA lib confmisc.c:1334:(snd_func_refer) error evaluating name
+[gzserver-3] ALSA lib conf.c:5182:(_snd_config_evaluate) function snd_func_refer returned error: No such file or directory
+[gzserver-3] ALSA lib conf.c:5705:(snd_config_expand) Evaluate error: No such file or directory
+[gzserver-3] ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM default
+[gzserver-3] AL lib: (EE) ALCplaybackAlsa_open: Could not open playback device 'default': No such file or directory
+[gzserver-3] [INFO] [1791538734.900648624] [gazebo_ros_depth_camera_sensor]: Publishing camera info to [/rgb/camera_info]
+[gzserver-3] [INFO] [1791538734.902147871] [gazebo_ros_depth_camera_sensor]: Publishing depth camera info to [/depth_camera/depth/camera_info]
+[gzserver-3] [INFO] [1791538734.902559922] [gazebo_ros_depth_camera_sensor]: Publishing pointcloud to [/depth/points]
+[INFO] [rviz2-6]: process started with pid [268]
+[rviz2-6] QStandardPaths: XDG_RUNTIME_DIR not set, defaulting to '/tmp/runtime-root'
+[INFO] [spawn_entity.py-5]: process has finished cleanly [pid 158]
+[gzserver-3] [WARN] [1791538735.333776607] [limo_ackermann_controller]: Steering wheel joint [steering_wheel_joint] not found.
+[gzserver-3] [INFO] [1791538735.335087323] [limo_ackermann_controller]: Subscribed to [/ackermann_controller/cmd_vel]
+[gzserver-3] [INFO] [1791538735.337595487] [limo_ackermann_controller]: Advertise odometry on [/odom]
+[gzserver-3] [INFO] [1791538735.340299136] [limo_ackermann_controller]: Publishing odom transforms between [odom] and [base_link]
+[gzserver-3] [INFO] [1791538735.350912595] [limo_ackermann_joint_states]: Going to publish joint [front_left_steer_joint]
+[gzserver-3] [INFO] [1791538735.350978231] [limo_ackermann_joint_states]: Going to publish joint [front_right_steer_joint]
+[gzserver-3] [INFO] [1791538735.350987138] [limo_ackermann_joint_states]: Going to publish joint [front_left_wheel_joint]
+[gzserver-3] [INFO] [1791538735.350993600] [limo_ackermann_joint_states]: Going to publish joint [front_right_wheel_joint]
+[gzserver-3] [INFO] [1791538735.350999772] [limo_ackermann_joint_states]: Going to publish joint [rear_left_wheel_joint]
+[gzserver-3] [INFO] [1791538735.351006635] [limo_ackermann_joint_states]: Going to publish joint [rear_right_wheel_joint]
+[ERROR] [gzserver-3]: process has died [pid 89, exit code -9, cmd 'gzserver /home/wj/LIMO_GAZEBO/ws_limo_humble/install/limo_car/share/limo_car/worlds/roboracer/ifac_roboracer.world -slibgazebo_ros_init.so -slibgazebo_ros_factory.so -slibgazebo_ros_force_system.so'].

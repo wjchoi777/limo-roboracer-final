@@ -1,0 +1,8 @@
+g_m28|--race_margin 0.28
+g_m32|--race_margin 0.32
+g_m36|--race_margin 0.36
+g_m40|--race_margin 0.40
+g_pp780|--race_margin 0.26 --path_points 780
+g_pp820|--race_margin 0.26 --path_points 820
+g_pp850|--race_margin 0.26 --path_points 850
+g_m32pp820|--race_margin 0.32 --path_points 820

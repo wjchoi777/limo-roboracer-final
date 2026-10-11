@@ -1,0 +1,8 @@
+[INFO] [1791354401.937799341] [race_node_complete]: loading map /home/wj/LIMO_GAZEBO/ws_limo_humble/maps/track_newmap.yaml
+[INFO] [1791354401.943285944] [race_node_complete]: loaded 266 real wall boxes from world file
+[INFO] [1791354402.201404270] [race_node_complete]: path ready: 400 points, length 41.93 m, max speed 0.50 m/s, min speed 0.35 m/s, max |kappa|=1.707, min real-wall clearance on path=0.204 m
+[INFO] [1791354419.913098664] [race_node_complete]: lap 1 time: 17.67 s
+[INFO] [1791354505.382194060] [race_node_complete]: lap 2 time: 85.47 s
+[INFO] [1791354590.929458547] [race_node_complete]: lap 3 time: 85.55 s
+[INFO] [1791354676.376926085] [race_node_complete]: lap 4 time: 85.45 s
+[INFO] [1791354761.824644055] [race_node_complete]: lap 5 time: 85.45 s

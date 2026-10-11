@@ -1,0 +1,6 @@
+b_m26_pp600|--race_margin 0.26 --path_points 600
+b_m26_pp800|--race_margin 0.26 --path_points 800
+b_m26_rs05|--race_margin 0.26 --recenter_smooth 0.05
+b_m26_rr3|--race_margin 0.26 --recenter_rounds 3
+b_m26_rr0|--race_margin 0.26 --recenter_rounds 0
+b_m22|--race_margin 0.22
