@@ -5,71 +5,59 @@ LIMO / RoboRacer Gazebo (ROS 2 Humble) 중간시험 워크스페이스.
 
 ## 시험 실행 순서
 
-글로벌 패스는 `complete/global_path.npz` 에 미리 계산돼 있습니다. 시험장에서는 계산하지 않습니다.
+맵(`maps/`)과 `complete/global_path.npz` 는 저장소에 **없습니다**. 규정상 시험장에서 매핑부터 다시 만듭니다.
+옛 맵과 옛 패스는 `/home/wj/LIMO_GAZEBO_old_maps/` 로 옮겨뒀습니다.
 
-0. 호스트 터미널 (1회)
+요약: 시뮬 실행 → `python3 complete/mapping.py` → teleop 한 바퀴 → Ctrl+C(궤적·맵 자동 저장)
+→ `python3 complete/precompute_path.py` → `python3 complete/race_node.py` → `go`
 
-   ```bash
-   xhost +SI:localuser:root
-   docker restart limo_gazebo_humble
-   sleep 10
-   docker exec limo_gazebo_humble bash -lc 'rm -f /dev/shm/fastrtps_*'
-   ```
-
-1. 터미널 A — 시뮬레이터
-
-   ```bash
-   docker exec -it limo_gazebo_humble bash
-   source /opt/ros/humble/setup.bash && cd /home/wj/LIMO_GAZEBO/ws_limo_humble && source install/setup.bash
-   # Q1
-   ros2 launch limo_car roboracer_sim.launch.py spawn_y:=0.48
-   # Q2 (위 대신)
-   ros2 launch limo_car roboracer_sim.launch.py spawn_y:=0.48 \
-     world:=/home/wj/LIMO_GAZEBO/ws_limo_humble/worlds_q2/ifac_roboracer_obstacles_1.world
-   ```
-
-2. 터미널 B — 주행 (Q1, Q2 동일)
-
-   ```bash
-   docker exec -it limo_gazebo_humble bash
-   source /opt/ros/humble/setup.bash && cd /home/wj/LIMO_GAZEBO/ws_limo_humble && source install/setup.bash
-   python3 complete/race_node.py
-   go
-   ```
-
-3. 재시도할 때는 시뮬레이터도 반드시 재시작 (노드만 Ctrl+C 하면 Gazebo 플러그인이 마지막 속도 명령을 유지합니다)
-
-   ```bash
-   docker exec limo_gazebo_humble bash -lc 'pkill -9 -f gzserver; pkill -9 -f gzclient; pkill -9 -f rviz2; pkill -9 -f race_node.py'
-   docker restart limo_gazebo_humble
-   sleep 10
-   docker exec limo_gazebo_humble bash -lc 'rm -f /dev/shm/fastrtps_*'
-   ```
-
-   그 다음 1), 2) 만 다시.
+명령어 전문은 [tune/EXAM_STEPS.md](tune/EXAM_STEPS.md) 에 있습니다.
 
 ## 기록
 
 ### Q1 — 장애물 없는 트랙 1랩
 
-- 글로벌 패스 800 points, 길이 43.28 m, max speed 1.00 m/s
-- 랩 타임 43.9 ~ 45.2 s
-- 패스 로드 0.05 s, 노드 기동 0.20 s
-- 실행: `complete/race_node.py` + `roboracer_sim.launch.py spawn_y:=0.48`
+- 옛 맵(`spawn_y:=0.48` 주행): 800 points, 길이 43.28 m, 랩 43.9 ~ 45.2 s
+- 2026-10-15 리허설, 새 맵 + 기본 스폰: 길이 42.85 m, 랩 43.96 s (2회 동일), 충돌 0
+- 패스 로드 0.06 s, 노드 기동 0.21 s
+- 실행: `complete/race_node.py` + `roboracer_sim.launch.py` (스폰 인자 없음)
 
-### Q2 — 장애물 월드
+### 경로 생성 — 주행 궤적 시드 + 후보 자동 선택 (2026-10-16)
 
-- 월드: `worlds_q2/ifac_roboracer_obstacles_1.world` (장애물 배치 변형들은 `worlds_q2/test_*.world`)
-- 주행 노드는 Q1 과 동일 (`complete/race_node.py`)
-- 정상 동작 확인: 장애물마다 `obstacle on path idx ...: pass left/right` 로그가 떠야 함
+`complete/mapping.py` 가 Cartographer 와 함께 `/odom` 을 기록하고, Ctrl+C 시 맵·궤적 저장과
+경로 생성까지 자동으로 잇습니다. `precompute_path.py` 는 그 궤적을 시드로 삼아
+3가지 변형(평활화 15/0/25 × 재중심화 2/2/3)으로 경로를 만들고 차체 여유·곡률·랩타임
+순으로 가장 좋은 것을 고른 뒤 **PASS / RETRY** 를 출력합니다.
+
+| 맵 | 선택된 경로 차체 여유 | max \|kappa\| | 판정 |
+|---|---|---|---|
+| n1 | 0.093 m | 2.11 | PASS |
+| n2 | 0.130 m | 1.91 | PASS |
+| n3 | 0.183 m | 1.62 | PASS |
+| s1 (0.2 m/s 로 느리게 매핑) | 0.048 m | 70.6 | RETRY |
+
+### 기록 (2026-10-16 최종 리허설)
+
+| | 랩타임 | 벽 여유 | 장애물 여유 | 접촉 |
+|---|---|---|---|---|
+| Q1 ×2 | 43.45 s | 0.087 m | — | 0 |
+| Q2 ×2 | 45.00 s | 0.070 m | 0.000 m | 장애물 1 샘플 |
+
+장애물 월드 8개 ×2 = 16회 중 14회 완주. 준비 4분 36초.
+
+### 알려진 한계
+
+`test_e_3obs_newpos` 는 기본 스폰에서 통과하지 못합니다(6회 중 3회 완주, 비결정적).
+그 지점은 좌우 여유가 −1.5 cm / +0.2 cm 로 안전 통과 폭이 없습니다.
+자세한 근거는 [tune/NIGHT_REPORT.md](tune/NIGHT_REPORT.md).
 
 ## 주요 파일
 
 - `complete/race_node.py` — 시험용 주행 노드
-- `complete/global_path.npz` — 미리 계산된 글로벌 패스
-- `complete/precompute_path.py` — 패스 재생성 (npz 가 깨졌을 때만)
+- `complete/mapping.py` — Cartographer + 주행 궤적 기록, Ctrl+C 시 맵·궤적 자동 저장
+- `complete/precompute_path.py` — 매핑 뒤 글로벌 패스 생성 (`complete/global_path.npz`)
 - `complete/fastdds_udp.xml` — Fast DDS UDP 전용 프로파일
-- `maps/`, `worlds_q2/` — 맵과 Q2 월드
+- `maps/` — 비어 있음, 시험장에서 매핑 결과가 들어갈 자리. `worlds_q2/` — Q2 월드
 - `src/limo_ros2/limo_car/rviz/race.rviz` — 주행용 RViz 설정
 - `tune/` — 파라미터 스윕 / 평가 스크립트
 
@@ -77,4 +65,5 @@ LIMO / RoboRacer Gazebo (ROS 2 Humble) 중간시험 워크스페이스.
 
 - `build/`, `install/`, `log/` — 컨테이너에서 재빌드
 - `src/limo_ros2/**/meshes/` — 약 200 MB (52 MB `limo_base.dae` 2개 포함). 시뮬 실행 전 upstream limo_ros2 에서 받아야 합니다.
-- `tune/logs/` — 시행 로그 1207개 / 136 MB
+- `tune/logs/` — 시행 로그 / 136 MB
+- `maps/*`, `complete/global_path.npz`, `tune/*.npz` — 옛 맵 산출물, `/home/wj/LIMO_GAZEBO_old_maps/` 로 이동

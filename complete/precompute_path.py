@@ -28,13 +28,23 @@ DEFAULTS = {
     'smoothing_step': 0.3,
     'recenter_rounds': 2,
     'recenter_smooth': 0.03,
-    'race_margin': 0.28,
+    'race_margin': 0.36,
     'race_iters': 3000,
+    'seed_mode': 'odom',
+    'lap_odom': os.path.join(WS, 'complete/lap_odom.npy'),
+    'kappa_cap': 0.0,
+    'kappa_rounds': 300,
+    'seed_smooth': 15,
+    'candidates': '15:2,0:2,25:3',
+    'kappa_floor': 0.24,
+    'kappa_allow': 0.06,
+    'map_align': 0,
+    'start_x': 0.0,
+    'start_y': 1.0,
 }
 
 EXTRA = {
     'raceline_mode': 'curvature',
-    'kappa_cap': 0.0,
     'length_rounds': 400,
 }
 
@@ -99,7 +109,7 @@ def main():
     args = ap.parse_args()
     cfg = {k: getattr(args, k) for k in DEFAULTS}
     mode = args.raceline_mode
-    cap = args.kappa_cap
+    cap = cfg['kappa_cap']
     if cap <= 0.0:
         cap = min(math.tan(0.42) / 0.24, cfg['a_lat_max'] / max(cfg['max_speed'] ** 2, 1e-6))
 
@@ -127,6 +137,36 @@ def main():
     print(f'build time={t_build:.2f} s  total(with save)={t_total:.2f} s')
     print(f'saved {args.out} ({os.path.getsize(args.out)} bytes)')
 
+    bc = data.get('score_minclr')
+    body = float(bc) if bc is not None else float('nan')
+    n8 = int(data.get('score_n_lt08', 0))
+    length = float(ds.sum())
+    maxk = float(np.abs(kappa).max())
+    fails = []
+    if not (41.0 <= length <= 46.0):
+        fails.append(f'length {length:.2f} m outside 41-46 m')
+    if maxk > 8.0:
+        fails.append(f'max |kappa| {maxk:.2f} over 8')
+    if body == body and body < 0.07:
+        fails.append(f'body clearance {body:.4f} m under 0.07 m')
+    if min_clear < 0.15:
+        fails.append(f'path wall clearance {min_clear:.3f} m under 0.15 m')
+    bar = '=' * 70
+    print('')
+    print(bar)
+    if fails:
+        print('  RETRY  -  this path is not safe to drive')
+        for f in fails:
+            print('           ' + f)
+        print('           try:  python3 complete/precompute_path.py --seed_smooth 0')
+        print('           or remap from the default spawn')
+    else:
+        print(f'  PASS  -  length {length:.2f} m, max |kappa| {maxk:.2f}, '
+              f'body clearance {body:.3f} m, est lap {est:.1f} s')
+    print(bar)
+    print('')
+    return 1 if fails else 0
+
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

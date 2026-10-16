@@ -34,7 +34,7 @@ python3 $WS/tune/monitor_trial.py $MARG --duration $DUR --out $LOG/result.json >
 MON=$!
 START_WALL=$(date +%s)
 FIFO=$LOG/go.fifo; rm -f $FIFO; mkfifo $FIFO
-RACE_DBG=$RACE_DBG FASTRTPS_DEFAULT_PROFILES_FILE=${NODE_UDP:+$WS/tune/fastdds_udp.xml} python3 ${NODEPY:-$WS/complete/race_node.py} $NODEARGS < $FIFO > $LOG/node.log 2>&1 &
+RACE_DBG=$RACE_DBG AVOID_DBG=$AVOID_DBG FASTRTPS_DEFAULT_PROFILES_FILE=${NODE_UDP:+$WS/tune/fastdds_udp.xml} python3 ${NODEPY:-$WS/complete/race_node.py} $NODEARGS < $FIFO > $LOG/node.log 2>&1 &
 NODE=$!
 exec 3> $FIFO
 sleep 4
