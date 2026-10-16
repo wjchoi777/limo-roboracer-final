@@ -40,6 +40,7 @@ DEFAULTS = {
     'kappa_allow': 0.12,
     'clear_floor': 0.0,
     'parallel': 1,
+    'center_weight': 0.0,
     'map_align': 1,
     'start_x': 0.0,
     'start_y': 1.0,

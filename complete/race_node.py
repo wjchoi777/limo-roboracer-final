@@ -759,7 +759,8 @@ def avoid_offsets(obs, path_xy, normals, left_b, right_b, start_idx, n_back, n_a
                   need, wall_margin, half_width, ramp_in, ramp_out, prev_full, gap_pts,
                   lat_pts=1, slack_min=0.0, need_max=None, slack_ref=0.0,
                   speed_min=1.0, speed_max=1.0, need_reserve=0.05, detect_pad=0.1,
-                  narrow_pad=0.0, narrow_speed=1.0, narrow_pts=0):
+                  narrow_pad=0.0, narrow_speed=1.0, narrow_pts=0, ramp_in_narrow=0,
+                  narrow_gate=0.25, hold_pts=0):
     n = len(path_xy)
     idxs = (start_idx + np.arange(-n_back, n_ahead)) % n
     off = np.zeros(len(idxs))
@@ -865,12 +866,35 @@ def avoid_offsets(obs, path_xy, normals, left_b, right_b, start_idx, n_back, n_a
             f = min(max(sl_use / slack_ref, 0.0), 1.0)
             seg_cap = speed_min + (speed_max - speed_min) * f
             cap[act] = np.minimum(cap[act], seg_cap)
-        if narrow_pad > 0.0 and narrow_speed < speed_max:
-            side_gap = (wl_c - hi_lat) if o > 0 else (wr_c + lo_lat)
-            if side_gap < 2.0 * half_width + narrow_pad:
-                a = max(ja - narrow_pts, 0)
-                b = min(jb + narrow_pts, len(idxs) - 1)
-                cap[a:b + 1] = np.minimum(cap[a:b + 1], narrow_speed)
+        side_gap = (wl_c - hi_lat) if o > 0 else (wr_c + lo_lat)
+        is_narrow = side_gap < 2.0 * half_width + narrow_gate
+        jb_h = jb
+        if hold_pts > 0 and abs(o) > 1e-6:
+            for t in range(jb + 1, min(jb + hold_pts, len(idxs) - 1) + 1):
+                room_t = float(left_b[idxs[t]]) if o > 0 else float(right_b[idxs[t]])
+                if room_t - half_width - wall_margin < abs(o):
+                    break
+                jb_h = t
+        if jb_h > jb:
+            w = np.zeros(len(idxs))
+            w[(k >= ja) & (k <= jb_h)] = 1.0
+            r_in = ramp_in_narrow if (ramp_in_narrow > ramp_in and is_narrow) else ramp_in
+            m_in3 = (k < ja) & (k > ja - r_in)
+            w[m_in3] = 0.5 - 0.5 * np.cos(np.pi * (k[m_in3] - (ja - r_in)) / r_in)
+            m_out3 = (k > jb_h) & (k < jb_h + ramp_out)
+            w[m_out3] = 0.5 + 0.5 * np.cos(np.pi * (k[m_out3] - jb_h) / ramp_out)
+            act = w > 0.05
+        if narrow_pad > 0.0 and narrow_speed < speed_max and is_narrow:
+            a = max(ja - narrow_pts, 0)
+            b = min(jb + narrow_pts, len(idxs) - 1)
+            cap[a:b + 1] = np.minimum(cap[a:b + 1], narrow_speed)
+        if ramp_in_narrow > ramp_in and is_narrow and jb_h == jb:
+            w = np.zeros(len(idxs))
+            w[(k >= ja) & (k <= jb)] = 1.0
+            m_in2 = (k < ja) & (k > ja - ramp_in_narrow)
+            w[m_in2] = 0.5 - 0.5 * np.cos(np.pi * (k[m_in2] - (ja - ramp_in_narrow)) / ramp_in_narrow)
+            m_out2 = (k > jb) & (k < jb + ramp_out)
+            w[m_out2] = 0.5 + 0.5 * np.cos(np.pi * (k[m_out2] - jb) / ramp_out)
         info.append((int(idxs[ja]), int(idxs[jb]), o, ok_l or ok_r,
                      dict(room_l=room_l, room_r=room_r, rroom_l=rroom_l, rroom_r=rroom_r,
                           o_l=o_l, o_r=o_r, ok_l=bool(ok_l), ok_r=bool(ok_r),
@@ -926,9 +950,13 @@ def body_clearances(pts, headings, walls):
     return out
 
 
-def score_candidate(pts, headings, kappa, ds, speed, walls, cap):
+def score_candidate(pts, headings, kappa, ds, speed, walls, cap, normals=None):
     bc = body_clearances(pts, headings, walls)
     est = float((ds / np.maximum(speed, 1e-3)).sum())
+    off_c = 0.0
+    if normals is not None and len(walls) > 0:
+        lb, rb = exact_bounds(pts, normals, walls)
+        off_c = float(np.abs(0.5 * (np.asarray(lb) - np.asarray(rb))).mean())
     return {
         'minclr': float(bc.min()),
         'n_lt08': int((bc < 0.08).sum()),
@@ -936,12 +964,14 @@ def score_candidate(pts, headings, kappa, ds, speed, walls, cap):
         'n_overk': int((np.abs(kappa) > cap).sum()),
         'length': float(ds.sum()),
         'est': est,
+        'offc': off_c,
     }
 
 
-def candidate_rank(sc):
+def candidate_rank(sc, w_center=0.0):
     bad_k = 1 if sc['maxk'] > 8.0 else 0
-    return (bad_k, -min(sc['minclr'], 0.12), min(sc['maxk'], 8.0) / 8.0 * 0.02, sc['est'] * 0.001)
+    return (bad_k, -min(sc['minclr'], 0.12), w_center * sc.get('offc', 0.0),
+            min(sc['maxk'], 8.0) / 8.0 * 0.02, sc['est'] * 0.001)
 
 
 PATH_PARAM_KEYS = (
@@ -950,7 +980,7 @@ PATH_PARAM_KEYS = (
     'smoothing_iterations', 'smoothing_step', 'recenter_rounds', 'recenter_smooth',
     'race_margin', 'race_iters', 'seed_mode', 'map_align', 'start_x', 'start_y',
     'lap_odom', 'kappa_cap', 'kappa_rounds', 'seed_smooth', 'kappa_floor', 'kappa_allow',
-    'clear_floor', 'parallel',
+    'clear_floor', 'parallel', 'center_weight',
     'candidates',
 )
 
@@ -1002,7 +1032,7 @@ def _build_one(seed_pts, combined_mask, resolution, origin, walls, cfg, seed_smo
         'right_b': np.asarray(rb),
         'walls': walls,
     }
-    return data, score_candidate(race_pts, heading, kappa, ds, speed, walls, cap)
+    return data, score_candidate(race_pts, heading, kappa, ds, speed, walls, cap, path_normals)
 
 
 def _build_one_safe(args):
@@ -1093,10 +1123,12 @@ def build_global_path(cfg, log=print):
         data, sc = res
         log(f'candidate seed_smooth={sm:2d} recenter={rr}: '
             f'len={sc["length"]:.2f} m  max|kappa|={sc["maxk"]:.2f}  '
-            f'body clearance={sc["minclr"]:.4f} m  n<8cm={sc["n_lt08"]}  est={sc["est"]:.2f} s')
+            f'body clearance={sc["minclr"]:.4f} m  n<8cm={sc["n_lt08"]}  '
+            f'offcenter={sc.get("offc", 0.0):.3f} m  est={sc["est"]:.2f} s')
         for m in sc.get('msgs', []):
             log('    ' + m)
-        if best is None or candidate_rank(sc) < candidate_rank(best[1]):
+        wc = float(cfg.get('center_weight', 0.0))
+        if best is None or candidate_rank(sc, wc) < candidate_rank(best[1], wc):
             best = (data, sc, sm, rr)
     if best is None:
         raise RuntimeError('every candidate failed')
@@ -1149,7 +1181,7 @@ class RaceNodeComplete(Node):
         self.declare_parameter('wheelbase', 0.24)
         self.declare_parameter('max_steer', 0.42)
         self.declare_parameter('max_steer_cmd', 0.42)
-        self.declare_parameter('steer_rate_limit', 0.6)
+        self.declare_parameter('steer_rate_limit', 1.0)
         self.declare_parameter('yaw_rate_max', 1.6)
         self.declare_parameter('control_rate', 30.0)
         self.declare_parameter('speed_cmd_gain', 1.0)
@@ -1164,6 +1196,7 @@ class RaceNodeComplete(Node):
         self.declare_parameter('candidates', '15:2,0:2,25:3')
         self.declare_parameter('clear_floor', 0.0)
         self.declare_parameter('parallel', 1)
+        self.declare_parameter('center_weight', 0.0)
         self.declare_parameter('kappa_floor', 0.24)
         self.declare_parameter('kappa_allow', 0.12)
         self.declare_parameter('lap_odom', DEFAULT_LAP_ODOM)
@@ -1191,6 +1224,9 @@ class RaceNodeComplete(Node):
         self.declare_parameter('narrow_gap_pad', 0.0)
         self.declare_parameter('narrow_speed', 1.0)
         self.declare_parameter('narrow_window', 1.0)
+        self.declare_parameter('ramp_in_narrow', 0.0)
+        self.declare_parameter('narrow_gate', 0.25)
+        self.declare_parameter('obs_hold', 0.0)
         self.declare_parameter('odom_timeout', 0.2)
         self.declare_parameter('odom_timeout_wall', 1.0)
 
@@ -1312,6 +1348,9 @@ class RaceNodeComplete(Node):
         self.narrow_pad = float(self.get_parameter('narrow_gap_pad').value)
         self.narrow_speed = float(self.get_parameter('narrow_speed').value)
         self.narrow_pts = max(1, int(round(float(self.get_parameter('narrow_window').value) / mean_ds)))
+        self.ramp_in_narrow_pts = int(round(float(self.get_parameter('ramp_in_narrow').value) / mean_ds))
+        self.narrow_gate = float(self.get_parameter('narrow_gate').value)
+        self.obs_hold_pts = int(round(float(self.get_parameter('obs_hold').value) / mean_ds))
         self.speed_cap_full = np.full(self.n_path, self.max_speed)
         self.lidar_x = float(self.get_parameter('lidar_x').value)
         self.obs_memory = float(self.get_parameter('obs_memory').value)
@@ -1451,24 +1490,26 @@ class RaceNodeComplete(Node):
             self.offset_full, self.gap_pts, self.lat_pts, self.avoid_slack,
             self.obs_need_max, self.avoid_slack_ref, self.avoid_speed_min, self.avoid_speed,
             self.obs_need_reserve, self.obs_detect_pad,
-            self.narrow_pad, self.narrow_speed, self.narrow_pts)
+            self.narrow_pad, self.narrow_speed, self.narrow_pts, self.ramp_in_narrow_pts,
+            self.narrow_gate, self.obs_hold_pts)
         self.offset_full[:] = 0.0
         self.offset_full[idxs] = off
         self.speed_cap_full[:] = self.max_speed
         self.speed_cap_full[idxs] = cap
         active = bool(np.any(np.abs(off) > 0.02))
-        if os.environ.get('AVOID_DBG') and info and now - getattr(self, '_dbg_t', 0.0) > 0.4:
+        if os.environ.get('AVOID_DBG') and info and now - getattr(self, '_dbg_t', 0.0) > 0.25:
             self._dbg_t = now
             for ia, ib, o, feasible, dbg in info:
                 self.get_logger().info(
-                    'DBG idx %d-%d o=%+.3f lat=[%+.3f,%+.3f] cen_l=%+.3f cen_r=%+.3f '
-                    'rroom_l=%.3f rroom_r=%.3f slack_l=%+.3f slack_r=%+.3f need=%.3f d=%.2f'
+                    'DBG idx %d-%d o=%+.3f lat=[%+.3f,%+.3f] slack_l=%+.3f slack_r=%+.3f '
+                    'need=%.3f d=%.2f yawerr=%+.1fdeg woff=%+.3f'
                     % (ia, ib, o, dbg['lat_min'], dbg['lat_max'],
-                       0.5 * (dbg['lat_max'] + dbg['room_l'] + self.half_width + self.wall_margin),
-                       0.5 * (dbg['lat_min'] - dbg['room_r'] - self.half_width - self.wall_margin),
-                       dbg['rroom_l'], dbg['rroom_r'], dbg['slack_l'], dbg['slack_r'],
-                       dbg.get('need', 0.0),
-                       float(np.hypot(self.path_xy[ia, 0] - self.x, self.path_xy[ia, 1] - self.y))))
+                       dbg['slack_l'], dbg['slack_r'], dbg.get('need', 0.0),
+                       float(np.hypot(self.path_xy[ia, 0] - self.x, self.path_xy[ia, 1] - self.y)),
+                       math.degrees(math.atan2(math.sin(self.yaw - self.path_heading[self.nearest_idx]),
+                                               math.cos(self.yaw - self.path_heading[self.nearest_idx]))),
+                       float(np.dot(np.array([self.x, self.y]) - self.path_xy[self.nearest_idx],
+                                    self.path_normals[self.nearest_idx]))))
         if active and not self.avoiding:
             for ia, ib, o, feasible, dbg in info:
                 side = 'left' if o > 0 else 'right'
