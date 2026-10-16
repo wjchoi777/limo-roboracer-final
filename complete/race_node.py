@@ -742,22 +742,24 @@ def exact_bounds(pts, normals, walls, max_d=2.0, step=0.02, hit=0.02):
 
 def avoid_offsets(obs, path_xy, normals, left_b, right_b, start_idx, n_back, n_ahead,
                   need, wall_margin, half_width, ramp_in, ramp_out, prev_full, gap_pts,
-                  lat_pts=1, slack_min=0.0):
+                  lat_pts=1, slack_min=0.0, need_max=None, slack_ref=0.0,
+                  speed_min=1.0, speed_max=1.0, need_reserve=0.05, detect_pad=0.1):
     n = len(path_xy)
     idxs = (start_idx + np.arange(-n_back, n_ahead)) % n
     off = np.zeros(len(idxs))
+    cap = np.full(len(idxs), speed_max)
     info = []
     if len(obs) == 0:
-        return idxs, off, info
+        return idxs, off, info, cap
     win = path_xy[idxs]
     nrm = normals[idxs]
     d2 = ((obs[:, None, :] - win[None, :, :]) ** 2).sum(axis=2)
     j = np.argmin(d2, axis=1)
     dist = np.sqrt(d2[np.arange(len(obs)), j])
     lat = ((obs - win[j]) * nrm[j]).sum(axis=1)
-    blk = (np.abs(lat) < need) & (dist < need + 0.1) & (j > 0) & (j < len(idxs) - 1)
+    blk = (np.abs(lat) < need + detect_pad) & (dist < need + detect_pad) & (j > 0) & (j < len(idxs) - 1)
     if not np.any(blk):
-        return idxs, off, info
+        return idxs, off, info, cap
     order = np.argsort(j[blk])
     jb_all = j[blk][order]
     lat_all = lat[blk][order]
@@ -769,10 +771,6 @@ def avoid_offsets(obs, path_xy, normals, left_b, right_b, start_idx, n_back, n_a
         seg = idxs[ja:jb + 1]
         room_l = float(left_b[seg].min()) - half_width - wall_margin
         room_r = float(right_b[seg].min()) - half_width - wall_margin
-        o_l = float(ll.max()) + need
-        o_r = float(ll.min()) - need
-        ok_l = o_l <= room_l
-        ok_r = -o_r <= room_r
         prev = float(prev_full[seg].mean())
         w = np.zeros(len(idxs))
         w[(k >= ja) & (k <= jb)] = 1.0
@@ -783,24 +781,51 @@ def avoid_offsets(obs, path_xy, normals, left_b, right_b, start_idx, n_back, n_a
         act = w > 0.05
         rroom_l = float(np.min((left_b[idxs[act]] - half_width - wall_margin) / w[act]))
         rroom_r = float(np.min((right_b[idxs[act]] - half_width - wall_margin) / w[act]))
+        lo_lat, hi_lat = float(ll.min()), float(ll.max())
+        use_need = need
+        if need_max is not None and need_max > need:
+            best_need = need
+            steps = np.linspace(need_max, need, 7)
+            for cand in steps:
+                sl = rroom_l - (hi_lat + cand)
+                sr = rroom_r + (lo_lat - cand)
+                if max(sl, sr) >= need_reserve:
+                    best_need = float(cand)
+                    break
+            use_need = max(best_need, need) if best_need >= need else need
+        o_l = hi_lat + use_need
+        o_r = lo_lat - use_need
+        ok_l = o_l <= room_l
+        ok_r = -o_r <= room_r
         slack_l = rroom_l - o_l
         slack_r = rroom_r + o_r
+        wl_c = float(left_b[seg].min())
+        wr_c = float(right_b[seg].min())
+        cen_l = 0.5 * (hi_lat + wl_c)
+        cen_r = 0.5 * (lo_lat - wr_c)
         if ok_l and ok_r:
             if abs(prev) > 0.05:
                 o = o_l if prev > 0 else o_r
+                sl_pick = slack_l if prev > 0 else slack_r
             else:
-                o = o_l if slack_l >= slack_r else o_r
+                if slack_l >= slack_r:
+                    o, sl_pick = o_l, slack_l
+                else:
+                    o, sl_pick = o_r, slack_r
+            if need_reserve > 0.0 and sl_pick < need_reserve:
+                o = min(o, cen_l) if o > 0 else max(o, cen_r)
         elif ok_l:
             o = o_l
+            if need_reserve > 0.0 and slack_l < need_reserve:
+                o = min(o, cen_l)
         elif ok_r:
             o = o_r
+            if need_reserve > 0.0 and slack_r < need_reserve:
+                o = max(o, cen_r)
         else:
-            wl = float(left_b[seg].min())
-            wr = float(right_b[seg].min())
-            c_l = 0.5 * (float(ll.max()) + wl)
-            c_r = 0.5 * (float(ll.min()) - wr)
-            gap_l = wl - float(ll.max())
-            gap_r = wr + float(ll.min())
+            c_l, c_r = cen_l, cen_r
+            gap_l = wl_c - hi_lat
+            gap_r = wr_c + lo_lat
             if abs(prev) > 0.05:
                 o = c_l if prev > 0 else c_r
             else:
@@ -819,12 +844,18 @@ def avoid_offsets(obs, path_xy, normals, left_b, right_b, start_idx, n_back, n_a
         v = w * o
         rep = np.abs(v) > np.abs(off)
         off[rep] = v[rep]
+        if slack_ref > 0.0 and speed_min < speed_max:
+            sl_use = slack_l if o > 0 else slack_r
+            f = min(max(sl_use / slack_ref, 0.0), 1.0)
+            seg_cap = speed_min + (speed_max - speed_min) * f
+            cap[act] = np.minimum(cap[act], seg_cap)
         info.append((int(idxs[ja]), int(idxs[jb]), o, ok_l or ok_r,
                      dict(room_l=room_l, room_r=room_r, rroom_l=rroom_l, rroom_r=rroom_r,
                           o_l=o_l, o_r=o_r, ok_l=bool(ok_l), ok_r=bool(ok_r),
                           slack_l=slack_l, slack_r=slack_r, prev=prev, clamp=dbg_clamp,
+                          need=use_need,
                           lat_min=float(ll.min()), lat_max=float(ll.max()))))
-    return idxs, off, info
+    return idxs, off, info, cap
 
 
 BODY_X, BODY_Y = 0.19, 0.31
@@ -1088,7 +1119,7 @@ class RaceNodeComplete(Node):
         self.declare_parameter('start_x', 0.0)
         self.declare_parameter('start_y', 1.0)
         self.declare_parameter('avoid_enable', True)
-        self.declare_parameter('obs_range', 3.0)
+        self.declare_parameter('obs_range', 4.0)
         self.declare_parameter('wall_ignore', 0.15)
         self.declare_parameter('obs_margin', 0.20)
         self.declare_parameter('wall_margin', 0.05)
@@ -1100,6 +1131,11 @@ class RaceNodeComplete(Node):
         self.declare_parameter('obs_min_hits', 2)
         self.declare_parameter('obs_lat_window', 0.35)
         self.declare_parameter('avoid_slack', 0.0)
+        self.declare_parameter('obs_margin_max', 0.28)
+        self.declare_parameter('avoid_slack_ref', 0.0)
+        self.declare_parameter('avoid_speed_min', 1.0)
+        self.declare_parameter('obs_margin_reserve', 0.05)
+        self.declare_parameter('obs_detect_pad', 0.25)
         self.declare_parameter('odom_timeout', 0.2)
         self.declare_parameter('odom_timeout_wall', 1.0)
 
@@ -1213,6 +1249,12 @@ class RaceNodeComplete(Node):
         self.gap_pts = max(2, int(round(0.5 / mean_ds)))
         self.lat_pts = max(1, int(round(float(self.get_parameter('obs_lat_window').value) / mean_ds)))
         self.avoid_slack = float(self.get_parameter('avoid_slack').value)
+        self.obs_need_max = float(self.get_parameter('obs_margin_max').value) + self.half_width
+        self.avoid_slack_ref = float(self.get_parameter('avoid_slack_ref').value)
+        self.avoid_speed_min = float(self.get_parameter('avoid_speed_min').value)
+        self.obs_need_reserve = float(self.get_parameter('obs_margin_reserve').value)
+        self.obs_detect_pad = float(self.get_parameter('obs_detect_pad').value)
+        self.speed_cap_full = np.full(self.n_path, self.max_speed)
         self.lidar_x = float(self.get_parameter('lidar_x').value)
         self.obs_memory = float(self.get_parameter('obs_memory').value)
         self.obs_min_hits = int(self.get_parameter('obs_min_hits').value)
@@ -1345,12 +1387,16 @@ class RaceNodeComplete(Node):
             self.last_obs_log = now
             dd = np.hypot(obs[:, 0] - self.x, obs[:, 1] - self.y)
             self.get_logger().info(f'obstacle cells {len(obs)}, nearest {dd.min():.2f} m')
-        idxs, off, info = avoid_offsets(
+        idxs, off, info, cap = avoid_offsets(
             obs, self.path_xy, self.path_normals, self.left_b, self.right_b, self.nearest_idx, 5, self.n_ahead,
             self.obs_need, self.wall_margin, self.half_width, self.ramp_in_pts, self.ramp_out_pts,
-            self.offset_full, self.gap_pts, self.lat_pts, self.avoid_slack)
+            self.offset_full, self.gap_pts, self.lat_pts, self.avoid_slack,
+            self.obs_need_max, self.avoid_slack_ref, self.avoid_speed_min, self.avoid_speed,
+            self.obs_need_reserve, self.obs_detect_pad)
         self.offset_full[:] = 0.0
         self.offset_full[idxs] = off
+        self.speed_cap_full[:] = self.max_speed
+        self.speed_cap_full[idxs] = cap
         active = bool(np.any(np.abs(off) > 0.02))
         if active and not self.avoiding:
             for ia, ib, o, feasible, dbg in info:
@@ -1504,7 +1550,7 @@ class RaceNodeComplete(Node):
 
         cmd_speed = min(self.min_speed_over_arc(idx, tgt_idx), self.max_speed)
         if self.avoiding:
-            cmd_speed = min(cmd_speed, self.avoid_speed)
+            cmd_speed = min(cmd_speed, self.avoid_speed, float(self.speed_cap_full[idx]))
         cmd_speed = max(cmd_speed, 0.1) * self.speed_cmd_gain
         angular_z = curvature * cmd_speed
 
