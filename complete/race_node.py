@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import math
+import multiprocessing as mp
 import os
 import re
 import threading
@@ -675,56 +676,56 @@ def exact_clear(walls, pts):
     return np.sqrt(dx ** 2 + dy ** 2).min(axis=1)
 
 
-def cap_curvature(pts, walls, margin, cap, rounds, n_out, floor=0.21, allow=0.12, log=print):
+def cap_curvature(pts, walls, margin, cap, rounds, n_out, floor=0.24, allow=0.06, log=print):
     if cap <= 0.0 or rounds <= 0 or len(walls) == 0:
         return pts
-    center = pts.copy()
-    _, nrm = compute_normals(center)
-    nidx = near_walls(walls, center, 60)
-    base = local_clear(walls, nidx, center)
-    need = np.minimum(base, np.maximum(float(floor), base - float(allow)))
-    k0, _, _ = path_curvature(center)
+    p = pts.copy()
+    n = len(p)
+    k0, _, _ = path_curvature(p)
     n_before = int((np.abs(k0) > cap).sum())
-    best = center
-    best_key = (np.abs(k0) > cap).sum(), float(np.abs(k0).max())
-    off = np.zeros(len(center))
-    cur = center.copy()
-    for win in (9, 15, 21, 31):
+    max_before = float(np.abs(k0).max())
+    if n_before == 0:
+        return pts
+    clr0 = np.array([wall_clearance(walls, x, y) for x, y in p])
+    lim = np.maximum(clr0 - float(allow), float(floor))
+    lim = np.minimum(lim, clr0)
+    best_p = p.copy()
+    best_key = (max_before, n_before)
+    for win in (2, 4, 6, 10, 16):
         for _ in range(int(rounds)):
-            k, _, _ = path_curvature(cur)
+            k, _, _ = path_curvature(p)
             over = int((np.abs(k) > cap).sum())
-            key = (over, float(np.abs(k).max()))
+            key = (float(np.abs(k).max()), over)
             if key < best_key:
-                best_key, best = key, cur.copy()
+                best_key, best_p = key, p.copy()
             if over == 0:
                 break
-            sm = smooth_polyline_circ(cur, win)
-            off_t = np.einsum('ij,ij->i', sm - center, nrm)
-            off = 0.8 * off + 0.2 * off_t
-            off = project_offsets(center, nrm, walls, nidx, off, need)
-            cand = center + nrm * off[:, None]
-            step_gaps = np.linalg.norm(np.diff(cand, axis=0, append=cand[0:1]), axis=1)
-            if step_gaps.min() < 1e-3:
+            w = np.zeros(n)
+            bi = np.where(np.abs(k) > cap)[0]
+            for d in range(-win, win + 1):
+                t = 1.0 - abs(d) / float(win + 1)
+                idx = (bi + d) % n
+                w[idx] = np.maximum(w[idx], t)
+            sm = 0.5 * (np.roll(p, 1, axis=0) + np.roll(p, -1, axis=0))
+            cand = p + (0.5 * w)[:, None] * (sm - p)
+            cc = np.array([wall_clearance(walls, x, y) for x, y in cand])
+            rej = cc < lim
+            cand[rej] = p[rej]
+            if np.allclose(cand, p):
                 break
-            cur = cand
-        if best_key[0] == 0:
+            p = cand
+        if best_key[1] == 0:
             break
-    gaps = np.linalg.norm(np.diff(best, axis=0, append=best[0:1]), axis=1)
-    best = best[gaps > 1e-3]
-    if len(best) < 20:
-        log(f'curvature cap {cap:.2f}: degenerate result, keeping original path')
-        return pts
-    out = resample_closed_curve(best, n_out, smooth_factor=0.0)
-    k, _, _ = path_curvature(out)
+    p = best_p
+    k, _, _ = path_curvature(p)
     n_after = int((np.abs(k) > cap).sum())
     max_after = float(np.abs(k).max())
-    max_before = float(np.abs(k0).max())
-    if n_after > n_before or max_after > max_before * 1.001:
+    if max_after > max_before * 1.001:
         log(f'curvature cap {cap:.2f}: no improvement '
             f'({n_before} pts / {max_before:.2f} -> {n_after} pts / {max_after:.2f}), keeping original path')
         return pts
     log(f'curvature cap {cap:.2f}: over-limit points {n_before} -> {n_after}, max |kappa| {max_after:.3f}')
-    return out
+    return p
 
 
 def exact_bounds(pts, normals, walls, max_d=2.0, step=0.02, hit=0.02):
@@ -757,7 +758,8 @@ def exact_bounds(pts, normals, walls, max_d=2.0, step=0.02, hit=0.02):
 def avoid_offsets(obs, path_xy, normals, left_b, right_b, start_idx, n_back, n_ahead,
                   need, wall_margin, half_width, ramp_in, ramp_out, prev_full, gap_pts,
                   lat_pts=1, slack_min=0.0, need_max=None, slack_ref=0.0,
-                  speed_min=1.0, speed_max=1.0, need_reserve=0.05, detect_pad=0.1):
+                  speed_min=1.0, speed_max=1.0, need_reserve=0.05, detect_pad=0.1,
+                  narrow_pad=0.0, narrow_speed=1.0, narrow_pts=0):
     n = len(path_xy)
     idxs = (start_idx + np.arange(-n_back, n_ahead)) % n
     off = np.zeros(len(idxs))
@@ -863,6 +865,12 @@ def avoid_offsets(obs, path_xy, normals, left_b, right_b, start_idx, n_back, n_a
             f = min(max(sl_use / slack_ref, 0.0), 1.0)
             seg_cap = speed_min + (speed_max - speed_min) * f
             cap[act] = np.minimum(cap[act], seg_cap)
+        if narrow_pad > 0.0 and narrow_speed < speed_max:
+            side_gap = (wl_c - hi_lat) if o > 0 else (wr_c + lo_lat)
+            if side_gap < 2.0 * half_width + narrow_pad:
+                a = max(ja - narrow_pts, 0)
+                b = min(jb + narrow_pts, len(idxs) - 1)
+                cap[a:b + 1] = np.minimum(cap[a:b + 1], narrow_speed)
         info.append((int(idxs[ja]), int(idxs[jb]), o, ok_l or ok_r,
                      dict(room_l=room_l, room_r=room_r, rroom_l=rroom_l, rroom_r=rroom_r,
                           o_l=o_l, o_r=o_r, ok_l=bool(ok_l), ok_r=bool(ok_r),
@@ -942,7 +950,7 @@ PATH_PARAM_KEYS = (
     'smoothing_iterations', 'smoothing_step', 'recenter_rounds', 'recenter_smooth',
     'race_margin', 'race_iters', 'seed_mode', 'map_align', 'start_x', 'start_y',
     'lap_odom', 'kappa_cap', 'kappa_rounds', 'seed_smooth', 'kappa_floor', 'kappa_allow',
-    'clear_floor',
+    'clear_floor', 'parallel',
     'candidates',
 )
 
@@ -977,7 +985,7 @@ def _build_one(seed_pts, combined_mask, resolution, origin, walls, cfg, seed_smo
     race_pts = cap_curvature(race_pts, walls, float(cfg['race_margin']), cap,
                              int(cfg.get('kappa_rounds', 300)), n_out,
                              floor=float(cfg.get('kappa_floor', 0.24)),
-                             allow=float(cfg.get('kappa_allow', 0.06)), log=lambda m: None)
+                             allow=float(cfg.get('kappa_allow', 0.06)), log=log)
     kappa, ds, heading = path_curvature(race_pts)
     speed = velocity_profile(kappa, ds, float(cfg['max_speed']), float(cfg['a_lat_max']),
                              float(cfg['a_long_max']), float(cfg['v_floor']), float(cfg['yaw_rate_max']))
@@ -995,6 +1003,16 @@ def _build_one(seed_pts, combined_mask, resolution, origin, walls, cfg, seed_smo
         'walls': walls,
     }
     return data, score_candidate(race_pts, heading, kappa, ds, speed, walls, cap)
+
+
+def _build_one_safe(args):
+    msgs = []
+    try:
+        data, sc = _build_one(*args, log=msgs.append)
+        sc['msgs'] = msgs
+        return data, sc
+    except Exception as exc:
+        return (None, f'{type(exc).__name__}: {exc}')
 
 
 def build_global_path(cfg, log=print):
@@ -1053,17 +1071,31 @@ def build_global_path(cfg, log=print):
     if not variants:
         variants = [(int(cfg.get('seed_smooth', 15)), int(cfg['recenter_rounds']))]
 
-    best = None
-    for sm, rr in variants:
+    jobs = [(seed_pts, combined_mask, resolution, origin, walls, cfg, sm, rr, n_out, cap)
+            for sm, rr in variants]
+    results = None
+    if int(cfg.get('parallel', 1)) and len(jobs) > 1:
         try:
-            data, sc = _build_one(seed_pts, combined_mask, resolution, origin, walls, cfg,
-                                  sm, rr, n_out, cap, log=log)
+            ctx = mp.get_context('fork')
+            with ctx.Pool(processes=min(len(jobs), mp.cpu_count())) as pool:
+                results = pool.map(_build_one_safe, jobs)
         except Exception as exc:
-            log(f'candidate seed_smooth={sm} recenter={rr}: FAILED ({type(exc).__name__}: {exc})')
+            log(f'parallel candidate build failed ({type(exc).__name__}: {exc}), running serially')
+            results = None
+    if results is None:
+        results = [_build_one_safe(j) for j in jobs]
+
+    best = None
+    for (sm, rr), res in zip(variants, results):
+        if res is None or res[0] is None:
+            log(f'candidate seed_smooth={sm} recenter={rr}: FAILED ({res[1] if res else "no result"})')
             continue
+        data, sc = res
         log(f'candidate seed_smooth={sm:2d} recenter={rr}: '
             f'len={sc["length"]:.2f} m  max|kappa|={sc["maxk"]:.2f}  '
             f'body clearance={sc["minclr"]:.4f} m  n<8cm={sc["n_lt08"]}  est={sc["est"]:.2f} s')
+        for m in sc.get('msgs', []):
+            log('    ' + m)
         if best is None or candidate_rank(sc) < candidate_rank(best[1]):
             best = (data, sc, sm, rr)
     if best is None:
@@ -1071,6 +1103,7 @@ def build_global_path(cfg, log=print):
     data, sc, sm, rr = best
     log(f'chosen candidate: seed_smooth={sm} recenter={rr} '
         f'(body clearance {sc["minclr"]:.4f} m, max|kappa| {sc["maxk"]:.2f})')
+    sc.pop('msgs', None)
     data['score_minclr'] = np.asarray(sc['minclr'])
     data['score_n_lt08'] = np.asarray(sc['n_lt08'])
     return data
@@ -1130,8 +1163,9 @@ class RaceNodeComplete(Node):
         self.declare_parameter('seed_smooth', 15)
         self.declare_parameter('candidates', '15:2,0:2,25:3')
         self.declare_parameter('clear_floor', 0.0)
+        self.declare_parameter('parallel', 1)
         self.declare_parameter('kappa_floor', 0.24)
-        self.declare_parameter('kappa_allow', 0.06)
+        self.declare_parameter('kappa_allow', 0.12)
         self.declare_parameter('lap_odom', DEFAULT_LAP_ODOM)
         self.declare_parameter('map_align', 1)
         self.declare_parameter('start_x', 0.0)
@@ -1154,6 +1188,9 @@ class RaceNodeComplete(Node):
         self.declare_parameter('avoid_speed_min', 1.0)
         self.declare_parameter('obs_margin_reserve', 0.05)
         self.declare_parameter('obs_detect_pad', 0.25)
+        self.declare_parameter('narrow_gap_pad', 0.0)
+        self.declare_parameter('narrow_speed', 1.0)
+        self.declare_parameter('narrow_window', 1.0)
         self.declare_parameter('odom_timeout', 0.2)
         self.declare_parameter('odom_timeout_wall', 1.0)
 
@@ -1272,6 +1309,9 @@ class RaceNodeComplete(Node):
         self.avoid_speed_min = float(self.get_parameter('avoid_speed_min').value)
         self.obs_need_reserve = float(self.get_parameter('obs_margin_reserve').value)
         self.obs_detect_pad = float(self.get_parameter('obs_detect_pad').value)
+        self.narrow_pad = float(self.get_parameter('narrow_gap_pad').value)
+        self.narrow_speed = float(self.get_parameter('narrow_speed').value)
+        self.narrow_pts = max(1, int(round(float(self.get_parameter('narrow_window').value) / mean_ds)))
         self.speed_cap_full = np.full(self.n_path, self.max_speed)
         self.lidar_x = float(self.get_parameter('lidar_x').value)
         self.obs_memory = float(self.get_parameter('obs_memory').value)
@@ -1410,12 +1450,25 @@ class RaceNodeComplete(Node):
             self.obs_need, self.wall_margin, self.half_width, self.ramp_in_pts, self.ramp_out_pts,
             self.offset_full, self.gap_pts, self.lat_pts, self.avoid_slack,
             self.obs_need_max, self.avoid_slack_ref, self.avoid_speed_min, self.avoid_speed,
-            self.obs_need_reserve, self.obs_detect_pad)
+            self.obs_need_reserve, self.obs_detect_pad,
+            self.narrow_pad, self.narrow_speed, self.narrow_pts)
         self.offset_full[:] = 0.0
         self.offset_full[idxs] = off
         self.speed_cap_full[:] = self.max_speed
         self.speed_cap_full[idxs] = cap
         active = bool(np.any(np.abs(off) > 0.02))
+        if os.environ.get('AVOID_DBG') and info and now - getattr(self, '_dbg_t', 0.0) > 0.4:
+            self._dbg_t = now
+            for ia, ib, o, feasible, dbg in info:
+                self.get_logger().info(
+                    'DBG idx %d-%d o=%+.3f lat=[%+.3f,%+.3f] cen_l=%+.3f cen_r=%+.3f '
+                    'rroom_l=%.3f rroom_r=%.3f slack_l=%+.3f slack_r=%+.3f need=%.3f d=%.2f'
+                    % (ia, ib, o, dbg['lat_min'], dbg['lat_max'],
+                       0.5 * (dbg['lat_max'] + dbg['room_l'] + self.half_width + self.wall_margin),
+                       0.5 * (dbg['lat_min'] - dbg['room_r'] - self.half_width - self.wall_margin),
+                       dbg['rroom_l'], dbg['rroom_r'], dbg['slack_l'], dbg['slack_r'],
+                       dbg.get('need', 0.0),
+                       float(np.hypot(self.path_xy[ia, 0] - self.x, self.path_xy[ia, 1] - self.y))))
         if active and not self.avoiding:
             for ia, ib, o, feasible, dbg in info:
                 side = 'left' if o > 0 else 'right'

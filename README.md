@@ -1,7 +1,8 @@
 # limo-roboracer-midterm
 
 LIMO / RoboRacer Gazebo (ROS 2 Humble) 중간시험 워크스페이스.
-전체 절차와 점검 포인트는 [tune/EXAM_STEPS.md](tune/EXAM_STEPS.md) 참고.
+전체 절차와 최종 설정은 [tune/FINAL.md](tune/FINAL.md) 참고.
+근거와 실험 기록은 [tune/NIGHT_REPORT.md](tune/NIGHT_REPORT.md).
 
 ## 시험 실행 순서
 
@@ -40,8 +41,8 @@ LIMO / RoboRacer Gazebo (ROS 2 Humble) 중간시험 워크스페이스.
 
 | | 랩타임 | 벽 여유 | 장애물 여유 | 접촉 |
 |---|---|---|---|---|
-| Q1 | 43.02 s | 0.151 m | — | 0 |
-| Q2 ×4 | 45.27 s | 0.060 m | 0.003~0.006 m | **0** |
+| Q1 ×2 | 44.54 s | 0.056 / 0.067 m | — | 0 |
+| Q2 ×2 | 46.82 s | 0.056 / 0.050 m | 0.009 / 0.015 m | **0** |
 
 장애물 월드 8개 ×2 = 16회 중 14회 완주, **18회 전부 장애물 접촉 0**. 준비 4분 36초.
 

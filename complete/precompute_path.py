@@ -37,8 +37,9 @@ DEFAULTS = {
     'seed_smooth': 15,
     'candidates': '15:2,0:2,25:3',
     'kappa_floor': 0.24,
-    'kappa_allow': 0.06,
+    'kappa_allow': 0.12,
     'clear_floor': 0.0,
+    'parallel': 1,
     'map_align': 1,
     'start_x': 0.0,
     'start_y': 1.0,
@@ -146,8 +147,9 @@ def main():
     fails = []
     if not (41.0 <= length <= 46.0):
         fails.append(f'length {length:.2f} m outside 41-46 m')
-    if maxk > 8.0:
-        fails.append(f'max |kappa| {maxk:.2f} over 8')
+    steer_cap = math.tan(0.42) / 0.24
+    if maxk > steer_cap:
+        fails.append(f'max |kappa| {maxk:.2f} over the steering limit {steer_cap:.2f}')
     if body == body and body < 0.07:
         fails.append(f'body clearance {body:.4f} m under 0.07 m')
     if min_clear < 0.15:
@@ -159,8 +161,10 @@ def main():
         print('  RETRY  -  this path is not safe to drive')
         for f in fails:
             print('           ' + f)
-        print('           try:  python3 complete/precompute_path.py --seed_smooth 0')
-        print('           or remap from the default spawn')
+        print('')
+        print('           retry with a different candidate set (about 70 s):')
+        print('             python3 complete/precompute_path.py --candidates 10:2,20:2,30:3,5:1')
+        print('           if that still fails, remap from the default spawn')
     else:
         print(f'  PASS  -  length {length:.2f} m, max |kappa| {maxk:.2f}, '
               f'body clearance {body:.3f} m, est lap {est:.1f} s')
