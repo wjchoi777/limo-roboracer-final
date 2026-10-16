@@ -328,7 +328,7 @@ def trace_centerline_ridge(free_mask, resolution, origin, start_xy, start_yaw,
 DEFAULT_LAP_ODOM = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lap_odom.npy')
 
 
-def odom_seed(path, free_mask, resolution, origin, log=print):
+def odom_seed(path, free_mask, resolution, origin, walls=None, check_origin=None, log=print):
     if not path or not os.path.isfile(path):
         log(f'odom seed: no lap recording at {path}')
         return None
@@ -371,13 +371,24 @@ def odom_seed(path, free_mask, resolution, origin, log=print):
     if gap > 3.0:
         log(f'odom seed: lap not closed, start/end {gap:.2f} m apart')
         return None
-    inside = sum(1 for x, y in pts if _free_at(free_mask, resolution, origin, x, y))
+    co = check_origin if check_origin is not None else origin
+    inside = sum(1 for x, y in pts if _free_at(free_mask, resolution, co, x, y))
     frac = inside / float(len(pts))
-    log(f'odom seed: {len(pts)} points, {length:.2f} m, closure gap {gap:.2f} m, '
-        f'{100.0 * frac:.0f}% inside the mapped corridor')
-    if frac < 0.5:
-        log('odom seed: recording does not match the map, rejected')
-        return None
+    if walls is not None and len(walls) > 0:
+        clear = np.array([wall_clearance(walls, x, y) for x, y in pts])
+        on_track = float((clear > 0.02).mean())
+        log(f'odom seed: {len(pts)} points, {length:.2f} m, closure gap {gap:.2f} m, '
+            f'{100.0 * on_track:.0f}% clear of world walls, '
+            f'{100.0 * frac:.0f}% inside the mapped corridor')
+        if on_track < 0.5:
+            log('odom seed: recording is not on the track, rejected')
+            return None
+    else:
+        log(f'odom seed: {len(pts)} points, {length:.2f} m, closure gap {gap:.2f} m, '
+            f'{100.0 * frac:.0f}% inside the mapped corridor')
+        if frac < 0.5:
+            log('odom seed: recording does not match the map, rejected')
+            return None
     return pts
 
 
@@ -636,9 +647,12 @@ def smooth_circ(off, w):
     return np.convolve(pad, k, mode='valid')
 
 
-def optimize_smooth(center, nrm, walls, margin, iters, step, buffer=0.05, rounds=40, win=9, k=60):
+def optimize_smooth(center, nrm, walls, margin, iters, step, buffer=0.05, rounds=40, win=9, k=60,
+                    floor=0.0):
     nidx = near_walls(walls, center, k)
     base = local_clear(walls, nidx, center)
+    if floor > 0.0:
+        base = np.maximum(base, floor)
     need = np.minimum(margin, base)
     need_b = np.minimum(margin + buffer, base)
     off = np.zeros(len(center))
@@ -928,6 +942,7 @@ PATH_PARAM_KEYS = (
     'smoothing_iterations', 'smoothing_step', 'recenter_rounds', 'recenter_smooth',
     'race_margin', 'race_iters', 'seed_mode', 'map_align', 'start_x', 'start_y',
     'lap_odom', 'kappa_cap', 'kappa_rounds', 'seed_smooth', 'kappa_floor', 'kappa_allow',
+    'clear_floor',
     'candidates',
 )
 
@@ -956,7 +971,8 @@ def _build_one(seed_pts, combined_mask, resolution, origin, walls, cfg, seed_smo
     race_iters = int(cfg['race_iters'])
     if race_iters > 0 and len(walls) > 0:
         _, rl_normals = compute_normals(race_pts)
-        race_pts = optimize_smooth(race_pts, rl_normals, walls, float(cfg['race_margin']), race_iters, 0.3)
+        race_pts = optimize_smooth(race_pts, rl_normals, walls, float(cfg['race_margin']), race_iters, 0.3,
+                                   floor=float(cfg.get('clear_floor', 0.0)))
         race_pts = resample_closed_curve(race_pts, n_out, smooth_factor=0.0)
     race_pts = cap_curvature(race_pts, walls, float(cfg['race_margin']), cap,
                              int(cfg.get('kappa_rounds', 300)), n_out,
@@ -1008,7 +1024,8 @@ def build_global_path(cfg, log=print):
     seed_pts = None
     seed_mode = str(cfg.get('seed_mode', 'odom'))
     if seed_mode == 'odom':
-        seed_pts = odom_seed(cfg.get('lap_odom', DEFAULT_LAP_ODOM), combined_mask, resolution, origin, log=log)
+        seed_pts = odom_seed(cfg.get('lap_odom', DEFAULT_LAP_ODOM), combined_mask, resolution, origin,
+                             walls=walls, check_origin=aligned_origin, log=log)
         if seed_pts is None:
             log('odom seed unavailable, falling back to ridge following')
             seed_mode = 'ridge'
@@ -1112,10 +1129,11 @@ class RaceNodeComplete(Node):
         self.declare_parameter('kappa_rounds', 300)
         self.declare_parameter('seed_smooth', 15)
         self.declare_parameter('candidates', '15:2,0:2,25:3')
+        self.declare_parameter('clear_floor', 0.0)
         self.declare_parameter('kappa_floor', 0.24)
         self.declare_parameter('kappa_allow', 0.06)
         self.declare_parameter('lap_odom', DEFAULT_LAP_ODOM)
-        self.declare_parameter('map_align', 0)
+        self.declare_parameter('map_align', 1)
         self.declare_parameter('start_x', 0.0)
         self.declare_parameter('start_y', 1.0)
         self.declare_parameter('avoid_enable', True)

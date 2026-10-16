@@ -38,7 +38,8 @@ DEFAULTS = {
     'candidates': '15:2,0:2,25:3',
     'kappa_floor': 0.24,
     'kappa_allow': 0.06,
-    'map_align': 0,
+    'clear_floor': 0.0,
+    'map_align': 1,
     'start_x': 0.0,
     'start_y': 1.0,
 }
