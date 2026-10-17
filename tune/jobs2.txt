@@ -1,6 +1,0 @@
-b_m26_pp1000|--race_margin 0.26 --path_points 1000
-b_m26_pp1200|--race_margin 0.26 --path_points 1200
-b_m30_pp800|--race_margin 0.30 --path_points 800
-b_m22_pp800|--race_margin 0.22 --path_points 800
-b_m20_pp800|--race_margin 0.20 --path_points 800
-b_m26_pp700|--race_margin 0.26 --path_points 700

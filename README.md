@@ -1,8 +1,9 @@
 # limo-roboracer-midterm
 
 LIMO / RoboRacer Gazebo (ROS 2 Humble) 중간시험 워크스페이스.
-전체 절차와 최종 설정은 [tune/FINAL.md](tune/FINAL.md) 참고.
-근거와 실험 기록은 [tune/NIGHT_REPORT.md](tune/NIGHT_REPORT.md).
+- 시험 당일 절차: [docs/EXAM_PROCEDURE.md](docs/EXAM_PROCEDURE.md)
+- 알고리즘과 파라미터: [docs/SYSTEM_OVERVIEW.md](docs/SYSTEM_OVERVIEW.md)
+- 성적과 남은 위험: [docs/RESULTS_AND_RISKS.md](docs/RESULTS_AND_RISKS.md)
 
 ## 시험 실행 순서
 
@@ -12,7 +13,7 @@ LIMO / RoboRacer Gazebo (ROS 2 Humble) 중간시험 워크스페이스.
 요약: 시뮬 실행 → `python3 complete/mapping.py` → teleop 한 바퀴 → Ctrl+C(궤적·맵 자동 저장)
 → `python3 complete/precompute_path.py` → `python3 complete/race_node.py` → `go`
 
-명령어 전문은 [tune/EXAM_STEPS.md](tune/EXAM_STEPS.md) 에 있습니다.
+명령어 전문은 [docs/EXAM_PROCEDURE.md](docs/EXAM_PROCEDURE.md) 에 있습니다.
 
 ## 기록
 
@@ -51,7 +52,7 @@ LIMO / RoboRacer Gazebo (ROS 2 Humble) 중간시험 워크스페이스.
 `test_e_3obs_newpos` 만 기본 스폰에서 통과하지 못합니다(비결정적).
 그 지점은 좌우 여유가 −1.5 cm / +0.2 cm 로 안전 통과 폭이 없습니다.
 나머지 7개 월드는 모두 접촉 0 으로 완주합니다.
-자세한 근거는 [tune/NIGHT_REPORT.md](tune/NIGHT_REPORT.md).
+자세한 근거는 [docs/RESULTS_AND_RISKS.md](docs/RESULTS_AND_RISKS.md).
 
 ## 주요 파일
 
@@ -61,11 +62,9 @@ LIMO / RoboRacer Gazebo (ROS 2 Humble) 중간시험 워크스페이스.
 - `complete/fastdds_udp.xml` — Fast DDS UDP 전용 프로파일
 - `maps/` — 비어 있음, 시험장에서 매핑 결과가 들어갈 자리. `worlds_q2/` — Q2 월드
 - `src/limo_ros2/limo_car/rviz/race.rviz` — 주행용 RViz 설정
-- `tune/` — 파라미터 스윕 / 평가 스크립트
 
 ## 저장소에서 빠진 것
 
 - `build/`, `install/`, `log/` — 컨테이너에서 재빌드
 - `src/limo_ros2/**/meshes/` — 약 200 MB (52 MB `limo_base.dae` 2개 포함). 시뮬 실행 전 upstream limo_ros2 에서 받아야 합니다.
-- `tune/logs/` — 시행 로그 / 136 MB
-- `maps/*`, `complete/global_path.npz`, `tune/*.npz` — 옛 맵 산출물, `/home/wj/LIMO_GAZEBO_old_maps/` 로 이동
+- 최고 기록 맵·경로 1세트는 `/home/wj/LIMO_GAZEBO_old_maps/best/` 에 보관
