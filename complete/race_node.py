@@ -760,7 +760,7 @@ def avoid_offsets(obs, path_xy, normals, left_b, right_b, start_idx, n_back, n_a
                   lat_pts=1, slack_min=0.0, need_max=None, slack_ref=0.0,
                   speed_min=1.0, speed_max=1.0, need_reserve=0.05, detect_pad=0.1,
                   narrow_pad=0.0, narrow_speed=1.0, narrow_pts=0, ramp_in_narrow=0,
-                  narrow_gate=0.25, hold_pts=0):
+                  narrow_gate=0.25, hold_pts=0, tight_slack=0.0):
     n = len(path_xy)
     idxs = (start_idx + np.arange(-n_back, n_ahead)) % n
     off = np.zeros(len(idxs))
@@ -820,7 +820,9 @@ def avoid_offsets(obs, path_xy, normals, left_b, right_b, start_idx, n_back, n_a
         wr_c = float(right_b[seg].min())
         cen_l = 0.5 * (hi_lat + wl_c)
         cen_r = 0.5 * (lo_lat - wr_c)
-        if ok_l and ok_r:
+        if tight_slack > 0.0 and slack_l < tight_slack and slack_r < tight_slack:
+            o = cen_l if abs(cen_l) <= abs(cen_r) else cen_r
+        elif ok_l and ok_r:
             if abs(prev) > 0.05:
                 o = o_l if prev > 0 else o_r
                 sl_pick = slack_l if prev > 0 else slack_r
@@ -1227,6 +1229,7 @@ class RaceNodeComplete(Node):
         self.declare_parameter('ramp_in_narrow', 0.0)
         self.declare_parameter('narrow_gate', 0.25)
         self.declare_parameter('obs_hold', 0.0)
+        self.declare_parameter('tight_slack', 0.0)
         self.declare_parameter('odom_timeout', 0.2)
         self.declare_parameter('odom_timeout_wall', 1.0)
 
@@ -1351,6 +1354,7 @@ class RaceNodeComplete(Node):
         self.ramp_in_narrow_pts = int(round(float(self.get_parameter('ramp_in_narrow').value) / mean_ds))
         self.narrow_gate = float(self.get_parameter('narrow_gate').value)
         self.obs_hold_pts = int(round(float(self.get_parameter('obs_hold').value) / mean_ds))
+        self.tight_slack = float(self.get_parameter('tight_slack').value)
         self.speed_cap_full = np.full(self.n_path, self.max_speed)
         self.lidar_x = float(self.get_parameter('lidar_x').value)
         self.obs_memory = float(self.get_parameter('obs_memory').value)
@@ -1491,7 +1495,7 @@ class RaceNodeComplete(Node):
             self.obs_need_max, self.avoid_slack_ref, self.avoid_speed_min, self.avoid_speed,
             self.obs_need_reserve, self.obs_detect_pad,
             self.narrow_pad, self.narrow_speed, self.narrow_pts, self.ramp_in_narrow_pts,
-            self.narrow_gate, self.obs_hold_pts)
+            self.narrow_gate, self.obs_hold_pts, self.tight_slack)
         self.offset_full[:] = 0.0
         self.offset_full[idxs] = off
         self.speed_cap_full[:] = self.max_speed
