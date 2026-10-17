@@ -7,6 +7,7 @@
 | 파라미터 | 값 | 역할 |
 |---|---|---|
 | `seed_mode` / `candidates` | `odom` / `15:2,0:2,25:3` | 매핑 주행 궤적을 시드로, 후보 3개를 병렬 생성해 자동 선택 |
+| `candidates2` | `10:2,20:2,30:3,5:1` | 1차 후보가 전부 기준 미달이면 자동으로 시도하는 2차 묶음 |
 | `map_align` | 1 | 맵을 world 좌표로 보정 (안 하면 통로가 사라짐) |
 | `race_margin` | 0.36 | 레이스라인이 벽에서 유지하려는 거리 |
 | `kappa_cap` / `rounds` / `floor` / `allow` | 자동(1.40) / 300 / 0.24 / 0.12 | 곡률 상한. 조향 한계 1.86 아래로 유지 |
@@ -131,7 +132,8 @@ ros2 run teleop_twist_keyboard teleop_twist_keyboard
 ```
 
 한 바퀴 돌고 C 에서 Ctrl+C → B 에서 Ctrl+C.
-B 가 궤적·맵 저장과 경로 생성(약 86초)까지 자동으로 합니다.
+B 가 궤적·맵 저장과 경로 생성까지 자동으로 합니다.
+보통 60~90초, 1차 후보가 전부 실패해 2차까지 가면 약 130초입니다.
 
 ### B (주행) — 2줄
 
@@ -187,14 +189,13 @@ docker exec limo_gazebo_humble bash -lc 'rm -f /dev/shm/fastrtps_*'
   PASS  -  length 42.79 m, max |kappa| 1.39, body clearance 0.244 m, est lap 42.8 s
 ```
 
-**PASS 면 그대로 주행.** RETRY 면 화면에 복구 명령이 같이 뜹니다.
+**PASS 면 그대로 주행.** 칠 명령은 없습니다.
 
-```
-python3 complete/precompute_path.py --candidates 10:2,20:2,30:3,5:1
-```
+1차 후보 3개가 전부 기준에 못 미치면 `precompute` 가 **자동으로** 2차 후보 4개를
+병렬로 더 돌립니다(`no candidate met the safety limits, trying the fallback set`).
+실측에서 1차가 전부 실패한 맵이 2차에서 PASS(max\|kappa\| 1.39)가 났고, 총 133초 걸렸습니다.
 
-약 70초 걸리고, 실측에서 RETRY 였던 맵이 이 명령으로 PASS(max\|kappa\| 1.39)가 됐습니다.
-그래도 RETRY 면 재매핑(H 재시작부터).
+**그래도 RETRY 가 뜨면 재매핑하세요** (H 재시작부터 다시). 칠 복구 명령은 없습니다.
 
 판정 기준은 네 가지입니다: 길이 41~46 m, max\|kappa\| ≤ 1.86, 차체 여유 ≥ 0.07 m,
 패스 벽 여유 ≥ 0.15 m.

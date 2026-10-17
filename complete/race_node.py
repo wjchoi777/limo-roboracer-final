@@ -967,7 +967,22 @@ def score_candidate(pts, headings, kappa, ds, speed, walls, cap, normals=None):
         'length': float(ds.sum()),
         'est': est,
         'offc': off_c,
+        'pathclr': float(min(wall_clearance(walls, x, y) for x, y in pts)) if len(walls) else 9.0,
     }
+
+
+def candidate_fails(sc):
+    out = []
+    if not (41.0 <= sc['length'] <= 46.0):
+        out.append(f"length {sc['length']:.2f} m outside 41-46 m")
+    steer_cap = math.tan(0.42) / 0.24
+    if sc['maxk'] > steer_cap:
+        out.append(f"max |kappa| {sc['maxk']:.2f} over the steering limit {steer_cap:.2f}")
+    if sc['minclr'] < 0.07:
+        out.append(f"body clearance {sc['minclr']:.4f} m under 0.07 m")
+    if sc.get('pathclr', 9.0) < 0.15:
+        out.append(f"path wall clearance {sc['pathclr']:.3f} m under 0.15 m")
+    return out
 
 
 def candidate_rank(sc, w_center=0.0):
@@ -982,7 +997,7 @@ PATH_PARAM_KEYS = (
     'smoothing_iterations', 'smoothing_step', 'recenter_rounds', 'recenter_smooth',
     'race_margin', 'race_iters', 'seed_mode', 'map_align', 'start_x', 'start_y',
     'lap_odom', 'kappa_cap', 'kappa_rounds', 'seed_smooth', 'kappa_floor', 'kappa_allow',
-    'clear_floor', 'parallel', 'center_weight',
+    'clear_floor', 'parallel', 'center_weight', 'candidates2',
     'candidates',
 )
 
@@ -1093,45 +1108,68 @@ def build_global_path(cfg, log=print):
         cap = min(math.tan(float(cfg.get('max_steer', 0.42))) / float(cfg.get('wheelbase', 0.24)),
                   float(cfg['a_lat_max']) / max(float(cfg['max_speed']) ** 2, 1e-6))
 
-    variants = []
-    for tok in str(cfg.get('candidates', '15:2,0:2,25:3')).split(','):
-        tok = tok.strip()
-        if not tok:
-            continue
-        a, _, b = tok.partition(':')
-        variants.append((int(a), int(b) if b else int(cfg['recenter_rounds'])))
+    def parse_variants(spec):
+        out = []
+        for tok in str(spec).split(','):
+            tok = tok.strip()
+            if not tok:
+                continue
+            a, _, b = tok.partition(':')
+            out.append((int(a), int(b) if b else int(cfg['recenter_rounds'])))
+        return out
+
+    variants = parse_variants(cfg.get('candidates', '15:2,0:2,25:3'))
     if not variants:
         variants = [(int(cfg.get('seed_smooth', 15)), int(cfg['recenter_rounds']))]
 
-    jobs = [(seed_pts, combined_mask, resolution, origin, walls, cfg, sm, rr, n_out, cap)
-            for sm, rr in variants]
-    results = None
-    if int(cfg.get('parallel', 1)) and len(jobs) > 1:
-        try:
-            ctx = mp.get_context('fork')
-            with ctx.Pool(processes=min(len(jobs), mp.cpu_count())) as pool:
-                results = pool.map(_build_one_safe, jobs)
-        except Exception as exc:
-            log(f'parallel candidate build failed ({type(exc).__name__}: {exc}), running serially')
-            results = None
-    if results is None:
-        results = [_build_one_safe(j) for j in jobs]
+    def run_set(vs):
+        jobs = [(seed_pts, combined_mask, resolution, origin, walls, cfg, sm, rr, n_out, cap)
+                for sm, rr in vs]
+        results = None
+        if int(cfg.get('parallel', 1)) and len(jobs) > 1:
+            try:
+                ctx = mp.get_context('fork')
+                with ctx.Pool(processes=min(len(jobs), mp.cpu_count())) as pool:
+                    results = pool.map(_build_one_safe, jobs)
+            except Exception as exc:
+                log(f'parallel candidate build failed ({type(exc).__name__}: {exc}), running serially')
+                results = None
+        if results is None:
+            results = [_build_one_safe(j) for j in jobs]
+        out = []
+        for (sm, rr), res in zip(vs, results):
+            if res is None or res[0] is None:
+                log(f'candidate seed_smooth={sm} recenter={rr}: FAILED ({res[1] if res else "no result"})')
+                continue
+            data, sc = res
+            bad = candidate_fails(sc)
+            log(f'candidate seed_smooth={sm:2d} recenter={rr}: '
+                f'len={sc["length"]:.2f} m  max|kappa|={sc["maxk"]:.2f}  '
+                f'body clearance={sc["minclr"]:.4f} m  n<8cm={sc["n_lt08"]}  '
+                f'est={sc["est"]:.2f} s  {"ok" if not bad else "rejected: " + bad[0]}')
+            for m in sc.get('msgs', []):
+                log('    ' + m)
+            out.append((data, sc, sm, rr))
+        return out
 
-    best = None
-    for (sm, rr), res in zip(variants, results):
-        if res is None or res[0] is None:
-            log(f'candidate seed_smooth={sm} recenter={rr}: FAILED ({res[1] if res else "no result"})')
-            continue
-        data, sc = res
-        log(f'candidate seed_smooth={sm:2d} recenter={rr}: '
-            f'len={sc["length"]:.2f} m  max|kappa|={sc["maxk"]:.2f}  '
-            f'body clearance={sc["minclr"]:.4f} m  n<8cm={sc["n_lt08"]}  '
-            f'offcenter={sc.get("offc", 0.0):.3f} m  est={sc["est"]:.2f} s')
-        for m in sc.get('msgs', []):
-            log('    ' + m)
-        wc = float(cfg.get('center_weight', 0.0))
-        if best is None or candidate_rank(sc, wc) < candidate_rank(best[1], wc):
-            best = (data, sc, sm, rr)
+    wc = float(cfg.get('center_weight', 0.0))
+
+    def pick(cands, only_ok):
+        sel = [c for c in cands if not candidate_fails(c[1])] if only_ok else list(cands)
+        if not sel:
+            return None
+        return min(sel, key=lambda c: candidate_rank(c[1], wc))
+
+    cands = run_set(variants)
+    best = pick(cands, True)
+    if best is None:
+        fallback = parse_variants(cfg.get('candidates2', ''))
+        if fallback:
+            log('no candidate met the safety limits, trying the fallback set')
+            cands2 = run_set(fallback)
+            best = pick(cands2, True) or pick(cands + cands2, False)
+        else:
+            best = pick(cands, False)
     if best is None:
         raise RuntimeError('every candidate failed')
     data, sc, sm, rr = best
@@ -1140,6 +1178,7 @@ def build_global_path(cfg, log=print):
     sc.pop('msgs', None)
     data['score_minclr'] = np.asarray(sc['minclr'])
     data['score_n_lt08'] = np.asarray(sc['n_lt08'])
+    data['score_pathclr'] = np.asarray(sc.get('pathclr', 9.0))
     return data
 
 
@@ -1199,6 +1238,7 @@ class RaceNodeComplete(Node):
         self.declare_parameter('clear_floor', 0.0)
         self.declare_parameter('parallel', 1)
         self.declare_parameter('center_weight', 0.0)
+        self.declare_parameter('candidates2', '10:2,20:2,30:3,5:1')
         self.declare_parameter('kappa_floor', 0.24)
         self.declare_parameter('kappa_allow', 0.12)
         self.declare_parameter('lap_odom', DEFAULT_LAP_ODOM)

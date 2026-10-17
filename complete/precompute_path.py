@@ -41,6 +41,7 @@ DEFAULTS = {
     'clear_floor': 0.0,
     'parallel': 1,
     'center_weight': 0.0,
+    'candidates2': '10:2,20:2,30:3,5:1',
     'map_align': 1,
     'start_x': 0.0,
     'start_y': 1.0,
@@ -162,10 +163,7 @@ def main():
         print('  RETRY  -  this path is not safe to drive')
         for f in fails:
             print('           ' + f)
-        print('')
-        print('           retry with a different candidate set (about 70 s):')
-        print('             python3 complete/precompute_path.py --candidates 10:2,20:2,30:3,5:1')
-        print('           if that still fails, remap from the default spawn')
+        print('           remap from the default spawn and run mapping.py again')
     else:
         print(f'  PASS  -  length {length:.2f} m, max |kappa| {maxk:.2f}, '
               f'body clearance {body:.3f} m, est lap {est:.1f} s')
