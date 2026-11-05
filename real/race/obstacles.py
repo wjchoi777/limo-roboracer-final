@@ -181,6 +181,8 @@ class Track:
         self.slow_since = t
         self.speed = 0.0
         self.kind = 'unknown'
+        self.origin = np.array([cluster['centre'][0], cluster['centre'][1]])
+        self.displacement = 0.0
 
     def predict(self, dt, cfg):
         F = np.array([[1.0, 0.0, dt, 0.0],
@@ -215,7 +217,11 @@ class Track:
         self.speed = float(math.hypot(self.x[2], self.x[3]))
         if self.hits >= int(cfg.get('confirm_hits', 3)):
             self.confirmed = True
-        if self.speed >= float(cfg.get('dynamic_speed', 0.1)):
+        self.displacement = float(math.hypot(self.x[0] - self.origin[0],
+                                             self.x[1] - self.origin[1]))
+        moving = (self.speed >= float(cfg.get('dynamic_speed', 0.1))
+                  and self.displacement > float(cfg.get('static_disp_max_m', 0.30)))
+        if moving:
             self.slow_since = None
             if self.hits >= int(cfg.get('dynamic_hits', 4)):
                 self.static = False
@@ -245,7 +251,8 @@ class Track:
         return 0.5 * float(math.hypot(self.size[0], self.size[1]))
 
     def as_dict(self):
-        return {'id': self.id, 'x': float(self.x[0]), 'y': float(self.x[1]),
+        return {'id': self.id, 'displacement': self.displacement,
+                'x': float(self.x[0]), 'y': float(self.x[1]),
                 'vx': float(self.x[2]), 'vy': float(self.x[3]),
                 'speed': self.speed, 'static': bool(self.static),
                 'confirmed': bool(self.confirmed), 'hits': self.hits,
