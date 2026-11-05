@@ -218,6 +218,7 @@ class RaceNodeReal(Node):
         self.stuck_max = int(st.get('max_attempts', 3))
         self.stuck_hard_limit = float(st.get('hard_stop_limit_s', 4.5))
         self.stuck_state = 'idle'
+        self.pose_hist = []
         self.stuck_attempts = 0
         self.stuck_since = None
         self.stuck_from = None
@@ -872,6 +873,7 @@ class RaceNodeReal(Node):
                 self.stuck_state = 'idle'
                 self.stuck_since = None
                 self.last_prog_t = now
+                self.pose_hist = []
                 self.kappa_prev = 0.0
                 self.lat_i = 0.0
                 self.log('reverse finished after %.2f m, re-planning and restarting' % back)
@@ -886,16 +888,20 @@ class RaceNodeReal(Node):
             self.state = 'recover'
             self.stuck_v_cmd = -self.stuck_rev_v
             return True
-        if self.last_prog_t is None:
-            self.last_prog_t = now
-            self.stuck_mark = self.path_progress_m
+        self.pose_hist.append((now, pose[0], pose[1]))
+        keep_from = now - self.stuck_trigger * 2.0
+        while len(self.pose_hist) > 2 and self.pose_hist[0][0] < keep_from:
+            self.pose_hist.pop(0)
+        oldest = None
+        for e in self.pose_hist:
+            if now - e[0] >= self.stuck_trigger:
+                oldest = e
+            else:
+                break
+        if oldest is None:
             return False
-        if abs(self.path_progress_m - getattr(self, 'stuck_mark', 0.0)) > self.stuck_eps:
-            self.stuck_mark = self.path_progress_m
-            self.last_prog_t = now
-            return False
-        held = now - self.last_prog_t
-        if held < self.stuck_trigger:
+        held = now - oldest[0]
+        if math.hypot(pose[0] - oldest[1], pose[1] - oldest[2]) > self.stuck_eps:
             return False
         if self.stuck_attempts >= self.stuck_max:
             if now - getattr(self, '_stuck_warn', 0.0) > 5.0:
@@ -911,6 +917,7 @@ class RaceNodeReal(Node):
                          'under the %.2f m needed to reverse' % (held, rear, self.stuck_rear_min))
             return False
         self.stuck_attempts += 1
+        self.pose_hist = []
         self.stuck_dir = -1.0 if self.obstacle_side(pose) > 0 else 1.0
         self.stuck_state = 'reversing'
         self.stuck_since = now
