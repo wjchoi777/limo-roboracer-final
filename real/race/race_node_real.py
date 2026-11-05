@@ -130,6 +130,9 @@ class RaceNodeReal(Node):
         self.obs_memory = float(o.get('memory_s', 3.0))
         self.obs_min_hits = int(o.get('min_hits', 2))
         self.obs_cell = float(o.get('cell_m', 0.05))
+        self.obs_shortfall = float(o.get('shortfall_m', 0.25))
+        self.obs_ray_step = float(o.get('ray_step_m', 0.025))
+        self.use_ray_shortfall = bool(o.get('use_ray_shortfall', False))
         self.ramp_in_pts = max(2, int(round(float(o.get('ramp_in_m', 2.5)) / mean_ds)))
         self.ramp_out_pts = max(2, int(round(float(o.get('ramp_out_m', 1.5)) / mean_ds)))
         self.n_ahead = int(round(self.obs_range / mean_ds)) + self.ramp_in_pts
@@ -194,9 +197,9 @@ class RaceNodeReal(Node):
         self.lidar_x = float(cfg.get('body', {}).get('lidar_x_m', 0.124))
         self.lidar_y = 0.0
         self.lidar_from_tf = False
-        self.odom_tf_count = 0
-        self.odom_tf_last = None
-        self.odom_tf_anomalies = 0
+        self.tf_watch = {}
+        for pair in (('odom', 'base_link'), ('map', 'odom')):
+            self.tf_watch[pair] = {'count': 0, 'last': None, 'bad': 0}
 
         self.state = 'wait'
         self.estop = False
@@ -253,12 +256,15 @@ class RaceNodeReal(Node):
 
     def on_tf(self, msg):
         for tr in msg.transforms:
-            if tr.header.frame_id.lstrip('/') == 'odom' and tr.child_frame_id.lstrip('/') == 'base_link':
-                stamp = tr.header.stamp.sec + tr.header.stamp.nanosec * 1e-9
-                self.odom_tf_count += 1
-                if self.odom_tf_last is not None and stamp <= self.odom_tf_last - 1e-9:
-                    self.odom_tf_anomalies += 1
-                self.odom_tf_last = stamp
+            key = (tr.header.frame_id.lstrip('/'), tr.child_frame_id.lstrip('/'))
+            rec = self.tf_watch.get(key)
+            if rec is None:
+                continue
+            stamp = tr.header.stamp.sec + tr.header.stamp.nanosec * 1e-9
+            rec['count'] += 1
+            if rec['last'] is not None and stamp <= rec['last'] - 1e-9:
+                rec['bad'] += 1
+            rec['last'] = stamp
 
     def map_pose(self):
         try:
@@ -308,10 +314,16 @@ class RaceNodeReal(Node):
             lx = pose[0] + c * self.lidar_x - s * self.lidar_y
             ly = pose[1] + s * self.lidar_x + c * self.lidar_y
             a = pose[2] + ang[ok]
-            px = lx + r[ok] * np.cos(a)
-            py = ly + r[ok] * np.sin(a)
+            rr = r[ok]
+            px = lx + rr * np.cos(a)
+            py = ly + rr * np.sin(a)
             clr = self.field.clearance(px, py)
             sel = clr > self.wall_ignore
+            if self.use_ray_shortfall:
+                r_pred = rl.map_ray_lengths(self.field, lx, ly, a,
+                                            min(msg.range_max, self.obs_range) + 0.5,
+                                            self.obs_ray_step)
+                sel = sel & (rr < r_pred - self.obs_shortfall)
             cell = self.obs_cell
             for cx, cy in zip(np.round(px[sel] / cell).astype(int),
                               np.round(py[sel] / cell).astype(int)):
@@ -433,11 +445,15 @@ class RaceNodeReal(Node):
         else:
             notes.append('map -> base_link fresh (%.3f s), pose (%.2f, %.2f, %.2f rad)'
                          % (age, pose[0], pose[1], pose[2]))
-        if self.odom_tf_anomalies:
-            fails.append('odom -> base_link showed %d stamp regressions, two nodes are '
-                         'publishing it' % self.odom_tf_anomalies)
-        elif self.odom_tf_count == 0:
-            notes.append('no odom -> base_link seen on /tf yet')
+        for (par, chi), rec in sorted(self.tf_watch.items()):
+            name = '%s -> %s' % (par, chi)
+            if rec['bad']:
+                fails.append('%s showed %d stamp regressions, more than one node is '
+                             'publishing it' % (name, rec['bad']))
+            elif rec['count'] == 0:
+                notes.append('no %s seen on /tf yet' % name)
+            else:
+                notes.append('%s: %d messages, single publisher' % (name, rec['count']))
         want_status = bool(self.sck.get('require_limo_status', True)) and not self.session.sim
         want_mode = self.cfg.get('limo_status', {}).get('ackermann_motion_mode', 1)
         if self.session.sim:
@@ -646,6 +662,13 @@ class RaceNodeReal(Node):
         tgt = self.target_index(idx, lookahead)
         tx = self.path_xy[tgt, 0] + self.path_normals[tgt, 0] * self.offset_full[tgt]
         ty = self.path_xy[tgt, 1] + self.path_normals[tgt, 1] * self.offset_full[tgt]
+        if self.field.clearance_at(tx, ty) < 0.5 * self.body_half:
+            tx = float(self.path_xy[tgt, 0])
+            ty = float(self.path_xy[tgt, 1])
+            if now - getattr(self, '_tgt_log', 0.0) > 1.0:
+                self._tgt_log = now
+                self.log('lookahead target at idx %d sits in a wall cell, falling back to '
+                         'the global path point' % tgt)
         dx, dy = tx - pose[0], ty - pose[1]
         local_x = math.cos(-pose[2]) * dx - math.sin(-pose[2]) * dy
         local_y = math.sin(-pose[2]) * dx + math.cos(-pose[2]) * dy
@@ -890,7 +913,7 @@ def summarize(session, args, node):
         'loc_err_max_m': max(loc_err) if loc_err else None,
         'loc_err_yaw_mean_rad': diaglib.mean(loc_yaw) if loc_yaw else None,
         'loc_err_yaw_max_rad': max(loc_yaw) if loc_yaw else None,
-        'odom_tf_stamp_regressions': node.odom_tf_anomalies,
+        'tf_watch': {'%s -> %s' % k: v for k, v in node.tf_watch.items()},
         'scan_hz': node.scan_hz(), 'scan_count': node.scan_count,
         'odom_count': node.odom_count, 'odom_topic': node.odom_topic,
         'limo_status_count': node.status_count,
@@ -966,7 +989,9 @@ def write_md(session, r):
     L.append('- /scan %s Hz, %s messages' % (f(r['scan_hz'], 1), r['scan_count']))
     L.append('- `%s` %s messages' % (r['odom_topic'], r['odom_count']))
     L.append('- /limo_status %s messages' % r['limo_status_count'])
-    L.append('- odom -> base_link stamp regressions: %s' % r['odom_tf_stamp_regressions'])
+    for name, rec in sorted((r.get('tf_watch') or {}).items()):
+        L.append('- `%s`: %s messages, %s stamp regressions'
+                 % (name, rec.get('count'), rec.get('bad')))
     lm = r['lidar_mount']
     L.append('- lidar mount x %s m, y %s m, %s'
              % (f(lm['x'], 4), f(lm['y'], 4),

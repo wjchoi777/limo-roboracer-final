@@ -68,10 +68,12 @@ class LocCheck(Node):
         self.pose = None
         self.pose_count = 0
         self.create_subscription(PoseWithCovarianceStamped, '/amcl_pose', self.on_pose, LATCHED)
-        self.tf_pubs = {}
         self.odom_tf_last = None
         self.odom_tf_anomalies = 0
         self.odom_tf_count = 0
+        self.map_tf_last = None
+        self.map_tf_anomalies = 0
+        self.map_tf_count = 0
         self.create_subscription(TFMessage, '/tf', self.on_tf, SENSOR)
 
     def on_pose(self, msg):
@@ -82,12 +84,17 @@ class LocCheck(Node):
         for tr in msg.transforms:
             parent = tr.header.frame_id.lstrip('/')
             child = tr.child_frame_id.lstrip('/')
+            stamp = tr.header.stamp.sec + tr.header.stamp.nanosec * 1e-9
             if parent == 'odom' and child == 'base_link':
-                stamp = tr.header.stamp.sec + tr.header.stamp.nanosec * 1e-9
                 self.odom_tf_count += 1
                 if self.odom_tf_last is not None and stamp <= self.odom_tf_last - 1e-9:
                     self.odom_tf_anomalies += 1
                 self.odom_tf_last = stamp
+            elif parent == 'map' and child == 'odom':
+                self.map_tf_count += 1
+                if self.map_tf_last is not None and stamp <= self.map_tf_last - 1e-9:
+                    self.map_tf_anomalies += 1
+                self.map_tf_last = stamp
 
     def send_initial(self, pose, cov):
         msg = PoseWithCovarianceStamped()
@@ -255,6 +262,14 @@ def main():
             rclpy.spin_once(node, timeout_sec=0.1)
         report['odom_tf_count'] = node.odom_tf_count
         report['odom_tf_stamp_regressions'] = node.odom_tf_anomalies
+        report['map_tf_count'] = node.map_tf_count
+        report['map_tf_stamp_regressions'] = node.map_tf_anomalies
+        if node.map_tf_anomalies:
+            print('WARNING: map -> odom showed %d stamp regressions in 3 s - another AMCL or '
+                  'Cartographer instance is already publishing it. Stop it before racing.'
+                  % node.map_tf_anomalies)
+            report['ok'] = False
+            report['why'] = 'more than one map -> odom publisher'
         if node.odom_tf_anomalies:
             print('WARNING: odom -> base_link showed %d stamp regressions in 3 s, which is what '
                   'two nodes publishing the same transform looks like' % node.odom_tf_anomalies)
@@ -318,6 +333,8 @@ def write_md(session, r):
                      % (f(r['cov_xx'], 4), f(r['cov_yy'], 4), f(r['cov_aa'], 4)))
     L.append('- odom -> base_link: %s messages in 3 s, %s stamp regressions'
              % (r.get('odom_tf_count'), r.get('odom_tf_stamp_regressions')))
+    L.append('- map -> odom: %s messages in 3 s, %s stamp regressions'
+             % (r.get('map_tf_count'), r.get('map_tf_stamp_regressions')))
     L.append('')
     L.append('## amcl parameters')
     L.append('')

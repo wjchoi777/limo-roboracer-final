@@ -132,7 +132,10 @@ race:
   obstacles:
     enable: true
     range_m: 4.0
-    wall_ignore_m: 0.15
+    wall_ignore_m: 0.25
+    use_ray_shortfall: false
+    shortfall_m: 0.25
+    ray_step_m: 0.025
     margin_m: 0.20
     margin_max_m: 0.28
     margin_reserve_m: 0.05

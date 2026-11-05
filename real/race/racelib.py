@@ -1051,3 +1051,23 @@ def se2_compose(a, b):
 
 def se2_apply(t, p):
     return se2_compose(t, [p[0], p[1], p[2] if len(p) > 2 else 0.0])
+
+
+def map_ray_lengths(field, ox, oy, angles, max_dist, step=0.025):
+    angles = np.asarray(angles, dtype=np.float64)
+    n = max(1, int(math.ceil(max_dist / step)))
+    d = (np.arange(1, n + 1) * step)[None, :]
+    ca = np.cos(angles)[:, None]
+    sa = np.sin(angles)[:, None]
+    wx = ox + ca * d
+    wy = oy + sa * d
+    h, w = field.shape
+    px, py = world_to_pixel(wx, wy, h, field.resolution, field.origin)
+    ix = np.round(px).astype(np.int64)
+    iy = np.round(py).astype(np.int64)
+    inside = (ix >= 0) & (ix < w) & (iy >= 0) & (iy < h)
+    np.clip(ix, 0, w - 1, out=ix)
+    np.clip(iy, 0, h - 1, out=iy)
+    blocked = (~field.free[iy, ix]) | ~inside
+    first = np.where(blocked.any(axis=1), blocked.argmax(axis=1), n - 1)
+    return (first + 1) * step
