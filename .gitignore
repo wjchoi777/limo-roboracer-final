@@ -28,3 +28,4 @@ real/race/maps/
 
 # generated obstacle worlds (regenerate with sim_worlds/gen_worlds.py and the seed)
 real/race/sim_worlds/generated/*.world
+real/race/sim_worlds/midterm_q2.world

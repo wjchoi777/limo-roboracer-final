@@ -394,6 +394,9 @@ class AvoidPlanner:
         self.check_stride = int(c.get('check_stride', 2))
         self.pad_m = float(c.get('segment_pad_m', 0.35))
         self.commit_eps = float(c.get('commit_eps_m', 0.06))
+        self.rollout_candidates = int(c.get('rollout_candidates', 4))
+        self.checker = None
+        self.last_rollout = None
         self.length = float(body['length'])
         self.width = float(body['width'])
         self.half_width = 0.5 * self.width
@@ -440,7 +443,26 @@ class AvoidPlanner:
             w[mo] = 0.5 + 0.5 * np.cos(np.pi * (k[mo] - jb) / ramp_out_pts)
         return w * value
 
-    def plan(self, start_idx, n_ahead, n_back, obs_pts, prev_offset, speed_max):
+    def attach_checker(self, checker):
+        self.checker = checker
+
+    def _full_offset(self, idxs, prof):
+        full = np.zeros(self.n)
+        full[idxs] = prof
+        return full
+
+    def _rollout_clear(self, pose, v, kappa0, idxs, prof, obs_pts, reach_m=None):
+        if self.checker is None or pose is None:
+            return None
+        full = self._full_offset(idxs, prof)
+        vv = max(v, 0.15)
+        hz = None if reach_m is None else self.checker.horizon_for(reach_m, vv)
+        traj = self.checker.rollout(pose, vv, kappa0, full, horizon=hz)
+        do, dw = self.checker.clearances(traj, obs_pts)
+        return {'obs_clear': do, 'wall_clear': dw, 'traj': traj, 'horizon_s': hz}
+
+    def plan(self, start_idx, n_ahead, n_back, obs_pts, prev_offset, speed_max,
+             pose=None, v=0.0, kappa0=0.0):
         idxs = (start_idx + np.arange(-n_back, n_ahead)) % self.n
         off = np.zeros(len(idxs))
         cap = np.full(len(idxs), speed_max)
@@ -523,6 +545,48 @@ class AvoidPlanner:
                 best = fallback
             if best is None:
                 continue
+            shortlist = []
+            if best is not None:
+                shortlist.append(best)
+            for nm, cand in per_side.items():
+                if cand is not best:
+                    shortlist.append(cand)
+            extra = sorted([c for c in per_side.values() if c not in shortlist],
+                           key=lambda c: -c['score'][0])
+            shortlist = (shortlist + extra)[:max(1, self.rollout_candidates)]
+            checked = None
+            if self.checker is not None and pose is not None:
+                graded = []
+                reach = (jb + ramp_out_pts) * self.mean_ds
+                for cand in shortlist:
+                    rr = self._rollout_clear(pose, v, kappa0, idxs, cand['profile'], pts,
+                                             reach_m=reach)
+                    if rr is None:
+                        continue
+                    c2 = dict(cand)
+                    c2['plan_obs_clear'] = cand['obs_clear']
+                    c2['obs_clear'] = rr['obs_clear']
+                    c2['wall_clear'] = min(cand['wall_clear'], rr['wall_clear'])
+                    c2['rollout'] = True
+                    graded.append(c2)
+                ok = [c for c in graded
+                      if c['obs_clear'] >= self.obs_clear_min
+                      and c['wall_clear'] >= self.wall_clear_min]
+                if ok:
+                    if prev_sign != 0.0:
+                        same = [c for c in ok
+                                if (c['offset'] * prev_sign) >= 0 or abs(c['offset']) < 1e-9]
+                        pool = same or ok
+                    else:
+                        pool = ok
+                    checked = max(pool, key=lambda c: (min(c['obs_clear'], self.obs_clear_want),
+                                                       -abs(c['offset'])))
+                elif graded:
+                    checked = max(graded, key=lambda c: (c['obs_clear'], -abs(c['offset'])))
+                    checked = dict(checked)
+                    checked['feasible'] = False
+            if checked is not None:
+                best = checked
             prof = best['profile']
             rep = np.abs(prof) > np.abs(off)
             off[rep] = prof[rep]
@@ -537,6 +601,9 @@ class AvoidPlanner:
                          'wall_clear': float(best['wall_clear']),
                          'feasible': bool(best['feasible']),
                          'held': bool(best.get('held', False)),
+                         'rollout': bool(best.get('rollout', False)),
+                         'plan_obs_clear': float(best.get('plan_obs_clear',
+                                                          best['obs_clear'])),
                          'speed_cap': float(seg_cap),
                          'room_l': room_l, 'room_r': room_r,
                          'n_points': int(len(g))})
@@ -631,3 +698,97 @@ class DynamicGuard:
             res['action'] = 'slow'
             res['speed_cap'] = self.slow_speed
         return res
+
+
+class TrajectoryChecker:
+    def __init__(self, path, field, ctl, body, cfg):
+        self.path_xy = path['path_xy']
+        self.normals = path['path_normals']
+        self.heading = path['path_heading']
+        self.path_s = np.concatenate([[0.0], np.cumsum(path['path_ds'])])[:-1]
+        self.total_s = float(path['path_ds'].sum())
+        self.n = len(self.path_xy)
+        self.field = field
+        c = cfg or {}
+        self.dt = float(c.get('step_s', 0.06))
+        self.horizon = float(c.get('horizon_s', 2.0))
+        self.min_horizon = float(c.get('horizon_min_s', 1.5))
+        self.max_horizon = float(c.get('horizon_max_s', 9.0))
+        self.reach_pad_m = float(c.get('reach_pad_m', 0.6))
+        self.length = float(body['length'])
+        self.width = float(body['width'])
+        self.ld_base = float(ctl.get('lookahead_base', 0.20))
+        self.ld_gain = float(ctl.get('lookahead_gain', 0.30))
+        self.ld_min = float(ctl.get('lookahead_min', 0.12))
+        self.kappa_max = float(ctl.get('kappa_max', 2.0))
+        self.kappa_rate = float(ctl.get('kappa_rate_limit', 5.0))
+        self.lat_i_gain = float(ctl.get('lat_i_gain', 0.08))
+        self.lat_i_clamp = float(ctl.get('lat_i_clamp', 0.15))
+
+    def lookahead(self, v):
+        return max(self.ld_min, self.ld_base + self.ld_gain * max(v, 0.0))
+
+    def nearest(self, x, y, hint):
+        window = 50
+        lo = hint - 10
+        idxs = (np.arange(lo, lo + window) % self.n)
+        d = np.hypot(self.path_xy[idxs, 0] - x, self.path_xy[idxs, 1] - y)
+        return int(idxs[int(np.argmin(d))])
+
+    def horizon_for(self, distance_m, v):
+        need = (float(distance_m) + self.reach_pad_m) / max(float(v), 0.1)
+        return float(min(max(need, self.horizon), self.max_horizon))
+
+    def rollout(self, pose, v, kappa0, offset_full, horizon=None):
+        horizon = self.horizon if horizon is None else horizon
+        x, y, yaw = float(pose[0]), float(pose[1]), float(pose[2])
+        kappa = float(kappa0)
+        lat_i = 0.0
+        idx = self.nearest(x, y, 0)
+        out = [(0.0, x, y, yaw)]
+        steps = max(1, int(round(horizon / self.dt)))
+        for k in range(steps):
+            idx = self.nearest(x, y, idx)
+            ld = self.lookahead(v)
+            s = (self.path_s[idx] + ld) % self.total_s
+            t_idx = int(np.searchsorted(self.path_s, s) % self.n)
+            o = float(offset_full[t_idx])
+            tx = self.path_xy[t_idx, 0] + self.normals[t_idx, 0] * o
+            ty = self.path_xy[t_idx, 1] + self.normals[t_idx, 1] * o
+            dx, dy = tx - x, ty - y
+            lx = math.cos(-yaw) * dx - math.sin(-yaw) * dy
+            ly = math.sin(-yaw) * dx + math.cos(-yaw) * dy
+            ld2 = lx * lx + ly * ly
+            k_pp = 0.0 if ld2 < 1e-6 else 2.0 * ly / ld2
+            nrm = self.normals[idx]
+            lat = ((x - self.path_xy[idx, 0]) * nrm[0] + (y - self.path_xy[idx, 1]) * nrm[1])
+            lat_i += -self.lat_i_gain * (lat - float(offset_full[idx])) * self.dt
+            lat_i = max(-self.lat_i_clamp, min(self.lat_i_clamp, lat_i))
+            k_cmd = max(-self.kappa_max, min(self.kappa_max, k_pp + lat_i))
+            step_lim = self.kappa_rate * self.dt
+            k_cmd = max(kappa - step_lim, min(kappa + step_lim, k_cmd))
+            kappa = k_cmd
+            x += v * math.cos(yaw) * self.dt
+            y += v * math.sin(yaw) * self.dt
+            yaw = wrap_angle(yaw + v * kappa * self.dt)
+            out.append(((k + 1) * self.dt, x, y, yaw))
+        return out
+
+    def clearances(self, traj, obs_pts, stride=2):
+        worst_obs = float('inf')
+        worst_wall = float('inf')
+        for i in range(0, len(traj), stride):
+            _, x, y, yaw = traj[i]
+            fp = footprint(x, y, yaw, self.length, self.width, n_side=3)
+            w = float(self.field.clearance_pts(fp).min())
+            if w < worst_wall:
+                worst_wall = w
+            if len(obs_pts):
+                d = footprint_obstacle_distance(fp, obs_pts)
+                if d < worst_obs:
+                    worst_obs = d
+        return worst_obs, worst_wall
+
+
+def wrap_angle(a):
+    return math.atan2(math.sin(a), math.cos(a))

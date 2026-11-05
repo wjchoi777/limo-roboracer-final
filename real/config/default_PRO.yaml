@@ -110,6 +110,7 @@ race:
     rate_hz: 30.0
     lookahead_base: 0.20
     lookahead_gain: 0.30
+    lookahead_min_m: 0.12
     kappa_max: 2.00
     kappa_rate_limit: 5.0
     lat_i_gain: 0.08
@@ -217,6 +218,21 @@ race:
       speed_min_mps: 0.3
       speed_clear_ref_m: 0.25
       check_stride: 2
+      rollout_candidates: 4
+    rollout:
+      enable: true
+      step_s: 0.06
+      horizon_s: 2.0
+      horizon_min_s: 1.5
+      horizon_max_s: 9.0
+      reach_pad_m: 0.6
+      rollout_candidates: 4
+    avoid_control:
+      lookahead_min_m: 0.12
+      lookahead_base_m: 0.14
+      lookahead_gain: 0.22
+      lat_i_gain: 0.16
+      lat_i_clamp: 0.25
     dynamic:
       enable: true
       horizon_s: 2.0

@@ -178,6 +178,23 @@ class RaceNodeReal(Node):
         self.planner = ob.AvoidPlanner(
             self.field, bundle, o2.get('plan', {}),
             {'length': self.body_len, 'width': self.body_wid})
+        rcfg = o2.get('rollout', {})
+        self.rollout_enable = bool(rcfg.get('enable', True))
+        ctl_roll = dict(ctl)
+        ctl_roll['lookahead_min'] = float(ctl.get('lookahead_min_m', 0.12))
+        self.checker = ob.TrajectoryChecker(
+            bundle, self.field, ctl_roll,
+            {'length': self.body_len, 'width': self.body_wid}, rcfg)
+        if self.rollout_enable:
+            self.planner.attach_checker(self.checker)
+        ac = o2.get('avoid_control', {})
+        self.ld_min = float(ctl.get('lookahead_min_m', 0.12))
+        self.av_ld_min = float(ac.get('lookahead_min_m', self.ld_min))
+        self.av_ld_base = float(ac.get('lookahead_base_m', self.ld_base))
+        self.av_ld_gain = float(ac.get('lookahead_gain', self.ld_gain))
+        self.av_lat_i_gain = float(ac.get('lat_i_gain', self.lat_i_gain))
+        self.av_lat_i_clamp = float(ac.get('lat_i_clamp', self.lat_i_clamp))
+        self.plan_clear_gap = []
         self.dynguard = ob.DynamicGuard(
             bundle, o2.get('dynamic', {}),
             {'length': self.body_len, 'width': self.body_wid})
@@ -451,23 +468,39 @@ class RaceNodeReal(Node):
 
         n_ahead = int(round(self.cur_detect_range / self.planner.mean_ds)) + \
             int(round(self.planner.ramp_in_m / self.planner.mean_ds))
+        dyn_pts = []
+        if self.dyn_enable:
+            for t in dynamics:
+                for tt in (0.0, 0.5, 1.0, 1.5):
+                    p = t.predict_at(tt)
+                    dyn_pts.append(ob.box_outline(p[0], p[1],
+                                                  max(t.size[0], self.obs_cell),
+                                                  max(t.size[1], self.obs_cell), n=5))
+        plan_obs = np.vstack([obs] + dyn_pts) if dyn_pts else obs
         idxs, off, cap, info = self.planner.plan(
-            self.nearest_idx, n_ahead, 5, obs, self.offset_full, self.speed_max)
+            self.nearest_idx, n_ahead, 5, plan_obs, self.offset_full, self.speed_max,
+            pose=pose, v=max(abs(self.v_meas), 0.2), kappa0=self.kappa_prev)
         self.offset_full[:] = 0.0
         self.offset_full[idxs] = off
         self.speed_cap_full[:] = self.speed_max
         self.speed_cap_full[idxs] = np.minimum(cap, self.speed_max)
         self.plan_info = info
         self.obs_clear_now = min([i['obs_clear'] for i in info], default=float('inf'))
+        for i in info:
+            if i.get('rollout'):
+                self.plan_clear_gap.append(i['plan_obs_clear'] - i['obs_clear'])
         self.wall_clear_now = min([i['wall_clear'] for i in info], default=float('inf'))
         active = bool(np.any(np.abs(off) > 0.02))
         if active and not self.avoiding:
             for i in info:
                 self.log('obstacle idx %d-%d: pass %s offset %+.2f m, obstacle clearance '
-                         '%.3f m, wall clearance %.3f m, feasible=%s%s, speed cap %.2f'
+                         '%.3f m (plan %.3f m), wall clearance %.3f m, feasible=%s%s%s, '
+                         'speed cap %.2f'
                          % (i['idx_a'], i['idx_b'], i['side'], i['offset'],
-                            i['obs_clear'], i['wall_clear'], i['feasible'],
-                            ' (side held)' if i.get('held') else '', i['speed_cap']))
+                            i['obs_clear'], i.get('plan_obs_clear', i['obs_clear']),
+                            i['wall_clear'], i['feasible'],
+                            ' (side held)' if i.get('held') else '',
+                            ' [rollout]' if i.get('rollout') else '', i['speed_cap']))
             if not statics:
                 self.ghost_avoid_events += 1
         if not active and self.avoiding:
@@ -794,8 +827,18 @@ class RaceNodeReal(Node):
         dt = 1.0 / self.rate_hz if self.last_ctl is None else max(1e-3, now - self.last_ctl)
         self.last_ctl = now
 
-        speed_est = max(float(self.path_speed[idx]), self.v_min)
-        lookahead = self.ld_base + self.ld_gain * speed_est
+        avoid_now = bool(self.avoiding) or self.dyn.get('action', 'none') != 'none'
+        ld_base = self.av_ld_base if avoid_now else self.ld_base
+        ld_gain = self.av_ld_gain if avoid_now else self.ld_gain
+        ld_min = self.av_ld_min if avoid_now else self.ld_min
+        v_ref = max(float(self.path_speed[idx]), self.v_min)
+        if avoid_now:
+            v_ref = min(v_ref, float(self.speed_cap_full[idx]))
+        dyn_cap_pre = self.dyn.get('speed_cap')
+        if dyn_cap_pre is not None:
+            v_ref = min(v_ref, max(float(dyn_cap_pre), self.v_min))
+        v_ref = max(min(v_ref, self.speed_max), max(abs(self.v_meas), self.v_min))
+        lookahead = max(ld_min, ld_base + ld_gain * v_ref)
         tgt = self.target_index(idx, lookahead)
         tx = self.path_xy[tgt, 0] + self.path_normals[tgt, 0] * self.offset_full[tgt]
         ty = self.path_xy[tgt, 1] + self.path_normals[tgt, 1] * self.offset_full[tgt]
@@ -825,6 +868,7 @@ class RaceNodeReal(Node):
             held = now - self.dyn_stop_since
             if held > self.dynguard.stop_hold_s:
                 v_cmd = max(v_cmd, self.dynguard.creep_speed)
+                self.state = 'creep'
                 if self.dyn.get('min_clear', 9.9) <= 0.02:
                     v_cmd = 0.0
                 if now - getattr(self, '_creep_log', 0.0) > 2.0:
@@ -841,11 +885,13 @@ class RaceNodeReal(Node):
             slowed = True
         v_cmd = max(v_cmd, self.v_min) * self.v_gain
 
-        if v_cmd > self.v_min * 1.01 and not self.estop:
+        i_gain = self.av_lat_i_gain if avoid_now else self.lat_i_gain
+        i_clamp = self.av_lat_i_clamp if avoid_now else self.lat_i_clamp
+        if abs(v_cmd) > 1e-3 and not self.estop:
             target_off = self.offset_full[idx]
-            self.lat_i += -self.lat_i_gain * (lat_err - target_off) * dt
+            self.lat_i += -i_gain * (lat_err - target_off) * dt
             self.lat_i -= self.lat_i * (dt / max(self.lat_i_leak, 1e-3))
-            self.lat_i = max(-self.lat_i_clamp, min(self.lat_i_clamp, self.lat_i))
+            self.lat_i = max(-i_clamp, min(i_clamp, self.lat_i))
         else:
             self.lat_i = 0.0
 
@@ -1202,6 +1248,12 @@ def summarize(session, args, node):
         'stuck_attempts': node.stuck_attempts,
         'stuck_events': node.stuck_events,
         'ghost_avoid_events': node.ghost_avoid_events,
+        'plan_vs_rollout_gap': {
+            'n': len(node.plan_clear_gap),
+            'mean': diaglib.mean(node.plan_clear_gap) if node.plan_clear_gap else None,
+            'max': max(node.plan_clear_gap) if node.plan_clear_gap else None,
+        },
+        'rollout_enabled': node.rollout_enable,
         'align': {
             'frames': len(node.align_log),
             'applied_frac': (sum(1 for a in node.align_log if a['applied'])

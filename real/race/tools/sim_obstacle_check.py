@@ -108,8 +108,13 @@ def main():
     with open(args.csv) as fh:
         for row in csv.DictReader(fh):
             try:
+                rep = None
+                try:
+                    rep = float(row.get('obs_clear'))
+                except (TypeError, ValueError):
+                    rep = None
                 poses.append((float(row[xk]), float(row[yk]), float(row[ak]),
-                              float(row['t']), int(row['lap'])))
+                              float(row['t']), int(row['lap']), rep))
             except (TypeError, ValueError):
                 continue
     if not poses:
@@ -119,7 +124,7 @@ def main():
     print('%d poses from %s (%s columns)' % (len(poses), args.csv, args.pose))
 
     outlines = [rl.body_outline(x, y, a, args.body_length, args.body_width, n=10)
-                for x, y, a, _, _ in poses]
+                for x, y, a, _, _, _ in poses]
     result = {'world': args.world, 'csv': args.csv, 'pose_source': args.pose,
               'world_to_map': list(T), 'frame': 'map',
               'samples': len(poses), 'body_length': args.body_length,
@@ -128,7 +133,7 @@ def main():
     for o in obs:
         corners = box_corners(o)
         best = (1e9, None)
-        for poly, (x, y, a, t, lap) in zip(outlines, poses):
+        for poly, (x, y, a, t, lap, rep) in zip(outlines, poses):
             if math.hypot(x - o['x'], y - o['y']) > 3.0:
                 continue
             dx = np.maximum(np.abs(poly[:, 0] - o['x']) - o['sx'] / 2.0, 0.0)
@@ -138,22 +143,35 @@ def main():
                                .sum(axis=2)).min())
             d = min(d1, d2)
             if d < best[0]:
-                best = (d, {'t': t, 'lap': lap, 'x': x, 'y': y, 'yaw': a})
+                best = (d, {'t': t, 'lap': lap, 'x': x, 'y': y, 'yaw': a,
+                            'reported_clear': rep})
+        rep = None if best[1] is None else best[1].get('reported_clear')
         entry = {'name': o['name'], 'x': o['x'], 'y': o['y'],
                  'sx': o['sx'], 'sy': o['sy'],
                  'min_distance_m': None if best[1] is None else best[0],
+                 'reported_clear_at_min_m': rep,
+                 'plan_vs_measured_gap_m': (None if (rep is None or best[1] is None)
+                                            else abs(best[0] - rep)),
                  'at': best[1], 'contact': bool(best[1] is not None and best[0] <= 0.0)}
         result['obstacles'].append(entry)
         if best[1] is None:
             print('  %-24s never came within 3 m of the car' % o['name'])
             continue
-        print('  %-24s min body distance %.4f m at t=%.2f s (lap %d)%s'
+        print('  %-24s min body distance %.4f m at t=%.2f s (lap %d), planner reported %s m'
+              ' (gap %s m)%s'
               % (o['name'], best[0], best[1]['t'], best[1]['lap'],
+                 'n/a' if rep is None else '%.4f' % rep,
+                 'n/a' if entry['plan_vs_measured_gap_m'] is None
+                 else '%.4f' % entry['plan_vs_measured_gap_m'],
                  '   *** CONTACT ***' if entry['contact'] else ''))
         if worst is None or best[0] < worst[0]:
             worst = (best[0], o['name'])
     result['worst'] = {'distance_m': worst[0], 'obstacle': worst[1]} if worst else None
     result['any_contact'] = any(e['contact'] for e in result['obstacles'])
+    gaps = [e['plan_vs_measured_gap_m'] for e in result['obstacles']
+            if e['plan_vs_measured_gap_m'] is not None]
+    result['plan_vs_measured_gap_max_m'] = max(gaps) if gaps else None
+    result['plan_vs_measured_gap_mean_m'] = (sum(gaps) / len(gaps)) if gaps else None
     print('')
     if worst:
         print('closest approach overall: %.4f m at %s' % (worst[0], worst[1]))

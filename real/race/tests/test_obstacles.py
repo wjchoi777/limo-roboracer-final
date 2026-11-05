@@ -170,10 +170,87 @@ def t_aligner_recovers_a_known_offset():
     check_bool('aligner reports usable quality', q > 0.05, True)
 
 
+def _straight_path(n=400, length=20.0):
+    xs = np.linspace(0.0, length, n, endpoint=False)
+    pts = np.stack([xs, np.zeros(n)], axis=1)
+    tangent, normals = rl.compute_normals(pts)
+    kappa, ds, heading = rl.path_curvature(pts)
+    ds = np.full(n, length / n)
+    heading = np.zeros(n)
+    normals = np.stack([np.zeros(n), np.ones(n)], axis=1)
+    return {'path_xy': pts, 'path_normals': normals, 'path_heading': heading,
+            'path_ds': ds, 'path_kappa': np.zeros(n),
+            'left_b': np.full(n, 1.0), 'right_b': np.full(n, 1.0),
+            'path_speed': np.full(n, 0.8)}
+
+
+def t_rollout_tracks_a_straight_line():
+    free = np.ones((200, 600), dtype=bool)
+    field = rl.WallField(free, 0.05, (0.0, -5.0), max_dist=2.0)
+    path = _straight_path()
+    ctl = {'lookahead_base': 0.2, 'lookahead_gain': 0.3, 'lookahead_min': 0.12,
+           'kappa_max': 2.0, 'kappa_rate_limit': 5.0, 'lat_i_gain': 0.0,
+           'lat_i_clamp': 0.0}
+    ch = ob.TrajectoryChecker(path, field, ctl, {'length': 0.19, 'width': 0.31},
+                              {'step_s': 0.05, 'horizon_s': 2.0})
+    traj = ch.rollout((0.0, 0.0, 0.0), 0.8, 0.0, np.zeros(len(path['path_xy'])))
+    ys = [abs(p[2]) for p in traj]
+    check('rollout on a straight path stays on it', max(ys), 0.0, 1e-6)
+    check('rollout advances v*t', traj[-1][1], 0.8 * 2.0, 0.05)
+
+
+def t_rollout_falls_short_of_a_step_offset():
+    free = np.ones((200, 600), dtype=bool)
+    field = rl.WallField(free, 0.05, (0.0, -5.0), max_dist=2.0)
+    path = _straight_path()
+    n = len(path['path_xy'])
+    ctl = {'lookahead_base': 0.2, 'lookahead_gain': 0.3, 'lookahead_min': 0.12,
+           'kappa_max': 2.0, 'kappa_rate_limit': 5.0, 'lat_i_gain': 0.0,
+           'lat_i_clamp': 0.0}
+    ch = ob.TrajectoryChecker(path, field, ctl, {'length': 0.19, 'width': 0.31},
+                              {'step_s': 0.05, 'horizon_s': 2.0})
+    off = np.zeros(n)
+    k0 = int(0.01 * n)
+    off[k0:] = 0.5
+    traj = ch.rollout((0.0, 0.0, 0.0), 0.8, 0.0, off)
+    at_half = [p for p in traj if p[0] >= 0.5][0][2]
+    reached = max(p[2] for p in traj)
+    check_bool('rollout lags a 0.5 m step at t=0.5 s', at_half < 0.35, True)
+    check_bool('rollout converges to the step by the horizon', reached > 0.45, True)
+    print('   rollout: %.3f m at t=0.5 s, %.3f m peak, against a 0.500 m step'
+          % (at_half, reached))
+
+
+def t_rollout_detects_a_box_the_plan_misses():
+    free = np.ones((200, 600), dtype=bool)
+    field = rl.WallField(free, 0.05, (0.0, -5.0), max_dist=2.0)
+    path = _straight_path()
+    n = len(path['path_xy'])
+    ctl = {'lookahead_base': 0.2, 'lookahead_gain': 0.3, 'lookahead_min': 0.12,
+           'kappa_max': 2.0, 'kappa_rate_limit': 5.0, 'lat_i_gain': 0.0,
+           'lat_i_clamp': 0.0}
+    ch = ob.TrajectoryChecker(path, field, ctl, {'length': 0.19, 'width': 0.31},
+                              {'step_s': 0.05, 'horizon_s': 2.0})
+    off = np.zeros(n)
+    k0 = int(0.02 * n)
+    off[k0:] = 0.45
+    box = ob.box_outline(1.0, 0.0, 0.3, 0.3, n=8)
+    ideal_fp = ob.footprint(1.0 - 0.0, 0.45, 0.0, 0.19, 0.31)
+    ideal_clear = ob.footprint_obstacle_distance(ideal_fp, box)
+    traj = ch.rollout((0.0, 0.0, 0.0), 0.8, 0.0, off)
+    roll_clear, _ = ch.clearances(traj, box)
+    print('   ideal-profile clearance %.3f m, executed-trajectory clearance %.3f m'
+          % (ideal_clear, roll_clear))
+    check_bool('the executed trajectory is tighter than the ideal profile',
+               roll_clear < ideal_clear, True)
+
+
 def main():
     for fn in (t_footprint_geometry, t_box_distance_axis_aligned, t_box_distance_diagonal,
                t_box_distance_rotated, t_point_distance, t_wall_threshold, t_detect_range,
-               t_cluster, t_tracker_constant_velocity, t_aligner_recovers_a_known_offset):
+               t_cluster, t_tracker_constant_velocity, t_aligner_recovers_a_known_offset,
+               t_rollout_tracks_a_straight_line, t_rollout_falls_short_of_a_step_offset,
+               t_rollout_detects_a_box_the_plan_misses):
         print('')
         print('== %s ==' % fn.__name__)
         fn()
