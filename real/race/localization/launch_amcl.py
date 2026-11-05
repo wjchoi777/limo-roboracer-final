@@ -1,0 +1,332 @@
+#!/usr/bin/env python3
+import json
+import math
+import os
+import signal
+import subprocess
+import sys
+import time
+
+import numpy as np
+import yaml
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+RACE = os.path.dirname(HERE)
+sys.path.insert(0, RACE)
+sys.path.insert(0, os.path.join(os.path.dirname(RACE), 'diag'))
+import diaglib
+import racelib as rl
+
+import rclpy
+from rclpy.node import Node
+from rclpy.qos import QoSProfile, QoSDurabilityPolicy, QoSHistoryPolicy, QoSReliabilityPolicy
+from geometry_msgs.msg import PoseWithCovarianceStamped
+from tf2_msgs.msg import TFMessage
+from tf2_ros import Buffer, TransformListener, LookupException, ConnectivityException, ExtrapolationException
+
+MAPS_DIR = os.path.join(RACE, 'maps')
+LATCHED = QoSProfile(reliability=QoSReliabilityPolicy.RELIABLE,
+                     durability=QoSDurabilityPolicy.TRANSIENT_LOCAL,
+                     history=QoSHistoryPolicy.KEEP_LAST, depth=1)
+SENSOR = QoSProfile(reliability=QoSReliabilityPolicy.BEST_EFFORT,
+                    durability=QoSDurabilityPolicy.VOLATILE,
+                    history=QoSHistoryPolicy.KEEP_LAST, depth=20)
+
+
+def spawn(args, log_path):
+    fh = open(log_path, 'ab')
+    return subprocess.Popen(args, stdout=fh, stderr=subprocess.STDOUT,
+                            preexec_fn=os.setsid), fh
+
+
+def stop(pf):
+    proc, fh = pf
+    if proc is not None and proc.poll() is None:
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGINT)
+            proc.wait(timeout=8)
+        except Exception:
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                proc.wait(timeout=5)
+            except Exception:
+                pass
+    try:
+        fh.close()
+    except Exception:
+        pass
+
+
+class LocCheck(Node):
+    def __init__(self, use_sim_time):
+        super().__init__('amcl_bringup_check')
+        if use_sim_time:
+            self.set_parameters([rclpy.parameter.Parameter('use_sim_time', value=True)])
+        self.buf = Buffer()
+        self.listener = TransformListener(self.buf, self)
+        self.init_pub = self.create_publisher(PoseWithCovarianceStamped, '/initialpose', LATCHED)
+        self.pose = None
+        self.pose_count = 0
+        self.create_subscription(PoseWithCovarianceStamped, '/amcl_pose', self.on_pose, LATCHED)
+        self.tf_pubs = {}
+        self.odom_tf_last = None
+        self.odom_tf_anomalies = 0
+        self.odom_tf_count = 0
+        self.create_subscription(TFMessage, '/tf', self.on_tf, SENSOR)
+
+    def on_pose(self, msg):
+        self.pose = msg
+        self.pose_count += 1
+
+    def on_tf(self, msg):
+        for tr in msg.transforms:
+            parent = tr.header.frame_id.lstrip('/')
+            child = tr.child_frame_id.lstrip('/')
+            if parent == 'odom' and child == 'base_link':
+                stamp = tr.header.stamp.sec + tr.header.stamp.nanosec * 1e-9
+                self.odom_tf_count += 1
+                if self.odom_tf_last is not None and stamp <= self.odom_tf_last - 1e-9:
+                    self.odom_tf_anomalies += 1
+                self.odom_tf_last = stamp
+
+    def send_initial(self, pose, cov):
+        msg = PoseWithCovarianceStamped()
+        msg.header.frame_id = 'map'
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.pose.pose.position.x = float(pose[0])
+        msg.pose.pose.position.y = float(pose[1])
+        qx, qy, qz, qw = rl.yaw_to_quat(float(pose[2]))
+        msg.pose.pose.orientation.z = qz
+        msg.pose.pose.orientation.w = qw
+        c = [0.0] * 36
+        c[0] = float(cov[0])
+        c[7] = float(cov[1])
+        c[35] = float(cov[2])
+        msg.pose.covariance = c
+        self.init_pub.publish(msg)
+
+    def map_tf_age(self):
+        try:
+            tr = self.buf.lookup_transform('map', 'base_link', rclpy.time.Time())
+        except (LookupException, ConnectivityException, ExtrapolationException):
+            return None, None
+        t = tr.transform.translation
+        pose = [float(t.x), float(t.y), float(rl.yaw_from_quat(tr.transform.rotation))]
+        stamp = tr.header.stamp.sec + tr.header.stamp.nanosec * 1e-9
+        now = self.get_clock().now().nanoseconds * 1e-9
+        return pose, max(0.0, now - stamp)
+
+
+def read_start_pose(map_dir, override):
+    if override:
+        v = [float(x) for x in override.split(',')]
+        return v[:3], 'command line'
+    sp = os.path.join(map_dir, 'start_pose.yaml')
+    if os.path.isfile(sp):
+        with open(sp) as fh:
+            d = yaml.safe_load(fh) or {}
+        p = d.get('race_initial')
+        if p and len(p) >= 3:
+            return [float(p[0]), float(p[1]), float(p[2])], sp
+    return [0.0, 0.0, 0.0], 'default (map origin)'
+
+
+def main():
+    ap = diaglib.base_parser('bring up map_server + nav2_amcl + lifecycle_manager for racing')
+    ap.add_argument('--loc', choices=['amcl', 'carto'], default='amcl',
+                    help='hand over to launch_carto_loc.py when carto is chosen')
+    ap.add_argument('--map-name', default='track_real', help='map directory under real/race/maps')
+    ap.add_argument('--map-yaml', default=None, help='map yaml instead of the --map-name default')
+    ap.add_argument('--initial-pose', default=None, help='x,y,yaw in the map frame')
+    ap.add_argument('--hold', action='store_true',
+                    help='keep the nodes running until Ctrl+C instead of only checking')
+    ap.add_argument('--settle', type=float, default=20.0,
+                    help='seconds to wait for map -> base_link to appear (default 20)')
+    args = ap.parse_args()
+    if args.loc == 'carto':
+        cmd = [sys.executable, os.path.join(HERE, 'launch_carto_loc.py')]
+        for k in ('model', 'config', 'logdir'):
+            v = getattr(args, k)
+            if v:
+                cmd += ['--' + k, str(v)]
+        if args.sim:
+            cmd += ['--sim']
+        if args.yes:
+            cmd += ['--yes']
+        if args.hold:
+            cmd += ['--hold']
+        cmd += ['--map-name', args.map_name]
+        return subprocess.call(cmd)
+
+    if args.timeout is None:
+        args.timeout = 600.0
+    session = diaglib.Session(args, 'launch_amcl')
+    cfg = session.cfg
+    acfg = cfg.get('race', {}).get('localization', {}).get('amcl', {})
+    scan_topic = cfg.get('topics', {}).get('scan', '/scan')
+    map_dir = os.path.join(MAPS_DIR, args.map_name)
+    map_yaml = args.map_yaml or os.path.join(map_dir, 'map.yaml')
+    if not os.path.isfile(map_yaml):
+        print('no map at %s - run mapping_real.py first' % map_yaml)
+        return 2
+    pose, pose_src = read_start_pose(map_dir, args.initial_pose)
+    print('map %s' % map_yaml)
+    print('initial pose (%.3f, %.3f, %.3f rad) from %s' % (pose[0], pose[1], pose[2], pose_src))
+
+    sim = ['-p', 'use_sim_time:=true'] if session.sim else []
+    log = session.path('amcl.log')
+
+    def p(k, v):
+        if isinstance(v, bool):
+            v = 'true' if v else 'false'
+        return ['-p', '%s:=%s' % (k, v)]
+
+    amcl_params = []
+    for k, v in acfg.items():
+        if k.startswith('initial_cov'):
+            continue
+        amcl_params += p(k, v)
+    amcl_params += p('odom_frame_id', 'odom') + p('base_frame_id', 'base_link')
+    amcl_params += p('global_frame_id', 'map') + p('scan_topic', scan_topic)
+    amcl_params += p('tf_broadcast', True) + p('set_initial_pose', True)
+    amcl_params += p('initial_pose.x', pose[0]) + p('initial_pose.y', pose[1])
+    amcl_params += p('initial_pose.z', 0.0) + p('initial_pose.yaw', pose[2])
+
+    procs = []
+    try:
+        procs.append(spawn(['ros2', 'run', 'nav2_map_server', 'map_server',
+                            '--ros-args', '-r', '__node:=map_server',
+                            '-p', 'yaml_filename:=%s' % map_yaml,
+                            '-p', 'topic_name:=map', '-p', 'frame_id:=map'] + sim, log))
+        procs.append(spawn(['ros2', 'run', 'nav2_amcl', 'amcl',
+                            '--ros-args', '-r', '__node:=amcl'] + amcl_params + sim, log))
+        time.sleep(2.0)
+        procs.append(spawn(['ros2', 'run', 'nav2_lifecycle_manager', 'lifecycle_manager',
+                            '--ros-args', '-r', '__node:=lifecycle_manager_localization',
+                            '-p', 'autostart:=true',
+                            '-p', "node_names:=['map_server','amcl']",
+                            '-p', 'bond_timeout:=0.0'] + sim, log))
+
+        rclpy.init()
+        node = LocCheck(session.sim)
+        cov = [float(acfg.get('initial_cov_xx', 0.05)), float(acfg.get('initial_cov_yy', 0.05)),
+               float(acfg.get('initial_cov_aa', 0.03))]
+        got = None
+        age = None
+        t0 = time.time()
+        next_init = 0.0
+        while time.time() - t0 < args.settle:
+            rclpy.spin_once(node, timeout_sec=0.1)
+            if time.time() > next_init:
+                next_init = time.time() + 2.0
+                node.send_initial(pose, cov)
+            got, age = node.map_tf_age()
+            if got is not None:
+                break
+            if session.expired():
+                break
+        report = {
+            'model': session.model, 'hostname': session.host, 'config': session.cfg_path,
+            'date': time.strftime('%Y-%m-%dT%H:%M:%S'), 'sim': session.sim,
+            'loc': 'amcl', 'map_yaml': map_yaml, 'map_name': args.map_name,
+            'initial_pose': pose, 'initial_pose_source': pose_src,
+            'scan_topic': scan_topic, 'params': {k: acfg[k] for k in sorted(acfg)},
+            'settle_s': time.time() - t0,
+        }
+        if got is None:
+            print('FAILED: map -> base_link never appeared within %.0f s' % args.settle)
+            print('  check %s' % log)
+            report['ok'] = False
+            report['why'] = 'no map -> base_link transform'
+        else:
+            print('map -> base_link available: (%.3f, %.3f, %.3f rad), transform age %.3f s'
+                  % (got[0], got[1], got[2], age))
+            err = math.hypot(got[0] - pose[0], got[1] - pose[1])
+            print('  %.3f m from the requested initial pose, /amcl_pose messages %d'
+                  % (err, node.pose_count))
+            report['ok'] = True
+            report['pose'] = got
+            report['tf_age_s'] = age
+            report['initial_pose_error_m'] = err
+            report['amcl_pose_count'] = node.pose_count
+
+        t1 = time.time()
+        while time.time() - t1 < 3.0:
+            rclpy.spin_once(node, timeout_sec=0.1)
+        report['odom_tf_count'] = node.odom_tf_count
+        report['odom_tf_stamp_regressions'] = node.odom_tf_anomalies
+        if node.odom_tf_anomalies:
+            print('WARNING: odom -> base_link showed %d stamp regressions in 3 s, which is what '
+                  'two nodes publishing the same transform looks like' % node.odom_tf_anomalies)
+        elif node.odom_tf_count == 0:
+            print('WARNING: nothing published odom -> base_link in 3 s')
+        else:
+            print('odom -> base_link: %d messages, no stamp regression, single publisher'
+                  % node.odom_tf_count)
+        if node.pose is not None:
+            c = node.pose.pose.covariance
+            report['cov_xx'] = float(c[0])
+            report['cov_yy'] = float(c[7])
+            report['cov_aa'] = float(c[35])
+            print('/amcl_pose covariance xx=%.4f yy=%.4f aa=%.4f'
+                  % (c[0], c[7], c[35]))
+
+        with open(session.path('launch_amcl.json'), 'w') as fh:
+            json.dump(report, fh, indent=2, default=str)
+        write_md(session, report)
+        node.destroy_node()
+        rclpy.shutdown()
+
+        if not args.hold:
+            print('')
+            print('checked and shutting the localization nodes down again.')
+            print('run with --hold to keep them up, then in another shell:')
+            print('  python3 real/race/race_node_real.py --mode q1 --map-name %s' % args.map_name)
+            return 0 if report.get('ok') else 1
+
+        print('')
+        print('localization is up - leave this running. Ctrl+C to stop.')
+        try:
+            while True:
+                time.sleep(0.5)
+        except KeyboardInterrupt:
+            print('')
+        return 0 if report.get('ok') else 1
+    finally:
+        for pf in reversed(procs):
+            stop(pf)
+
+
+def write_md(session, r):
+    f = diaglib.fmt
+    L = ['# launch_amcl - %s @ %s' % (r['model'], r['hostname']), '',
+         '- date: %s' % r['date'],
+         '- config: `%s`' % r['config'],
+         '- sim: %s, map `%s`, scan `%s`' % (r['sim'], r['map_yaml'], r['scan_topic']),
+         '- initial pose (%s, %s, %s rad) from %s'
+         % (f(r['initial_pose'][0]), f(r['initial_pose'][1]), f(r['initial_pose'][2]),
+            r['initial_pose_source']),
+         '- bring-up: **%s**' % ('ok' if r.get('ok') else 'FAILED - ' + str(r.get('why'))),
+         '']
+    if r.get('ok'):
+        L.append('- map -> base_link at (%s, %s, %s rad), transform age %s s'
+                 % (f(r['pose'][0]), f(r['pose'][1]), f(r['pose'][2]), f(r.get('tf_age_s'))))
+        L.append('- %s m from the requested initial pose, %s /amcl_pose messages'
+                 % (f(r.get('initial_pose_error_m')), r.get('amcl_pose_count')))
+        if 'cov_xx' in r:
+            L.append('- /amcl_pose covariance xx %s, yy %s, aa %s'
+                     % (f(r['cov_xx'], 4), f(r['cov_yy'], 4), f(r['cov_aa'], 4)))
+    L.append('- odom -> base_link: %s messages in 3 s, %s stamp regressions'
+             % (r.get('odom_tf_count'), r.get('odom_tf_stamp_regressions')))
+    L.append('')
+    L.append('## amcl parameters')
+    L.append('')
+    for k in sorted(r['params']):
+        L.append('- `%s` = %s' % (k, r['params'][k]))
+    L.append('')
+    with open(session.path('launch_amcl.md'), 'w') as fh:
+        fh.write('\n'.join(L))
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+import argparse
+import csv
+import json
+import math
+import os
+import re
+import sys
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+RACE = os.path.dirname(HERE)
+sys.path.insert(0, RACE)
+import racelib as rl
+
+MODEL_RE = re.compile(
+    r'<model name="([^"]*obstacle[^"]*)">(.*?)</model>', re.S | re.I)
+POSE_RE = re.compile(r'<pose>([^<]+)</pose>')
+SIZE_RE = re.compile(r'<collision[^>]*>.*?<box>\s*<size>([^<]+)</size>', re.S)
+
+
+def parse_obstacles(world_path):
+    text = open(world_path).read()
+    out = []
+    for name, body in MODEL_RE.findall(text):
+        pm = POSE_RE.search(body)
+        sm = SIZE_RE.search(body)
+        if not pm or not sm:
+            continue
+        pv = [float(v) for v in pm.group(1).split()]
+        sv = [float(v) for v in sm.group(1).split()]
+        yaw = pv[5] if len(pv) >= 6 else 0.0
+        out.append({'name': name, 'x': pv[0], 'y': pv[1], 'yaw': yaw,
+                    'sx': sv[0], 'sy': sv[1]})
+    return out
+
+
+def box_corners(o):
+    hx, hy = o['sx'] / 2.0, o['sy'] / 2.0
+    c, s = math.cos(o['yaw']), math.sin(o['yaw'])
+    pts = []
+    for t in np.linspace(-hx, hx, 14):
+        pts += [(t, -hy), (t, hy)]
+    for t in np.linspace(-hy, hy, 14):
+        pts += [(-hx, t), (hx, t)]
+    p = np.array(pts)
+    return np.stack([o['x'] + c * p[:, 0] - s * p[:, 1],
+                     o['y'] + s * p[:, 0] + c * p[:, 1]], axis=1)
+
+
+def main():
+    ap = argparse.ArgumentParser(
+        description='minimum distance between the car body and each static Gazebo obstacle')
+    ap.add_argument('--csv', required=True, help='race_raw.csv from race_node_real --sim')
+    ap.add_argument('--world', required=True, help='the Gazebo world that was running')
+    ap.add_argument('--body-length', type=float, default=0.322)
+    ap.add_argument('--body-width', type=float, default=0.220)
+    ap.add_argument('--pose', choices=['gt', 'map'], default='gt',
+                    help='which pose columns to use (gt = Gazebo ground truth)')
+    ap.add_argument('--out', default=None, help='write a json summary here')
+    args = ap.parse_args()
+
+    obs = parse_obstacles(args.world)
+    if not obs:
+        print('no obstacle model found in %s' % args.world)
+        return 2
+    print('world %s' % args.world)
+    for o in obs:
+        print('  %-24s at (%+.3f, %+.3f) yaw %+.3f rad, box %.3f x %.3f m'
+              % (o['name'], o['x'], o['y'], o['yaw'], o['sx'], o['sy']))
+
+    xk = 'gt_x' if args.pose == 'gt' else 'map_x'
+    yk = 'gt_y' if args.pose == 'gt' else 'map_y'
+    ak = 'gt_yaw' if args.pose == 'gt' else 'map_yaw'
+    poses = []
+    with open(args.csv) as fh:
+        for row in csv.DictReader(fh):
+            try:
+                poses.append((float(row[xk]), float(row[yk]), float(row[ak]),
+                              float(row['t']), int(row['lap'])))
+            except (TypeError, ValueError):
+                continue
+    if not poses:
+        print('no usable %s/%s/%s samples in %s' % (xk, yk, ak, args.csv))
+        return 2
+    print('')
+    print('%d poses from %s (%s columns)' % (len(poses), args.csv, args.pose))
+
+    outlines = [rl.body_outline(x, y, a, args.body_length, args.body_width, n=10)
+                for x, y, a, _, _ in poses]
+    result = {'world': args.world, 'csv': args.csv, 'pose_source': args.pose,
+              'samples': len(poses), 'body_length': args.body_length,
+              'body_width': args.body_width, 'obstacles': []}
+    worst = None
+    for o in obs:
+        corners = box_corners(o)
+        best = (1e9, None)
+        for poly, (x, y, a, t, lap) in zip(outlines, poses):
+            if math.hypot(x - o['x'], y - o['y']) > 3.0:
+                continue
+            dx = np.maximum(np.abs(poly[:, 0] - o['x']) - o['sx'] / 2.0, 0.0)
+            dy = np.maximum(np.abs(poly[:, 1] - o['y']) - o['sy'] / 2.0, 0.0)
+            d1 = float(np.sqrt(dx ** 2 + dy ** 2).min())
+            d2 = float(np.sqrt(((corners[:, None, :] - poly[None, :, :]) ** 2)
+                               .sum(axis=2)).min())
+            d = min(d1, d2)
+            if d < best[0]:
+                best = (d, {'t': t, 'lap': lap, 'x': x, 'y': y, 'yaw': a})
+        entry = {'name': o['name'], 'x': o['x'], 'y': o['y'],
+                 'sx': o['sx'], 'sy': o['sy'],
+                 'min_distance_m': None if best[1] is None else best[0],
+                 'at': best[1], 'contact': bool(best[1] is not None and best[0] <= 0.0)}
+        result['obstacles'].append(entry)
+        if best[1] is None:
+            print('  %-24s never came within 3 m of the car' % o['name'])
+            continue
+        print('  %-24s min body distance %.4f m at t=%.2f s (lap %d)%s'
+              % (o['name'], best[0], best[1]['t'], best[1]['lap'],
+                 '   *** CONTACT ***' if entry['contact'] else ''))
+        if worst is None or best[0] < worst[0]:
+            worst = (best[0], o['name'])
+    result['worst'] = {'distance_m': worst[0], 'obstacle': worst[1]} if worst else None
+    result['any_contact'] = any(e['contact'] for e in result['obstacles'])
+    print('')
+    if worst:
+        print('closest approach overall: %.4f m at %s' % (worst[0], worst[1]))
+    print('contact: %s' % ('YES' if result['any_contact'] else 'no'))
+    if args.out:
+        with open(args.out, 'w') as fh:
+            json.dump(result, fh, indent=2, default=str)
+        print('wrote %s' % args.out)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

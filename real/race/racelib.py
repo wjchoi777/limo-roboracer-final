@@ -1002,3 +1002,20 @@ def path_meta(map_yaml, map_image, extra=None):
     if extra:
         meta.update({k: str(v) for k, v in extra.items()})
     return meta
+
+
+def se2_inverse(p):
+    x, y, th = p
+    c, s = math.cos(th), math.sin(th)
+    return [-(c * x + s * y), -(-s * x + c * y), wrap(-th)]
+
+
+def se2_compose(a, b):
+    ax, ay, ath = a
+    bx, by, bth = b
+    c, s = math.cos(ath), math.sin(ath)
+    return [ax + c * bx - s * by, ay + s * bx + c * by, wrap(ath + bth)]
+
+
+def se2_apply(t, p):
+    return se2_compose(t, [p[0], p[1], p[2] if len(p) > 2 else 0.0])
