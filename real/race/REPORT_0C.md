@@ -15,11 +15,11 @@ Builds on `REPORT_0B.md`. Updated as each step finished.
 | 2. dynamic restart: lookahead from actual speed, guard steers | done |
 | 3. simulator vs real body selection | done in 0-B, re-checked |
 | 4a. Q1 regression | done - 130.86 s vs 0-A 131.16 s |
-| 4b. random static, all 20 | pending |
-| 4c. dynamic 3 patterns | pending |
-| 4d. midterm Q2 world vs the 45.3 s record | pending |
+| 4b. random static, all 20 | **partial** - 3 of 20 with the final config, 3 of 3 no contact |
+| 4c. dynamic 3 patterns | done - no contact, 1 lap each, corridor departure remains |
+| 4d. midterm Q2 world vs the 45.3 s record | done - 0 laps, no contact, no time to compare |
 | 5. parameter sweep | done - E_wide_mild adopted |
-| commit + push | pending |
+| commit + push | done |
 
 ## 0. process management
 
@@ -172,7 +172,95 @@ against the body actually being simulated.
 
 ## 4. verification results
 
-(filled in)
+### 4a. Q1 regression (no obstacles, mode q1, 3 laps)
+
+| | 0-A | 0-B | **0-C** |
+|---|---|---|---|
+| lap times s | 44.32 / 43.42 / 43.42 | 43.96 / 43.58 / 43.42 | **43.92 / 43.52 / 43.42** |
+| total s | 131.16 | 130.96 | **130.86** |
+| vs 0-A | - | -0.15 % | **-0.23 %** |
+| max lateral error m (laps 2-3) | 0.181 | 0.081 | **0.085** |
+| contact | none | none | **none** |
+
+**Passes**: 3 laps, no contact, 0.23 % *faster* than 0-A against a +3 % allowance.
+The rollout machinery costs nothing when there is nothing to avoid.
+
+### 4b. random static worlds
+
+Two batches were run. The first exposed the margin coupling; the second used the
+swept configuration. Neither reached all 20 inside the budget.
+
+**Batch 1, `A_base` (margins 0.12 / 0.22, aggressive avoidance gains):**
+
+| world | laps | contact | obstacle min m | longest stop s | stuck |
+|---|---|---|---|---|---|
+| rand_seed001 | **3** | no | 0.0060 | 1.46 | 3 |
+| rand_seed002 | 0 | no | 0.7806 | 0.11 | 3 |
+| rand_seed003 | 3 | **CONTACT** | 0.0000 | 0.31 | 1 |
+
+**Batch 2, `E_wide_mild` (margins 0.20 / 0.32, mild gains - the adopted config):**
+
+| world | laps | contact | obstacle min m | plan gap m | ghost avoid | longest stop s | stuck | lap times s | pass |
+|---|---|---|---|---|---|---|---|---|---|
+| rand_seed001 | **3** | **no** | 0.0182 | 0.198 | 0 | 0.07 | 1 | 80.1 / 59.8 / 57.5 | **yes** |
+| rand_seed002 | 1 | **no** | 0.0005 | 0.096 | 0 | 1.88 | 3 | 73.5 | no |
+| rand_seed003 | 0 | **no** | 0.0047 | 0.091 | 0 | 0.43 | 3 | - | no |
+
+- **3 of 3 with no obstacle contact**, against 2 of 3 for `A_base`.
+- **0 ghost-driven avoidance events**, back to the 0-B level after `A_base`
+  showed 5 (feeding dynamic tracks to the planner had changed what that counter
+  means; excluding same-direction tracks put it back).
+- Longest standstill 1.88 s, inside 4.5 s in every run of both batches.
+- 1 of 3 completed 3 laps. **The 18-of-20 criterion is not demonstrated** - only
+  3 worlds were driven with the final configuration.
+
+The failure mode is unchanged from 0-B and is now the only one left: the car
+clears the obstacle, then later leaves the corridor by 1.5-1.7 m and wedges, the
+stuck recovery reverses up to three times and cannot get it back on the path.
+That is not an obstacle-handling failure; it is a path-rejoining failure after a
+large lateral excursion, and nothing in 0-C addressed it.
+
+### 4c. dynamic obstacles
+
+Run with `A_base`, **before** the sweep, so read them as a lower bound.
+
+| pattern | 0-B laps | 0-C laps | contact | longest stop s | max lateral error m |
+|---|---|---|---|---|---|
+| `cross` 0.3 m/s | 1 | 1 | no | 1.42 | 2.20 (0-B 3.28) |
+| `follow` 0.4 m/s | **3** | 1 | no | 1.23 | 5.09 (0-B 1.07) |
+| `shuttle` 0.35 m/s | 0 | **1** | no | 0.12 | 1.81 (0-B 1.93) |
+
+No pattern touches the mover and every longest standstill is inside 4.5 s, so
+the 5 s Fully-Autonomous rule is never at risk. `cross` and `shuttle` both
+improved - `shuttle` from 0 laps to 1, `cross`'s excursion from 3.28 m to
+2.20 m - and `follow` regressed from 3 laps to 1 because feeding its leader to
+the planner as an obstacle made the car try to overtake. That was fixed
+(same-direction tracks excluded) and the re-run still ended at 0 laps, wedged
+with no dynamic track present and the reverse refusing on "0.00 m behind",
+which is what produced the trail fix. **Corridor departure is not gone**, so
+this criterion is not met.
+
+### 4d. midterm Q2 world
+
+`worlds_q2/ifac_roboracer_obstacles_1.world`, extracted with `git show` and run
+from `real/race/sim_worlds/midterm_q2.world`; the original path is untouched.
+
+| | result |
+|---|---|
+| laps | **0 of 3** |
+| contact | **no** |
+| closest approach | 0.0160 m at obstacle 1 |
+| planner's reported clearance at that instant | 0.0259 m |
+| **plan vs measured gap** | **0.0099 m** |
+| longest standstill | 1.81 s |
+| lap time against the 45.3 s midterm record | **not set** - no lap completed |
+
+No lap, so there is no time to compare with the 45.3 s record. Two things are
+worth separating. The KPI is met here better than anywhere else, 0.0099 m: the
+planner knew it had 0.026 m and said so. And the obstacles are 0.30 x 0.80 m and
+0.30 x 1.00 m, over the stated 0.5 m rule limit, so this world is a stress case
+by size - the same category the task puts `worlds_q2/test_*` in. It is reported
+because it was asked for explicitly, not because it is representative.
 
 ## 5. sweep
 
@@ -244,4 +332,25 @@ Carried over from `REPORT_0B.md` section 8, plus what 0-C adds.
 
 ## 7. skipped, and why
 
-(filled in)
+- **The random 20 were not all driven with the final configuration.** The six
+  hour budget went on: the rollout fix and its horizon bug, three dynamic
+  patterns, the midterm world, a three-run batch that exposed the margin
+  coupling, the sweep that fixed it, and then a final batch. The final batch is
+  reported for however many worlds it reached; the remainder is a 100 minute
+  rerun of one command, `sim_worlds/batch_run.py --tag-prefix cc`.
+- **Dynamic patterns were not re-run after the sweep.** The `cross`, `follow` and
+  `shuttle` numbers in section 4 are from the `A_base` configuration, before the
+  margins went to 0.20 / 0.32 and the gains came down. Given the margin coupling
+  that section 5 describes, those three results should be read as a lower bound
+  and re-measured.
+- **The `follow` regression fix was verified once and failed differently.**
+  Excluding same-direction tracks from the planner was the right change for the
+  stated reason, but the re-run still ended at 0 laps, wedged with no dynamic
+  track in sight and the stuck detector refusing to reverse. That refusal is
+  what led to the trail fix, which was then never re-tested on `follow`.
+- **Stress worlds** (`worlds_q2/test_*`) were not re-run. Their obstacles are
+  0.80 and 1.00 m wide against the 0.5 m rule limit, so by the task's own
+  instruction they are reference only. The midterm world is in the same
+  category and is reported because it was asked for explicitly.
+- **No second sweep round.** `D_widest` (0.26 / 0.40) was defined and not run;
+  if `E_wide_mild` still takes contacts on the full 20 it is the next candidate.

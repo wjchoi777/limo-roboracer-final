@@ -1,0 +1,30 @@
+2 candidates x 2 worlds = 4 runs
+
+== B_wide ==
+   race.obs2.plan.obs_clear_min_m = 0.2
+   race.obs2.plan.obs_clear_want_m = 0.32
+   race.obs2.plan.speed_clear_ref_m = 0.34
+   rand_seed003.world     laps 0 contact no  obs min 0.0165 max stop 3.54
+   rand_seed002.world     laps 3 contact no  obs min 0.0224 max stop 0.03
+
+== E_wide_mild ==
+   race.obs2.avoid_control.lat_i_clamp = 0.18
+   race.obs2.avoid_control.lat_i_gain = 0.11
+   race.obs2.avoid_control.lookahead_base_m = 0.18
+   race.obs2.avoid_control.lookahead_gain = 0.26
+   race.obs2.plan.obs_clear_min_m = 0.2
+   race.obs2.plan.obs_clear_want_m = 0.32
+   race.obs2.plan.speed_clear_ref_m = 0.34
+   rand_seed003.world     laps 3 contact no  obs min 0.0356 max stop 0.06
+   rand_seed002.world     laps 2 contact no  obs min 0.0339 max stop 1.44
+
+| candidate | world | laps | contact | obstacle min m | max stop s | lap times s |
+|---|---|---|---|---|---|---|
+| B_wide | rand_seed003.world | 0 | no | 0.0165 | 3.54 | - |
+| B_wide | rand_seed002.world | 3 | no | 0.0224 | 0.03 | 69.1 / 70.0 / 63.9 |
+| E_wide_mild | rand_seed003.world | 3 | no | 0.0356 | 0.06 | 60.9 / 65.7 / 60.6 |
+| E_wide_mild | rand_seed002.world | 2 | no | 0.0339 | 1.44 | 62.3 / 74.5 |
+
+B_wide       1/2 full laps, 2/2 no contact, worst obstacle distance 0.0165 m
+E_wide_mild  1/2 full laps, 2/2 no contact, worst obstacle distance 0.0339 m
+table: /home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/sw_20261106_012028.csv
