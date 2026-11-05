@@ -1,0 +1,105 @@
+{
+  "model": "SIM",
+  "hostname": "wj-OMEN-by-HP-Gaming-Laptop-16-n0xxx",
+  "config": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/config/default_PRO.yaml",
+  "date": "2026-11-05T20:06:56",
+  "map_yaml": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/maps/sim_track/map.yaml",
+  "map_name": "sim_track",
+  "fast": false,
+  "time_budget_s": null,
+  "budget_exceeded": false,
+  "seed": "traj",
+  "seed_length_m": 47.90756622312353,
+  "points": 800,
+  "kappa_cap": 1.4,
+  "verdict": "PASS",
+  "warnings": [],
+  "chosen": {
+    "seed_smooth": 15,
+    "recenter_rounds": 2
+  },
+  "score": {
+    "minclr": 0.2692582403567252,
+    "n_lt08": 0,
+    "maxk": 1.55320235314634,
+    "n_overk": 5,
+    "length": 42.99959871531589,
+    "est": 43.016715262285544,
+    "offc": 0.2121,
+    "pathclr": 0.3905124837953327
+  },
+  "length_m": 42.99959871531589,
+  "ideal_lap_s": 43.016715262285544,
+  "speed_min": 0.9494013788216447,
+  "speed_max": 1.0,
+  "max_kappa": 1.55320235314634,
+  "candidates": [
+    {
+      "seed_smooth": 15,
+      "recenter_rounds": 2,
+      "score": {
+        "minclr": 0.2692582403567252,
+        "n_lt08": 0,
+        "maxk": 1.55320235314634,
+        "n_overk": 5,
+        "length": 42.99959871531589,
+        "est": 43.016715262285544,
+        "offc": 0.2121,
+        "pathclr": 0.3905124837953327
+      },
+      "fails": []
+    },
+    {
+      "seed_smooth": 0,
+      "recenter_rounds": 2,
+      "score": {
+        "minclr": 0.2692582403567252,
+        "n_lt08": 0,
+        "maxk": 1.619662607480207,
+        "n_overk": 6,
+        "length": 43.00930585832201,
+        "est": 43.03172706875661,
+        "offc": 0.21235000000000004,
+        "pathclr": 0.4
+      },
+      "fails": []
+    },
+    {
+      "seed_smooth": 25,
+      "recenter_rounds": 3,
+      "score": {
+        "minclr": 0.2692582403567252,
+        "n_lt08": 0,
+        "maxk": 2.405952879018848,
+        "n_overk": 11,
+        "length": 42.874861018731195,
+        "est": 43.08262645083441,
+        "offc": 0.2158,
+        "pathclr": 0.38078865529319544
+      },
+      "fails": [
+        "max |kappa| 2.41 over the steering limit 1.99"
+      ]
+    }
+  ],
+  "timings_s": {
+    "main": 3.339399576187134
+  },
+  "total_s": 3.372436285018921,
+  "out": "logs/tmp/pc_normal.npz",
+  "limits": {
+    "half_width_plan": 0.155,
+    "body_length": 0.322,
+    "body_width": 0.22,
+    "speed_max": 1.0,
+    "a_lat_max": 1.4,
+    "a_long_max": 0.6,
+    "kappa_driver_cap": 2.16,
+    "kappa_steer_cap": 1.9872000000000003,
+    "length_ratio_min": 0.85,
+    "length_ratio_max": 1.25,
+    "body_clear_min": 0.07,
+    "path_clear_min": 0.15,
+    "length_ref": 47.90756622312353
+  }
+}

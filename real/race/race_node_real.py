@@ -133,6 +133,9 @@ class RaceNodeReal(Node):
         self.obs_shortfall = float(o.get('shortfall_m', 0.25))
         self.obs_ray_step = float(o.get('ray_step_m', 0.025))
         self.use_ray_shortfall = bool(o.get('use_ray_shortfall', False))
+        self.obs_max_cells = int(o.get('max_cells', 120))
+        self.obs_untrusted_speed = min(float(o.get('untrusted_speed', 0.35)), self.speed_max)
+        self.obs_untrusted = False
         self.ramp_in_pts = max(2, int(round(float(o.get('ramp_in_m', 2.5)) / mean_ds)))
         self.ramp_out_pts = max(2, int(round(float(o.get('ramp_out_m', 1.5)) / mean_ds)))
         self.n_ahead = int(round(self.obs_range / mean_ds)) + self.ramp_in_pts
@@ -334,6 +337,19 @@ class RaceNodeReal(Node):
         good = [k for k, v in self.obs_cells.items() if v[1] >= self.obs_min_hits]
         obs = np.array(good, dtype=np.float64) * self.obs_cell if good else np.zeros((0, 2))
         self.obs_count = len(obs)
+        if len(obs) > self.obs_max_cells:
+            if not self.obs_untrusted:
+                self.log('%d obstacle cells is over the %d cell trust limit - the map or the '
+                         'pose must be off. Freezing the current offsets and capping speed at '
+                         '%.2f m/s.' % (len(obs), self.obs_max_cells, self.obs_untrusted_speed))
+            self.obs_untrusted = True
+            self.speed_cap_full[:] = self.obs_untrusted_speed
+            self.publish_local(np.arange(0), np.zeros(0), obs)
+            return
+        if self.obs_untrusted:
+            self.log('obstacle cells back under the trust limit (%d), avoidance re-enabled'
+                     % len(obs))
+        self.obs_untrusted = False
         if len(obs) and now - self.last_obs_log > 2.0:
             self.last_obs_log = now
             dd = np.hypot(obs[:, 0] - pose[0], obs[:, 1] - pose[1])
@@ -676,7 +692,7 @@ class RaceNodeReal(Node):
         kappa_pp = 0.0 if ld2 < 1e-6 else 2.0 * local_y / ld2
 
         v_cmd = min(self.min_speed_over_arc(idx, tgt), self.speed_max)
-        if self.avoiding:
+        if self.avoiding or self.obs_untrusted:
             v_cmd = min(v_cmd, self.avoid_speed, float(self.speed_cap_full[idx]))
         slowed = False
         if age > self.tf_slow:
@@ -906,6 +922,8 @@ def summarize(session, args, node):
         'selfcheck': sc, 'selfcheck_ok': not sc['fails'], 'forced': bool(args.force),
         'speed_max': node.speed_max, 'a_lat_max': node.a_lat_mode,
         'avoid_enable': node.avoid_enable,
+        'obs_untrusted_at_end': node.obs_untrusted,
+        'obs_max_cells': node.obs_max_cells,
         'lat_err_max_m': max(node.lat_abs) if node.lat_abs else None,
         'lat_err_mean_m': diaglib.mean(node.lat_abs) if node.lat_abs else None,
         'loc_err_samples': len(loc_err),

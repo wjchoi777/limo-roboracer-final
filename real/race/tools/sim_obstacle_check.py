@@ -8,6 +8,7 @@ import re
 import sys
 
 import numpy as np
+import yaml
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RACE = os.path.dirname(HERE)
@@ -59,6 +60,11 @@ def main():
     ap.add_argument('--pose', choices=['gt', 'map'], default='gt',
                     help='which pose columns to use (gt = Gazebo ground truth)')
     ap.add_argument('--out', default=None, help='write a json summary here')
+    ap.add_argument('--start-pose', default=None,
+                    help='start_pose.yaml used to map Gazebo world coordinates into the map '
+                         'frame; required when --pose gt, which logs map-frame poses')
+    ap.add_argument('--map-name', default='track_real',
+                    help='map directory under real/race/maps for the default start_pose.yaml')
     args = ap.parse_args()
 
     obs = parse_obstacles(args.world)
@@ -67,8 +73,33 @@ def main():
         return 2
     print('world %s' % args.world)
     for o in obs:
-        print('  %-24s at (%+.3f, %+.3f) yaw %+.3f rad, box %.3f x %.3f m'
+        print('  %-24s world (%+.3f, %+.3f) yaw %+.3f rad, box %.3f x %.3f m'
               % (o['name'], o['x'], o['y'], o['yaw'], o['sx'], o['sy']))
+
+    sp_path = args.start_pose or os.path.join(RACE, 'maps', args.map_name, 'start_pose.yaml')
+    T = None
+    if os.path.isfile(sp_path):
+        with open(sp_path) as fh:
+            d = yaml.safe_load(fh) or {}
+        st = d.get('mapping_start') or {}
+        mp, od = st.get('map'), st.get('odom')
+        if mp and od:
+            T = rl.se2_compose([float(mp[0]), float(mp[1]), float(mp[2])],
+                               rl.se2_inverse([float(od[0]), float(od[1]), float(od[2])]))
+    if T is None:
+        print('')
+        print('no world -> map transform available from %s' % sp_path)
+        print('the car poses in the csv are in the map frame, the obstacles above are in the')
+        print('Gazebo world frame, so the distances would be meaningless. Refusing to guess.')
+        return 2
+    print('')
+    print('world -> map transform (%+.4f, %+.4f, %+.4f rad) from %s'
+          % (T[0], T[1], T[2], sp_path))
+    for o in obs:
+        m = rl.se2_compose(T, [o['x'], o['y'], o['yaw']])
+        o['x'], o['y'], o['yaw'] = m[0], m[1], m[2]
+        print('  %-24s map   (%+.3f, %+.3f) yaw %+.3f rad'
+              % (o['name'], o['x'], o['y'], o['yaw']))
 
     xk = 'gt_x' if args.pose == 'gt' else 'map_x'
     yk = 'gt_y' if args.pose == 'gt' else 'map_y'
@@ -90,6 +121,7 @@ def main():
     outlines = [rl.body_outline(x, y, a, args.body_length, args.body_width, n=10)
                 for x, y, a, _, _ in poses]
     result = {'world': args.world, 'csv': args.csv, 'pose_source': args.pose,
+              'world_to_map': list(T), 'frame': 'map',
               'samples': len(poses), 'body_length': args.body_length,
               'body_width': args.body_width, 'obstacles': []}
     worst = None
