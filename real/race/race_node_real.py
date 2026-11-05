@@ -15,6 +15,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'diag'))
 import diaglib
 import racelib as rl
+import obstacles as ob
 
 import rclpy
 import rclpy.executors
@@ -39,7 +40,10 @@ LATCHED = QoSProfile(reliability=QoSReliabilityPolicy.RELIABLE,
 CSV_COLS = ['t', 'lap', 'mode', 'state', 'map_x', 'map_y', 'map_yaw', 'tf_age',
             'idx', 'lat_err', 'head_err', 'kappa_cmd', 'kappa_pp', 'lat_i',
             'v_cmd', 'v_meas', 'avoiding', 'obs_cells', 'obs_offset', 'speed_cap',
-            'gt_x', 'gt_y', 'gt_yaw', 'loc_err_m', 'loc_err_yaw']
+            'gt_x', 'gt_y', 'gt_yaw', 'loc_err_m', 'loc_err_yaw',
+            'align_dx', 'align_dy', 'align_dyaw', 'align_q', 'yaw_sigma',
+            'detect_range', 'n_tracks', 'n_static', 'n_dynamic', 'obs_clear',
+            'wall_clear', 'dyn_action', 'dyn_clear', 'stuck_state', 'progress_m']
 
 
 class Keyboard(threading.Thread):
@@ -158,6 +162,72 @@ class RaceNodeReal(Node):
         self.avoiding = False
         self.obs_count = 0
         self.last_obs_log = 0.0
+
+        o2 = rc.get('obs2', {})
+        self.o2 = o2
+        body_sim = bool(session.sim)
+        self.body_len = float(cfg.get('body', {}).get(
+            'sim_length_m' if body_sim else 'length_m', 0.322))
+        self.body_wid = float(cfg.get('body', {}).get(
+            'sim_width_m' if body_sim else 'width_m', 0.220))
+        self.log_init = ('body footprint %.3f x %.3f m (%s)'
+                         % (self.body_len, self.body_wid,
+                            'simulator model' if body_sim else 'real vehicle'))
+        self.aligner = ob.ScanAligner(self.field, o2.get('align', {}))
+        self.tracker = ob.Tracker(o2.get('track', {}))
+        self.planner = ob.AvoidPlanner(
+            self.field, bundle, o2.get('plan', {}),
+            {'length': self.body_len, 'width': self.body_wid})
+        self.dynguard = ob.DynamicGuard(
+            bundle, o2.get('dynamic', {}),
+            {'length': self.body_len, 'width': self.body_wid})
+        self.dyn_enable = bool(o2.get('dynamic', {}).get('enable', True))
+        self.wall_base = float(o2.get('wall_base_m', 0.12))
+        self.wall_cap = float(o2.get('wall_cap_m', 0.60))
+        self.yaw_sigma_floor = float(o2.get('yaw_sigma_floor_rad', 0.0175))
+        self.yaw_sigma_max = float(o2.get('yaw_sigma_max_rad', 0.0698))
+        self.range_cfg = o2.get('range_from_speed', {})
+        self.confirm_frames = int(o2.get('confirm_frames', 3))
+        self.confirm_window = float(o2.get('confirm_window_s', 0.8))
+        self.cluster_link = int(o2.get('cluster_link_cells', 1))
+        self.cluster_min = int(o2.get('cluster_min_points', 3))
+        self.ghost_events = 0
+        self.ghost_avoid_events = 0
+        self.align_log = []
+        self.last_align = {'dx': 0.0, 'dy': 0.0, 'dyaw': 0.0, 'quality': 0.0}
+        self.yaw_sigma = self.yaw_sigma_floor
+        self.cur_detect_range = float(self.range_cfg.get('max_m', 4.0))
+        self.plan_info = []
+        self.dyn = {'action': 'none', 'min_clear': float('inf'), 'speed_cap': None,
+                    'track_id': None, 'kind': None}
+        self.dyn_stop_since = None
+        self.obs_clear_now = float('inf')
+        self.wall_clear_now = float('inf')
+        self.n_tracks = 0
+        self.n_static = 0
+        self.n_dynamic = 0
+
+        st = o2.get('stuck', {})
+        self.stuck_enable = bool(st.get('enable', True))
+        self.stuck_eps = float(st.get('progress_eps_m', 0.05))
+        self.stuck_trigger = float(st.get('trigger_s', 3.0))
+        self.stuck_rev_m = float(st.get('reverse_m', 0.4))
+        self.stuck_rev_v = float(st.get('reverse_speed_mps', 0.25))
+        self.stuck_rev_k = float(st.get('reverse_kappa', 1.2))
+        self.stuck_rear_min = float(st.get('rear_clear_min_m', 0.35))
+        self.stuck_max = int(st.get('max_attempts', 3))
+        self.stuck_hard_limit = float(st.get('hard_stop_limit_s', 4.5))
+        self.stuck_state = 'idle'
+        self.stuck_attempts = 0
+        self.stuck_since = None
+        self.stuck_from = None
+        self.stuck_dir = 1.0
+        self.stuck_events = []
+        self.path_progress_m = 0.0
+        self.last_prog_idx = None
+        self.last_prog_t = None
+        self.stop_run_start = None
+        self.max_stop_s = 0.0
 
         self.buf = Buffer()
         self.listener = TransformListener(self.buf, self)
@@ -303,78 +373,116 @@ class RaceNodeReal(Node):
             self.scan_t0 = time.time()
         if not self.lidar_from_tf:
             self.resolve_lidar()
-        if not self.initialized or self.state not in ('run',):
+        if not self.initialized or self.state in ('wait', 'estop', 'tf_lost'):
             return
         if not self.avoid_enable:
             return
-        now = time.time()
         pose = self.pose
+        if pose is None:
+            return
+        now = time.time()
+
+        cov = self.localization_cov()
+        yaw_sigma = self.yaw_sigma_floor
+        if cov is not None and cov[2] == cov[2]:
+            yaw_sigma = max(yaw_sigma, math.sqrt(max(cov[2], 0.0)))
+        self.cur_detect_range = ob.detect_range(abs(self.v_meas), self.range_cfg,
+                                                self.speed_max)
+
         r = np.asarray(msg.ranges, dtype=np.float64)
         ang = msg.angle_min + np.arange(len(r)) * msg.angle_increment
-        ok = np.isfinite(r) & (r > msg.range_min) & (r < min(msg.range_max, self.obs_range))
+        limit = min(msg.range_max, self.cur_detect_range)
+        ok = np.isfinite(r) & (r > msg.range_min) & (r < limit)
+        clusters = []
         if np.any(ok):
-            c, s = math.cos(pose[2]), math.sin(pose[2])
-            lx = pose[0] + c * self.lidar_x - s * self.lidar_y
-            ly = pose[1] + s * self.lidar_x + c * self.lidar_y
+            c, sn = math.cos(pose[2]), math.sin(pose[2])
+            lx = pose[0] + c * self.lidar_x - sn * self.lidar_y
+            ly = pose[1] + sn * self.lidar_x + c * self.lidar_y
             a = pose[2] + ang[ok]
             rr = r[ok]
-            px = lx + rr * np.cos(a)
-            py = ly + rr * np.sin(a)
-            clr = self.field.clearance(px, py)
-            sel = clr > self.wall_ignore
-            if self.use_ray_shortfall:
-                r_pred = rl.map_ray_lengths(self.field, lx, ly, a,
-                                            min(msg.range_max, self.obs_range) + 0.5,
-                                            self.obs_ray_step)
-                sel = sel & (rr < r_pred - self.obs_shortfall)
-            cell = self.obs_cell
-            for cx, cy in zip(np.round(px[sel] / cell).astype(int),
-                              np.round(py[sel] / cell).astype(int)):
-                key = (int(cx), int(cy))
-                self.obs_cells[key] = (now, self.obs_cells.get(key, (now, 0))[1] + 1)
-        self.obs_cells = {k: v for k, v in self.obs_cells.items()
-                          if now - v[0] < self.obs_memory}
-        good = [k for k, v in self.obs_cells.items() if v[1] >= self.obs_min_hits]
-        obs = np.array(good, dtype=np.float64) * self.obs_cell if good else np.zeros((0, 2))
-        self.obs_count = len(obs)
-        if len(obs) > self.obs_max_cells:
-            if not self.obs_untrusted:
-                self.log('%d obstacle cells is over the %d cell trust limit - the map or the '
-                         'pose must be off. Freezing the current offsets and capping speed at '
-                         '%.2f m/s.' % (len(obs), self.obs_max_cells, self.obs_untrusted_speed))
-            self.obs_untrusted = True
-            self.speed_cap_full[:] = self.obs_untrusted_speed
-            self.publish_local(np.arange(0), np.zeros(0), obs)
-            return
-        if self.obs_untrusted:
-            self.log('obstacle cells back under the trust limit (%d), avoidance re-enabled'
-                     % len(obs))
-        self.obs_untrusted = False
-        if len(obs) and now - self.last_obs_log > 2.0:
+            pts = np.stack([lx + rr * np.cos(a), ly + rr * np.sin(a)], axis=1)
+            dx, dy, dyaw, q = self.aligner.align(pts, (lx, ly))
+            self.last_align = dict(self.aligner.last)
+            if self.aligner.last.get('applied'):
+                pts = ob.apply_correction(pts, dx, dy, dyaw, lx, ly)
+                yaw_sigma = max(self.yaw_sigma_floor,
+                                yaw_sigma * (1.0 - min(q, 0.9)))
+            yaw_sigma = min(yaw_sigma, self.yaw_sigma_max)
+            thr = ob.wall_threshold(rr, self.wall_base, yaw_sigma, cap_m=self.wall_cap)
+            clr = self.field.clearance(pts[:, 0], pts[:, 1])
+            sel = clr > thr
+            cand = pts[sel]
+            if len(cand):
+                clusters = ob.cluster_points(cand, self.obs_cell, self.cluster_link,
+                                             self.cluster_min)
+        self.yaw_sigma = yaw_sigma
+        if len(self.align_log) < 20000:
+            self.align_log.append({'t': self.run_time(), 'dx': self.last_align.get('dx', 0.0),
+                                   'dy': self.last_align.get('dy', 0.0),
+                                   'dyaw': self.last_align.get('dyaw', 0.0),
+                                   'q': self.last_align.get('quality', 0.0),
+                                   'applied': bool(self.last_align.get('applied')),
+                                   'yaw_sigma': yaw_sigma,
+                                   'points': self.last_align.get('points', 0)})
+
+        tracks = self.tracker.step(clusters, now)
+        confirmed = [t for t in tracks if t.confirmed]
+        statics = [t for t in confirmed if t.static]
+        dynamics = [t for t in confirmed if not t.static]
+        self.n_tracks = len(tracks)
+        self.n_static = len(statics)
+        self.n_dynamic = len(dynamics)
+
+        obs_pts = []
+        for t in statics:
+            obs_pts.append(ob.box_outline(t.x[0], t.x[1],
+                                          max(t.size[0], self.obs_cell),
+                                          max(t.size[1], self.obs_cell), n=6))
+        obs = np.vstack(obs_pts) if obs_pts else np.zeros((0, 2))
+        self.obs_count = len(statics)
+
+        if len(statics) and now - self.last_obs_log > 2.0:
             self.last_obs_log = now
-            dd = np.hypot(obs[:, 0] - pose[0], obs[:, 1] - pose[1])
-            self.log('obstacle cells %d, nearest %.2f m' % (len(obs), dd.min()))
-        idxs, off, info, cap = rl.avoid_offsets(
-            obs, self.path_xy, self.path_normals, self.left_b, self.right_b,
-            self.nearest_idx, 5, self.n_ahead, self.obs_need, self.wall_margin,
-            self.body_half, self.ramp_in_pts, self.ramp_out_pts, self.offset_full,
-            self.gap_pts, self.lat_pts, self.avoid_slack, self.obs_need_max,
-            self.avoid_slack_ref, self.avoid_speed_min, self.avoid_speed,
-            self.obs_need_reserve, self.obs_detect_pad, self.narrow_pad,
-            self.narrow_speed, self.narrow_pts, self.ramp_in_narrow_pts,
-            self.narrow_gate, self.obs_hold_pts, self.tight_slack)
+            dd = [math.hypot(t.x[0] - pose[0], t.x[1] - pose[1]) for t in statics]
+            self.log('static tracks %d (nearest %.2f m), dynamic %d, align q %.2f'
+                     % (len(statics), min(dd), len(dynamics),
+                        self.last_align.get('quality', 0.0)))
+
+        n_ahead = int(round(self.cur_detect_range / self.planner.mean_ds)) + \
+            int(round(self.planner.ramp_in_m / self.planner.mean_ds))
+        idxs, off, cap, info = self.planner.plan(
+            self.nearest_idx, n_ahead, 5, obs, self.offset_full, self.speed_max)
         self.offset_full[:] = 0.0
         self.offset_full[idxs] = off
         self.speed_cap_full[:] = self.speed_max
         self.speed_cap_full[idxs] = np.minimum(cap, self.speed_max)
+        self.plan_info = info
+        self.obs_clear_now = min([i['obs_clear'] for i in info], default=float('inf'))
+        self.wall_clear_now = min([i['wall_clear'] for i in info], default=float('inf'))
         active = bool(np.any(np.abs(off) > 0.02))
         if active and not self.avoiding:
-            for ia, ib, oo, feasible, dbg in info:
-                self.log('obstacle on path idx %d-%d: pass %s, offset %+.2f m, feasible=%s'
-                         % (ia, ib, 'left' if oo > 0 else 'right', oo, feasible))
+            for i in info:
+                self.log('obstacle idx %d-%d: pass %s offset %+.2f m, obstacle clearance '
+                         '%.3f m, wall clearance %.3f m, feasible=%s, speed cap %.2f'
+                         % (i['idx_a'], i['idx_b'], i['side'], i['offset'],
+                            i['obs_clear'], i['wall_clear'], i['feasible'], i['speed_cap']))
+            if not statics:
+                self.ghost_avoid_events += 1
         if not active and self.avoiding:
             self.log('obstacle passed, back to the global path')
         self.avoiding = active
+
+        if self.dyn_enable and dynamics:
+            self.dyn = self.dynguard.assess(self.nearest_idx, max(abs(self.v_meas), 0.1),
+                                            self.offset_full, confirmed)
+            if self.dyn['conflict'] and now - getattr(self, '_dyn_log', 0.0) > 1.0:
+                self._dyn_log = now
+                self.log('dynamic track %s (%s): clearance %.3f m at t+%.2f s -> %s'
+                         % (self.dyn['track_id'], self.dyn['kind'], self.dyn['min_clear'],
+                            self.dyn['min_t'] or 0.0, self.dyn['action']))
+        else:
+            self.dyn = {'action': 'none', 'min_clear': float('inf'), 'speed_cap': None,
+                        'track_id': None, 'kind': None, 'conflict': False, 'follow': False}
         self.publish_local(idxs, off, obs)
 
     def publish_path(self):
@@ -663,6 +771,17 @@ class RaceNodeReal(Node):
                 self.halt()
                 return
 
+        if self.last_prog_idx is not None:
+            step = (idx - self.last_prog_idx) % self.n_path
+            if step > self.n_path // 2:
+                step -= self.n_path
+            self.path_progress_m += step * self.planner.mean_ds
+        self.last_prog_idx = idx
+
+        if self.stuck_tick(now, pose):
+            self.record(pose, age, 0.0, 0.0, self.kappa_prev, self.stuck_v_cmd)
+            return
+
         nrm = self.path_normals[idx]
         lat_err = float((pose[0] - self.path_xy[idx, 0]) * nrm[0] +
                         (pose[1] - self.path_xy[idx, 1]) * nrm[1])
@@ -692,8 +811,28 @@ class RaceNodeReal(Node):
         kappa_pp = 0.0 if ld2 < 1e-6 else 2.0 * local_y / ld2
 
         v_cmd = min(self.min_speed_over_arc(idx, tgt), self.speed_max)
-        if self.avoiding or self.obs_untrusted:
-            v_cmd = min(v_cmd, self.avoid_speed, float(self.speed_cap_full[idx]))
+        if self.avoiding:
+            v_cmd = min(v_cmd, float(self.speed_cap_full[idx]))
+        dyn_cap = self.dyn.get('speed_cap')
+        dyn_action = self.dyn.get('action', 'none')
+        if dyn_cap is not None:
+            v_cmd = min(v_cmd, float(dyn_cap))
+        if dyn_action == 'stop':
+            if self.dyn_stop_since is None:
+                self.dyn_stop_since = now
+            held = now - self.dyn_stop_since
+            if held > self.dynguard.stop_hold_s:
+                v_cmd = max(v_cmd, self.dynguard.creep_speed)
+                if self.dyn.get('min_clear', 9.9) <= 0.02:
+                    v_cmd = 0.0
+                if now - getattr(self, '_creep_log', 0.0) > 2.0:
+                    self._creep_log = now
+                    self.log('held for %.1f s behind a dynamic obstacle, creeping at '
+                             '%.2f m/s to clear the standstill' % (held, v_cmd))
+            else:
+                v_cmd = 0.0
+        else:
+            self.dyn_stop_since = None
         slowed = False
         if age > self.tf_slow:
             v_cmd *= self.tf_slow_factor
@@ -722,6 +861,100 @@ class RaceNodeReal(Node):
         self.record(pose, age, lat_err, head_err, kappa, v_cmd, kappa_pp)
         self.check_stall(now, v_cmd)
 
+    def stuck_tick(self, now, pose):
+        self.stuck_v_cmd = 0.0
+        if not self.stuck_enable:
+            return False
+        if self.stuck_state == 'reversing':
+            moved = abs(self.path_progress_m - self.stuck_from[0])
+            back = math.hypot(pose[0] - self.stuck_from[1], pose[1] - self.stuck_from[2])
+            if back >= self.stuck_rev_m or now - self.stuck_since > 3.0:
+                self.stuck_state = 'idle'
+                self.stuck_since = None
+                self.last_prog_t = now
+                self.kappa_prev = 0.0
+                self.lat_i = 0.0
+                self.log('reverse finished after %.2f m, re-planning and restarting' % back)
+                self.stuck_events.append({'t': self.run_time(), 'event': 'reverse_done',
+                                          'distance_m': back,
+                                          'attempt': self.stuck_attempts})
+                return False
+            out = Twist()
+            out.linear.x = -self.stuck_rev_v
+            out.angular.z = float(self.stuck_dir * self.stuck_rev_k * self.stuck_rev_v)
+            self.cmd_pub.publish(out)
+            self.state = 'recover'
+            self.stuck_v_cmd = -self.stuck_rev_v
+            return True
+        if self.last_prog_t is None:
+            self.last_prog_t = now
+            self.stuck_mark = self.path_progress_m
+            return False
+        if abs(self.path_progress_m - getattr(self, 'stuck_mark', 0.0)) > self.stuck_eps:
+            self.stuck_mark = self.path_progress_m
+            self.last_prog_t = now
+            return False
+        held = now - self.last_prog_t
+        if held < self.stuck_trigger:
+            return False
+        if self.stuck_attempts >= self.stuck_max:
+            if now - getattr(self, '_stuck_warn', 0.0) > 5.0:
+                self._stuck_warn = now
+                self.log('STUCK: no progress for %.1f s and %d recovery attempts already '
+                         'used, not reversing again' % (held, self.stuck_attempts))
+            return False
+        rear = self.rear_clearance(pose)
+        if rear < self.stuck_rear_min:
+            if now - getattr(self, '_stuck_warn', 0.0) > 5.0:
+                self._stuck_warn = now
+                self.log('STUCK: no progress for %.1f s but only %.2f m behind the car, '
+                         'under the %.2f m needed to reverse' % (held, rear, self.stuck_rear_min))
+            return False
+        self.stuck_attempts += 1
+        self.stuck_dir = -1.0 if self.obstacle_side(pose) > 0 else 1.0
+        self.stuck_state = 'reversing'
+        self.stuck_since = now
+        self.stuck_from = (self.path_progress_m, pose[0], pose[1])
+        self.log('STUCK: no progress for %.1f s, reversing %.2f m steering %s (attempt %d/%d, '
+                 '%.2f m clear behind)'
+                 % (held, self.stuck_rev_m, 'left' if self.stuck_dir > 0 else 'right',
+                    self.stuck_attempts, self.stuck_max, rear))
+        self.stuck_events.append({'t': self.run_time(), 'event': 'reverse_start',
+                                  'held_s': held, 'attempt': self.stuck_attempts,
+                                  'rear_clear_m': rear})
+        return True
+
+    def rear_clearance(self, pose):
+        if self.scan is None:
+            return self.field.clearance_at(
+                pose[0] - 0.5 * math.cos(pose[2]), pose[1] - 0.5 * math.sin(pose[2]))
+        msg = self.scan
+        r = np.asarray(msg.ranges, dtype=np.float64)
+        ang = msg.angle_min + np.arange(len(r)) * msg.angle_increment
+        back = np.abs(np.abs(ang) - math.pi) < math.radians(35.0)
+        ok = back & np.isfinite(r) & (r > msg.range_min)
+        if np.any(ok):
+            return float(r[ok].min()) - 0.5 * self.body_len
+        c, sn = math.cos(pose[2]), math.sin(pose[2])
+        d = 0.0
+        while d < 1.0:
+            d += 0.05
+            if not self.field.is_free(pose[0] - c * d, pose[1] - sn * d):
+                break
+        return max(d - 0.5 * self.body_len, 0.0)
+
+    def obstacle_side(self, pose):
+        best = 0.0
+        bd = 1e9
+        for t in self.tracker.static_points(time.time()):
+            d = math.hypot(t.x[0] - pose[0], t.x[1] - pose[1])
+            if d < bd:
+                bd = d
+                nrm = self.path_normals[self.nearest_idx]
+                best = ((t.x[0] - self.path_xy[self.nearest_idx, 0]) * nrm[0] +
+                        (t.x[1] - self.path_xy[self.nearest_idx, 1]) * nrm[1])
+        return best
+
     def settle_pending(self, now):
         if not hasattr(self, '_settle_t0'):
             self._settle_t0 = now
@@ -729,6 +962,20 @@ class RaceNodeReal(Node):
 
     def check_stall(self, now, v_cmd):
         moving = abs(self.v_meas) > 0.03 or v_cmd > self.v_min * 1.01
+        if moving:
+            if self.stop_run_start is not None:
+                self.max_stop_s = max(self.max_stop_s, now - self.stop_run_start)
+                self.stop_run_start = None
+        else:
+            if self.stop_run_start is None:
+                self.stop_run_start = now
+            self.max_stop_s = max(self.max_stop_s, now - self.stop_run_start)
+            if (now - self.stop_run_start) > self.stuck_hard_limit and \
+                    self.stuck_state != 'reversing' and \
+                    now - getattr(self, '_hard_log', 0.0) > 5.0:
+                self._hard_log = now
+                self.log('standstill has lasted %.1f s, past the %.1f s supervisor limit'
+                         % (now - self.stop_run_start, self.stuck_hard_limit))
         if moving:
             self.stopped_since = None
         elif self.stopped_since is None:
@@ -776,6 +1023,23 @@ class RaceNodeReal(Node):
             'gt_yaw': None if gyaw is None else round(gyaw, 5),
             'loc_err_m': None if err is None else round(err, 5),
             'loc_err_yaw': None if eyaw is None else round(eyaw, 5),
+            'align_dx': round(float(self.last_align.get('dx', 0.0)), 4),
+            'align_dy': round(float(self.last_align.get('dy', 0.0)), 4),
+            'align_dyaw': round(float(self.last_align.get('dyaw', 0.0)), 5),
+            'align_q': round(float(self.last_align.get('quality', 0.0)), 4),
+            'yaw_sigma': round(float(self.yaw_sigma), 5),
+            'detect_range': round(float(self.cur_detect_range), 3),
+            'n_tracks': self.n_tracks, 'n_static': self.n_static,
+            'n_dynamic': self.n_dynamic,
+            'obs_clear': None if not math.isfinite(self.obs_clear_now)
+            else round(self.obs_clear_now, 4),
+            'wall_clear': None if not math.isfinite(self.wall_clear_now)
+            else round(self.wall_clear_now, 4),
+            'dyn_action': self.dyn.get('action', 'none'),
+            'dyn_clear': None if not math.isfinite(self.dyn.get('min_clear', float('inf')))
+            else round(float(self.dyn['min_clear']), 4),
+            'stuck_state': self.stuck_state,
+            'progress_m': round(float(self.path_progress_m), 3),
         })
 
 
@@ -924,6 +1188,25 @@ def summarize(session, args, node):
         'avoid_enable': node.avoid_enable,
         'obs_untrusted_at_end': node.obs_untrusted,
         'obs_max_cells': node.obs_max_cells,
+        'body_footprint': {'length': node.body_len, 'width': node.body_wid,
+                           'source': 'simulator model' if session.sim else 'real vehicle'},
+        'max_stop_s': node.max_stop_s,
+        'stuck_attempts': node.stuck_attempts,
+        'stuck_events': node.stuck_events,
+        'ghost_avoid_events': node.ghost_avoid_events,
+        'align': {
+            'frames': len(node.align_log),
+            'applied_frac': (sum(1 for a in node.align_log if a['applied'])
+                             / max(len(node.align_log), 1)),
+            'quality_mean': diaglib.mean([a['q'] for a in node.align_log]),
+            'abs_dx_mean': diaglib.mean([abs(a['dx']) for a in node.align_log]),
+            'abs_dy_mean': diaglib.mean([abs(a['dy']) for a in node.align_log]),
+            'abs_dyaw_mean': diaglib.mean([abs(a['dyaw']) for a in node.align_log]),
+            'abs_dx_max': max([abs(a['dx']) for a in node.align_log], default=0.0),
+            'abs_dyaw_max': max([abs(a['dyaw']) for a in node.align_log], default=0.0),
+            'yaw_sigma_mean': diaglib.mean([a['yaw_sigma'] for a in node.align_log]),
+        },
+        'tracks_seen': ob.Track._next_id - 1,
         'lat_err_max_m': max(node.lat_abs) if node.lat_abs else None,
         'lat_err_mean_m': diaglib.mean(node.lat_abs) if node.lat_abs else None,
         'loc_err_samples': len(loc_err),
@@ -1004,6 +1287,28 @@ def write_md(session, r):
     L.append('')
     L.append('## inputs')
     L.append('')
+    bf = r.get('body_footprint') or {}
+    L.append('- body footprint %s x %s m (%s)'
+             % (f(bf.get('length'), 3), f(bf.get('width'), 3), bf.get('source')))
+    al = r.get('align') or {}
+    L.append('- scan-map alignment: %s frames, applied %s of them, mean quality %s'
+             % (al.get('frames'), f(100.0 * (al.get('applied_frac') or 0.0), 0) + '%',
+                f(al.get('quality_mean'))))
+    L.append('  - correction magnitude: mean |dx| %s m, |dy| %s m, |dyaw| %s rad; '
+             'max |dx| %s m, |dyaw| %s rad'
+             % (f(al.get('abs_dx_mean'), 4), f(al.get('abs_dy_mean'), 4),
+                f(al.get('abs_dyaw_mean'), 5), f(al.get('abs_dx_max'), 4),
+                f(al.get('abs_dyaw_max'), 5)))
+    L.append('  - mean yaw uncertainty used for the wall threshold: %s rad (%s deg)'
+             % (f(al.get('yaw_sigma_mean'), 5),
+                f(math.degrees(al.get('yaw_sigma_mean') or 0.0), 2)))
+    L.append('- tracks created: %s; ghost-driven avoidance events: %s'
+             % (r.get('tracks_seen'), r.get('ghost_avoid_events')))
+    L.append('- longest standstill %s s, stuck recovery attempts %s'
+             % (f(r.get('max_stop_s'), 2), r.get('stuck_attempts')))
+    if r.get('stuck_events'):
+        for e in r['stuck_events']:
+            L.append('  - %7.2f s  %s' % (e['t'], e))
     L.append('- /scan %s Hz, %s messages' % (f(r['scan_hz'], 1), r['scan_count']))
     L.append('- `%s` %s messages' % (r['odom_topic'], r['odom_count']))
     L.append('- /limo_status %s messages' % r['limo_status_count'])
