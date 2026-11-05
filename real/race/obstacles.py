@@ -393,6 +393,7 @@ class AvoidPlanner:
         self.speed_clear_ref = float(c.get('speed_clear_ref_m', 0.25))
         self.check_stride = int(c.get('check_stride', 2))
         self.pad_m = float(c.get('segment_pad_m', 0.35))
+        self.commit_eps = float(c.get('commit_eps_m', 0.06))
         self.length = float(body['length'])
         self.width = float(body['width'])
         self.half_width = 0.5 * self.width
@@ -468,7 +469,11 @@ class AvoidPlanner:
             hi_off = max(room_l - self.half_width - self.wall_clear_min, 0.0)
             lo_off = -max(room_r - self.half_width - self.wall_clear_min, 0.0)
             prev = float(np.mean(prev_offset[idxs[ja:jb + 1]]))
+            prev_sign = 0.0
+            if abs(prev) > self.commit_eps:
+                prev_sign = 1.0 if prev > 0 else -1.0
             best = None
+            per_side = {}
             for sign, name, limit in ((1.0, 'left', hi_off), (-1.0, 'right', lo_off)):
                 mag_limit = abs(limit)
                 if mag_limit < 1e-6:
@@ -485,10 +490,19 @@ class AvoidPlanner:
                         cand = {'side': name, 'offset': value, 'obs_clear': do,
                                 'wall_clear': dw, 'profile': prof, 'score': score,
                                 'feasible': True}
+                        if name not in per_side or score > per_side[name]['score']:
+                            per_side[name] = cand
                         if best is None or score > best['score']:
                             best = cand
                         if do >= self.obs_clear_want:
                             break
+            if prev_sign != 0.0 and best is not None:
+                keep = per_side.get('left' if prev_sign > 0 else 'right')
+                if keep is not None and keep['obs_clear'] >= self.obs_clear_min:
+                    if keep['side'] != best['side']:
+                        keep = dict(keep)
+                        keep['held'] = True
+                    best = keep
             if best is None:
                 fallback = None
                 for sign, name, limit in ((1.0, 'left', hi_off), (-1.0, 'right', lo_off)):
@@ -509,25 +523,6 @@ class AvoidPlanner:
                 best = fallback
             if best is None:
                 continue
-            if abs(prev) > 0.05 and best['feasible']:
-                same = 1.0 if (best['offset'] * prev) >= 0 else -1.0
-                if same < 0 and best['obs_clear'] < self.obs_clear_want:
-                    for sign, name, limit in ((1.0, 'left', hi_off), (-1.0, 'right', lo_off)):
-                        if sign * prev <= 0:
-                            continue
-                        mag_limit = abs(limit)
-                        mags = np.arange(0.0, mag_limit + 1e-9, self.offset_step)
-                        for m in reversed(mags):
-                            prof = self._profile(len(idxs), ja, jb, sign * m,
-                                                 ramp_in_pts, ramp_out_pts)
-                            do, dw = self._clear_for_offset(idxs, prof, pts)
-                            if do >= self.obs_clear_min and dw >= self.wall_clear_min:
-                                best = {'side': name, 'offset': sign * m, 'obs_clear': do,
-                                        'wall_clear': dw, 'profile': prof,
-                                        'score': (min(do, self.obs_clear_want), -m),
-                                        'feasible': True}
-                                break
-                        break
             prof = best['profile']
             rep = np.abs(prof) > np.abs(off)
             off[rep] = prof[rep]
@@ -541,6 +536,7 @@ class AvoidPlanner:
                          'obs_clear': float(best['obs_clear']),
                          'wall_clear': float(best['wall_clear']),
                          'feasible': bool(best['feasible']),
+                         'held': bool(best.get('held', False)),
                          'speed_cap': float(seg_cap),
                          'room_l': room_l, 'room_r': room_r,
                          'n_points': int(len(g))})

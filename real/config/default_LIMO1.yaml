@@ -213,6 +213,7 @@ race:
       ramp_out_m: 1.2
       join_gap_m: 1.2
       segment_pad_m: 0.35
+      commit_eps_m: 0.06
       speed_min_mps: 0.3
       speed_clear_ref_m: 0.25
       check_stride: 2

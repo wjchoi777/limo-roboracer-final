@@ -464,9 +464,10 @@ class RaceNodeReal(Node):
         if active and not self.avoiding:
             for i in info:
                 self.log('obstacle idx %d-%d: pass %s offset %+.2f m, obstacle clearance '
-                         '%.3f m, wall clearance %.3f m, feasible=%s, speed cap %.2f'
+                         '%.3f m, wall clearance %.3f m, feasible=%s%s, speed cap %.2f'
                          % (i['idx_a'], i['idx_b'], i['side'], i['offset'],
-                            i['obs_clear'], i['wall_clear'], i['feasible'], i['speed_cap']))
+                            i['obs_clear'], i['wall_clear'], i['feasible'],
+                            ' (side held)' if i.get('held') else '', i['speed_cap']))
             if not statics:
                 self.ghost_avoid_events += 1
         if not active and self.avoiding:
