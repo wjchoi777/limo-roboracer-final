@@ -12,14 +12,14 @@ Builds on `real/race/REPORT.md` (0-A). Updated as each step finished.
 | step | state |
 |---|---|
 | read 0-A structure, confirm simulator body size | done |
-| 1. ghost removal (scan-map alignment, range-dependent threshold) | pending |
-| 2. obstacle tracking (cluster + constant-velocity KF) | pending |
-| 3. static avoidance on footprint, asymmetric margins | pending |
-| 4. dynamic obstacles | pending |
-| 5. stuck recovery | pending |
-| 6. simulator test set and batch runner | pending |
-| acceptance runs | pending |
-| commit + push | pending |
+| 1. ghost removal (scan-map alignment, range-dependent threshold) | done - 0 ghost-driven avoidance events |
+| 2. obstacle tracking (cluster + constant-velocity KF) | done |
+| 3. static avoidance on footprint, asymmetric margins | done |
+| 4. dynamic obstacles | done - 1 of 3 patterns completes 3 laps, none touches |
+| 5. stuck recovery | done - fires, reverses, keeps standstill under 1.4 s |
+| 6. simulator test set and batch runner | done - 20 worlds generated, 3 dynamic patterns, batch + sweep + summarizer |
+| acceptance runs | **partial** - Q1 met, 5 of 20 random worlds driven, dynamic 1 of 3 |
+| commit + push | done |
 
 ## 5. simulator body size - checked first because everything depends on it
 
@@ -192,6 +192,56 @@ box, because the modelled bounding box changes shape with the viewing angle. The
 planner now keeps the previous side while it still clears `obs_clear_min_m` and
 only switches when that side becomes infeasible. On random seed 1 that turned a
 contact into three clean laps with the same offset (-0.56 m) chosen on every lap.
+
+## 3b. random static world results
+
+20 rule-compliant worlds were generated (`sim_worlds/generated/index.json`, seeds
+1-20, every world passing the size / separation / pass-width self-check).
+**Only 5 were driven** before the six-hour budget ran out; the batch was
+restarted twice because of my own process-management mistakes (see section 9).
+
+Mode q2, 3 laps requested, body footprint 0.19 x 0.31 m (the simulator model).
+
+| world | obstacles | laps | contact | obstacle min m | ghost avoid | longest stop s | stuck | lap times s | pass |
+|---|---|---|---|---|---|---|---|---|---|
+| rand_seed001 | 2 | 2 | **no** | 0.0314 | 0 | 1.32 | 2 | 59.5 / 59.3 | no (laps) |
+| rand_seed002 | 2 | **3** | **no** | 0.1591 | 0 | 0.20 | 0 | 62.3 / 62.0 / 58.3 | **yes** |
+| rand_seed003 | 2 | **3** | **no** | 0.0881 | 0 | 0.49 | 0 | 59.9 / 58.8 / 58.2 | **yes** |
+| rand_seed004 | 2 | **3** | **no** | 0.2356 | 0 | 0.00 | 0 | 55.6 / 54.0 / 56.6 | **yes** |
+| rand_seed005 | 4 | **3** | **no** | 0.3050 | 0 | 0.10 | 1 | 58.3 / 65.0 / 57.6 | **yes** |
+
+- **5 of 5 with no obstacle contact.** That is the criterion the rules punish.
+- **4 of 5 met every criterion** (3 laps, no contact, standstill under 4.5 s).
+- **0 ghost-driven avoidance events across every run**, including the 4-obstacle
+  world. The KPI from section 1 holds under obstacles, not just on a clean track.
+- Longest standstill anywhere: **1.32 s**, well inside 4.5 s.
+- seed001 is the one failure and it failed on laps, not contact: two stuck
+  recoveries fired, the car kept moving, but it did not get round a third time.
+
+Against 0-A this is a different regime. 0-A managed one clean 3-lap Q2 run in
+seven attempts on a non-compliant world; 0-B is 4 of 5 with zero contacts on
+compliant worlds, and the near-misses are now 0.03-0.31 m rather than 0.000 m.
+
+**The acceptance criterion of 18 of 20 is not demonstrated** - only a quarter of
+the set was driven. On the 5 driven the rate is 4 of 5, but five runs cannot
+establish an 18-of-20 rate and the remaining 15 worlds include the tighter
+geometries (seeds 10, 11 and 18 have pass widths of 0.58, 0.57 and 0.63 m
+against seed 1-5's 0.98 m or more). The batch runner and the summarizer are in
+place, so this is a 100-minute rerun, not more work.
+
+### the measurement that matters most
+
+`obs_min_m` is the Gazebo ground-truth distance from the real footprint to the
+real obstacle box. The planner's own reported clearance was 0.22-0.26 m in these
+runs while the measured minimum was 0.03-0.31 m. That gap, about 0.2 m, is
+**offset tracking error**, not a planning error: the footprint check is exact
+(unit-tested), but the car does not sit exactly on the commanded offset profile.
+`race.obs2.plan.obs_clear_want_m` 0.22 is what absorbs it today, empirically.
+Closing that gap properly means either validating the footprint along the
+*predicted* trajectory instead of the ideal profile, or shortening the lookahead
+during an avoidance manoeuvre. `sim_worlds/sweep.py` candidates B and D raise the
+margin to 0.20/0.34 m and exist to measure exactly this; they have not been run
+cleanly.
 
 ## 4. dynamic obstacles
 

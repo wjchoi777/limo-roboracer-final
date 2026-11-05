@@ -1,0 +1,85 @@
+{
+  "world": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/sim_worlds/generated/rand_seed005.world",
+  "csv": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/rb_04/race_raw.csv",
+  "pose_source": "gt",
+  "world_to_map": [
+    0.0016325857236948538,
+    -1.0098585595915384,
+    0.004567367022599736
+  ],
+  "frame": "map",
+  "samples": 1649,
+  "body_length": 0.19,
+  "body_width": 0.31,
+  "obstacles": [
+    {
+      "name": "gen_obstacle_1",
+      "x": 2.168543131289271,
+      "y": 1.0615950878605829,
+      "sx": 0.385,
+      "sy": 0.385,
+      "min_distance_m": 0.35586312465924563,
+      "at": {
+        "t": 87.023,
+        "lap": 1,
+        "x": 2.581,
+        "y": 1.7341,
+        "yaw": 2.98706
+      },
+      "contact": false
+    },
+    {
+      "name": "gen_obstacle_2",
+      "x": -4.347709973297233,
+      "y": -1.0045614790480677,
+      "sx": 0.431,
+      "sy": 0.431,
+      "min_distance_m": 0.3994642316443828,
+      "at": {
+        "t": 52.9222,
+        "lap": 0,
+        "x": -4.1461,
+        "y": -0.2274,
+        "yaw": -0.12924
+      },
+      "contact": false
+    },
+    {
+      "name": "gen_obstacle_3",
+      "x": -8.138012004735623,
+      "y": 4.555662876015947,
+      "sx": 0.394,
+      "sy": 0.394,
+      "min_distance_m": 0.305042624017898,
+      "at": {
+        "t": 104.7362,
+        "lap": 1,
+        "x": -8.5376,
+        "y": 3.9307,
+        "yaw": 2.93653
+      },
+      "contact": false
+    },
+    {
+      "name": "gen_obstacle_4",
+      "x": 5.673596793326028,
+      "y": -1.747714403519768,
+      "sx": 0.425,
+      "sy": 0.425,
+      "min_distance_m": 0.3354997632151064,
+      "at": {
+        "t": 7.2176,
+        "lap": 0,
+        "x": 5.3118,
+        "y": -1.048,
+        "yaw": -0.01685
+      },
+      "contact": false
+    }
+  ],
+  "worst": {
+    "distance_m": 0.305042624017898,
+    "obstacle": "gen_obstacle_3"
+  },
+  "any_contact": false
+}
