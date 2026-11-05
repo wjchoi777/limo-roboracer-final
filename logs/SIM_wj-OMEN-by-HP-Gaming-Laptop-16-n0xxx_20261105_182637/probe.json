@@ -1,0 +1,444 @@
+{
+  "model": "SIM",
+  "hostname": "wj-OMEN-by-HP-Gaming-Laptop-16-n0xxx",
+  "config": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/config/default_PRO.yaml",
+  "device_tree": "unknown",
+  "sim": true,
+  "date": "2026-11-05T18:26:37",
+  "window_s": 10.0,
+  "topics_seen": [
+    "/ackermann_controller/cmd_vel",
+    "/clock",
+    "/cmd_vel",
+    "/imu_plugin/out",
+    "/joint_states",
+    "/odom",
+    "/parameter_events",
+    "/performance_metrics",
+    "/robot_description",
+    "/rosout",
+    "/scan",
+    "/tf",
+    "/tf_static"
+  ],
+  "endpoints": {
+    "/ackermann_controller/cmd_vel": {
+      "types": [
+        "geometry_msgs/msg/Twist"
+      ],
+      "publishers": [
+        "ackermann_twist_adapter"
+      ],
+      "subscribers": [
+        "limo_ackermann_controller"
+      ],
+      "count": 0,
+      "hz": null,
+      "period_ms": null,
+      "period_jitter_ms": null
+    },
+    "/clock": {
+      "types": [
+        "rosgraph_msgs/msg/Clock"
+      ],
+      "publishers": [
+        "gazebo"
+      ],
+      "subscribers": [
+        "ackermann_twist_adapter",
+        "gazebo",
+        "gazebo_ros_laser_sensor",
+        "imu_plugin",
+        "limo_ackermann_controller",
+        "limo_ackermann_joint_states",
+        "robot_state_publisher"
+      ],
+      "count": 101,
+      "hz": 10.01022620612335,
+      "period_ms": 99.89784240722658,
+      "period_jitter_ms": 2.797348381934207
+    },
+    "/cmd_vel": {
+      "types": [
+        "geometry_msgs/msg/Twist"
+      ],
+      "publishers": [],
+      "subscribers": [
+        "ackermann_twist_adapter"
+      ],
+      "count": 0,
+      "hz": null,
+      "period_ms": null,
+      "period_jitter_ms": null
+    },
+    "/imu_plugin/out": {
+      "types": [
+        "sensor_msgs/msg/Imu"
+      ],
+      "publishers": [
+        "imu_plugin"
+      ],
+      "subscribers": [],
+      "count": 834,
+      "hz": 83.34559233833815,
+      "period_ms": 11.998234962930486,
+      "period_jitter_ms": 0.8219162296654384
+    },
+    "/joint_states": {
+      "types": [
+        "sensor_msgs/msg/JointState"
+      ],
+      "publishers": [
+        "limo_ackermann_joint_states"
+      ],
+      "subscribers": [
+        "robot_state_publisher"
+      ],
+      "count": 834,
+      "hz": 83.33704196150991,
+      "period_ms": 11.999465981308294,
+      "period_jitter_ms": 0.7992392909470745
+    },
+    "/odom": {
+      "types": [
+        "nav_msgs/msg/Odometry"
+      ],
+      "publishers": [
+        "limo_ackermann_controller"
+      ],
+      "subscribers": [],
+      "count": 2502,
+      "hz": 250.0360528769681,
+      "period_ms": 3.9994232371443514,
+      "period_jitter_ms": 0.5793560575747204
+    },
+    "/parameter_events": {
+      "types": [
+        "rcl_interfaces/msg/ParameterEvent"
+      ],
+      "publishers": [
+        "_ros2cli_daemon_0_10e3585fee824ba49be715bbcb92cd74",
+        "ackermann_twist_adapter",
+        "gazebo",
+        "gazebo_ros_laser_sensor",
+        "imu_plugin",
+        "limo_ackermann_controller",
+        "limo_ackermann_joint_states",
+        "limo_topic_probe",
+        "robot_state_publisher"
+      ],
+      "subscribers": [
+        "gazebo",
+        "gazebo_ros_laser_sensor",
+        "imu_plugin",
+        "limo_ackermann_controller",
+        "limo_ackermann_joint_states",
+        "robot_state_publisher"
+      ],
+      "count": 0,
+      "hz": null,
+      "period_ms": null,
+      "period_jitter_ms": null
+    },
+    "/performance_metrics": {
+      "types": [
+        "gazebo_msgs/msg/PerformanceMetrics"
+      ],
+      "publishers": [
+        "gazebo"
+      ],
+      "subscribers": [],
+      "count": 50,
+      "hz": 4.942440158065049,
+      "period_ms": 202.32920743981188,
+      "period_jitter_ms": 2.024736706319485
+    },
+    "/robot_description": {
+      "types": [
+        "std_msgs/msg/String"
+      ],
+      "publishers": [
+        "robot_state_publisher"
+      ],
+      "subscribers": [],
+      "count": 0,
+      "hz": null,
+      "period_ms": null,
+      "period_jitter_ms": null
+    },
+    "/rosout": {
+      "types": [
+        "rcl_interfaces/msg/Log"
+      ],
+      "publishers": [
+        "_ros2cli_daemon_0_10e3585fee824ba49be715bbcb92cd74",
+        "ackermann_twist_adapter",
+        "gazebo",
+        "gazebo_ros_laser_sensor",
+        "imu_plugin",
+        "limo_ackermann_controller",
+        "limo_ackermann_joint_states",
+        "limo_topic_probe",
+        "robot_state_publisher"
+      ],
+      "subscribers": [],
+      "count": 0,
+      "hz": null,
+      "period_ms": null,
+      "period_jitter_ms": null
+    },
+    "/scan": {
+      "types": [
+        "sensor_msgs/msg/LaserScan"
+      ],
+      "publishers": [
+        "gazebo_ros_laser_sensor"
+      ],
+      "subscribers": [],
+      "count": 78,
+      "hz": 7.80072283420261,
+      "period_ms": 128.19324840198865,
+      "period_jitter_ms": 1.5485948692069875
+    },
+    "/tf": {
+      "types": [
+        "tf2_msgs/msg/TFMessage"
+      ],
+      "publishers": [
+        "limo_ackermann_controller",
+        "robot_state_publisher"
+      ],
+      "subscribers": [],
+      "count": 2929,
+      "hz": 292.91900281448267,
+      "period_ms": 3.4139130284877424,
+      "period_jitter_ms": 1.3217098362053252
+    },
+    "/tf_static": {
+      "types": [
+        "tf2_msgs/msg/TFMessage"
+      ],
+      "publishers": [
+        "robot_state_publisher"
+      ],
+      "subscribers": [],
+      "count": 1,
+      "hz": null,
+      "period_ms": null,
+      "period_jitter_ms": null
+    }
+  },
+  "scan": {
+    "frame_id": "laser_link",
+    "angle_min": -2.094399929046631,
+    "angle_max": 2.094399929046631,
+    "angle_increment": 0.005825869273394346,
+    "range_min": 0.20000000298023224,
+    "range_max": 8.0,
+    "scan_time": 0.0,
+    "time_increment": 0.0,
+    "beams": 720,
+    "beams_expected": 720,
+    "inf_ratio": 0.05555555555555555,
+    "nan_ratio": 0.0,
+    "zero_ratio": 0.0,
+    "blocked_runs": [
+      {
+        "i0": 311,
+        "i1": 350,
+        "beams": 40,
+        "deg0": -16.189185203773068,
+        "deg1": -3.1710740707157696
+      }
+    ]
+  },
+  "odom": {
+    "frame_id": "odom",
+    "child_frame_id": "base_link",
+    "position": [
+      -0.00040824024930496625,
+      1.0000049025335715,
+      0.14391424012429732
+    ],
+    "yaw": 6.340587880415138e-06,
+    "pose_cov_diag": [
+      1e-05,
+      1e-05,
+      1000000000000.0,
+      1000000000000.0,
+      1000000000000.0,
+      0.001
+    ],
+    "twist_cov_diag": [
+      1e-05,
+      1e-05,
+      1000000000000.0,
+      1000000000000.0,
+      1000000000000.0,
+      0.001
+    ],
+    "pose_cov_all_zero": false,
+    "twist_cov_all_zero": false,
+    "topic": "/odom"
+  },
+  "odom_filtered": {
+    "topic": "/odom/filtered",
+    "status": "missing"
+  },
+  "imu": {
+    "topic": "/imu",
+    "status": "missing"
+  },
+  "tf": {
+    "tf_publishers": [
+      "limo_ackermann_controller",
+      "robot_state_publisher"
+    ],
+    "tf_static_publishers": [
+      "robot_state_publisher"
+    ],
+    "dynamic_pairs": {
+      "odom->base_link": {
+        "count": 2496,
+        "hz": 249.6014043791442,
+        "anomalies": {}
+      },
+      "base_link->front_left_steer_link": {
+        "count": 433,
+        "hz": 43.41211293612875,
+        "anomalies": {}
+      },
+      "front_left_steer_link->front_left_wheel_link": {
+        "count": 433,
+        "hz": 43.41211293612875,
+        "anomalies": {}
+      },
+      "base_link->front_right_steer_link": {
+        "count": 433,
+        "hz": 43.41211293612875,
+        "anomalies": {}
+      },
+      "front_right_steer_link->front_right_wheel_link": {
+        "count": 433,
+        "hz": 43.41211293612875,
+        "anomalies": {}
+      },
+      "base_link->rear_left_wheel_link": {
+        "count": 433,
+        "hz": 43.41211293612875,
+        "anomalies": {}
+      },
+      "base_link->rear_right_wheel_link": {
+        "count": 433,
+        "hz": 43.41211293612875,
+        "anomalies": {}
+      }
+    },
+    "static_pairs": [
+      "base_link->depth_camera_link",
+      "base_link->imu_link",
+      "base_link->laser_link",
+      "depth_camera_link->depth_link"
+    ],
+    "odom_tf_key": "odom->base_link",
+    "warnings": [
+      "2 nodes publish on /tf (limo_ackermann_controller, robot_state_publisher) - check that only one of them publishes odom->base_link"
+    ],
+    "static_tree": {
+      "depth_camera_link": {
+        "parent": "base_link",
+        "xyz": [
+          0.1,
+          0.0,
+          0.065
+        ]
+      },
+      "depth_link": {
+        "parent": "depth_camera_link",
+        "xyz": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "imu_link": {
+        "parent": "base_link",
+        "xyz": [
+          0.0,
+          0.0,
+          -0.1
+        ]
+      },
+      "laser_link": {
+        "parent": "base_link",
+        "xyz": [
+          0.1236,
+          0.0,
+          -0.01
+        ]
+      }
+    }
+  },
+  "base_link_to_lidar": {
+    "ok": true,
+    "chain": [
+      "base_link->laser_link"
+    ],
+    "xyz": [
+      0.1236,
+      0.0,
+      -0.01
+    ],
+    "rpy": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "frame": "laser_link"
+  },
+  "limo_status": {
+    "topic": "/limo_status",
+    "status": "missing"
+  },
+  "cmd_vel": {
+    "topic": "/cmd_vel",
+    "publishers": [],
+    "subscribers": [
+      "ackermann_twist_adapter"
+    ]
+  },
+  "safety_interfaces": {
+    "topics": [],
+    "services": []
+  },
+  "nodes": [
+    "/_ros2cli_daemon_0_10e3585fee824ba49be715bbcb92cd74",
+    "/ackermann_twist_adapter",
+    "/gazebo",
+    "/gazebo_ros_laser_sensor",
+    "/imu_plugin",
+    "/limo_ackermann_controller",
+    "/limo_ackermann_joint_states",
+    "/limo_topic_probe",
+    "/robot_state_publisher"
+  ],
+  "missing": [
+    {
+      "name": "/imu",
+      "why": "not advertised by any node"
+    },
+    {
+      "name": "/odom/filtered",
+      "why": "not advertised by any node"
+    },
+    {
+      "name": "/limo_status",
+      "why": "not advertised by any node"
+    },
+    {
+      "name": "/cmd_vel",
+      "why": "advertised but no message in 10s"
+    }
+  ],
+  "elapsed_s": 15.117274761199951
+}

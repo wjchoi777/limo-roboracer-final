@@ -49,7 +49,8 @@ class Rig(Node):
         self.create_subscription(Odometry, t.get('odom', '/odom'), self._odom, SENSOR_QOS)
         self.create_subscription(Odometry, t.get('odom_filtered', '/odom/filtered'),
                                  self._filtered, SENSOR_QOS)
-        self.create_subscription(Imu, t.get('imu', '/imu'), self._imu, SENSOR_QOS)
+        self.imu_topic = t.get('imu', '/imu')
+        self.create_subscription(Imu, self.imu_topic, self._imu, SENSOR_QOS)
         self.status_type = None
         self._subscribe_status(t.get('limo_status', '/limo_status'))
 
@@ -85,6 +86,17 @@ class Rig(Node):
         t_end = time.time() + seconds
         while time.time() < t_end:
             rclpy.spin_once(self, timeout_sec=0.01)
+
+    def resolve_imu(self):
+        alt = diaglib.find_topic_of_type(self, 'sensor_msgs/msg/Imu', (self.imu_topic,))
+        if not alt or alt == self.imu_topic:
+            return None
+        print('%s is not published here, subscribing to %s instead'
+              % (self.imu_topic, alt))
+        self.imu_topic = alt
+        self.create_subscription(Imu, alt, self._imu, SENSOR_QOS)
+        self.spin(1.0)
+        return alt
 
     def wait_for(self, name, getter, seconds):
         t_end = time.time() + seconds
@@ -161,6 +173,7 @@ class Tester:
         self.straight_limit = float(d.get('straight_limit_m', 1.5))
         self.yaw_limit = float(d.get('sweep_yaw_limit_rad', 2 * math.pi))
         self.v_cap = float(args.max_speed)
+        self.v_valid_fraction = float(d.get('min_speed_fraction', 0.5))
         self.rows = []
         self.results = {}
         self.aborts = []
@@ -241,6 +254,12 @@ class Tester:
             raise Abort('operator stopped at: %s' % text)
 
 
+def speed_is_trustworthy(v_meas, v_cmd, fraction):
+    if v_meas is None or v_meas != v_meas or not v_cmd:
+        return False
+    return abs(v_meas) >= abs(v_cmd) * fraction
+
+
 def seg(rows, frac_lo, frac_hi, key):
     if not rows:
         return []
@@ -277,6 +296,7 @@ def test_straight(T, speeds):
             'yaw_rate_odom_mean': diaglib.mean(w_meas),
             'gyro_z_mean': diaglib.mean(g_meas),
             'samples': len(v_meas),
+            'speed_trustworthy': speed_is_trustworthy(v_mean, v, T.v_valid_fraction),
             'stop_reason': d['stop_reason'],
         }
         if d['start'] and d['end']:
@@ -306,8 +326,9 @@ def test_curvature(T, speeds, kappas):
                 v_meas = diaglib.mean(seg(rows, 0.5, 1.0, 'odom_v'))
                 w_odom = diaglib.mean(seg(rows, 0.5, 1.0, 'odom_w'))
                 w_imu = diaglib.mean(seg(rows, 0.5, 1.0, 'imu_gyro_z'))
-                k_odom = (w_odom / v_meas) if v_meas and abs(v_meas) > 1e-3 else None
-                k_imu = (w_imu / v_meas) if v_meas and abs(v_meas) > 1e-3 else None
+                ok = speed_is_trustworthy(v_meas, v, T.v_valid_fraction)
+                k_odom = (w_odom / v_meas) if ok else None
+                k_imu = (w_imu / v_meas) if ok else None
                 rec = {
                     'v_cmd': v, 'side': side, 'kappa_cmd': k, 'w_cmd': w,
                     'v_odom_mean': v_meas,
@@ -316,11 +337,20 @@ def test_curvature(T, speeds, kappas):
                     'kappa_imu': abs(k_imu) if k_imu is not None else None,
                     'ratio_odom': (abs(k_odom) / k) if k_odom is not None and k else None,
                     'ratio_imu': (abs(k_imu) / k) if k_imu is not None and k else None,
+                    'speed_trustworthy': ok,
                     'stop_reason': d['stop_reason'],
                 }
-                print('    kappa_cmd=%.2f %-5s kappa_odom=%s kappa_imu=%s ratio=%s'
-                      % (k, side, diaglib.fmt(rec['kappa_odom']),
-                         diaglib.fmt(rec['kappa_imu']), diaglib.fmt(rec['ratio_odom'])))
+                if not ok:
+                    rec['invalid_reason'] = (
+                        'v_odom %s is under %.0f%% of the commanded %.2f m/s, so '
+                        'kappa = yaw_rate / v is meaningless'
+                        % (diaglib.fmt(v_meas), 100 * T.v_valid_fraction, v))
+                    print('    kappa_cmd=%.2f %-5s DISCARDED: %s'
+                          % (k, side, rec['invalid_reason']))
+                else:
+                    print('    kappa_cmd=%.2f %-5s kappa_odom=%s kappa_imu=%s ratio=%s'
+                          % (k, side, diaglib.fmt(rec['kappa_odom']),
+                             diaglib.fmt(rec['kappa_imu']), diaglib.fmt(rec['ratio_odom'])))
                 out.append(rec)
     return out
 
@@ -331,7 +361,7 @@ def curvature_summary(records):
         per_side = {}
         for side in ('left', 'right'):
             rs = [r for r in records if r['v_cmd'] == v and r['side'] == side
-                  and r['kappa_odom'] is not None]
+                  and r['kappa_odom'] is not None and r.get('speed_trustworthy')]
             if not rs:
                 continue
             k_max = max(r['kappa_odom'] for r in rs)
@@ -365,8 +395,14 @@ def test_stop_distance(T, speeds):
         rows = d['rows']
         coast = [r for r in rows if r['phase'] == 'coast' and r['odom_x'] is not None]
         drive_rows = [r for r in rows if r['phase'] == 'drive' and r['odom_x'] is not None]
-        rec = {'v_cmd': v, 'v_before_stop': diaglib.mean(seg(drive_rows, 0.6, 1.0, 'odom_v')),
-               'stop_reason': d['stop_reason']}
+        v_before = diaglib.mean(seg(drive_rows, 0.6, 1.0, 'odom_v'))
+        rec = {'v_cmd': v, 'v_before_stop': v_before, 'stop_reason': d['stop_reason'],
+               'speed_trustworthy': speed_is_trustworthy(v_before, v, T.v_valid_fraction)}
+        if not rec['speed_trustworthy']:
+            rec['invalid_reason'] = (
+                'the robot only reached %s m/s of the commanded %.2f, so the stopping '
+                'distance says nothing' % (diaglib.fmt(v_before), v))
+            print('    DISCARDED: %s' % rec['invalid_reason'])
         if coast and drive_rows:
             x0, y0 = drive_rows[-1]['odom_x'], drive_rows[-1]['odom_y']
             dist = 0.0
@@ -565,7 +601,11 @@ def main():
     try:
         rig.spin(1.0)
         rig.wait_for('/odom', lambda: rig.odom, 10.0)
-        rig.wait_for('/imu', lambda: rig.imu, 5.0)
+        if not rig.wait_for(rig.imu_topic, lambda: rig.imu, 5.0):
+            alt = rig.resolve_imu()
+            if alt:
+                report['imu_topic_substituted'] = alt
+        report['imu_topic'] = rig.imu_topic
         if rig.odom_filtered is None:
             session.note_missing('/odom/filtered', 'no message in the startup window')
 
@@ -731,9 +771,10 @@ def write_summary(session, r):
     L.append('| v_cmd | side | kappa_cmd | kappa_odom | kappa_imu | ratio (odom) |')
     L.append('|---|---|---|---|---|---|')
     for x in r.get('curvature', []):
-        L.append('| %.2f | %s | %.2f | %s | %s | %s |'
+        note = '' if x.get('speed_trustworthy') else ' (discarded, v_odom %s)' % f(x.get('v_odom_mean'))
+        L.append('| %.2f | %s | %.2f | %s | %s | %s%s |'
                  % (x['v_cmd'], x['side'], x['kappa_cmd'], f(x.get('kappa_odom')),
-                    f(x.get('kappa_imu')), f(x.get('ratio_odom'))))
+                    f(x.get('kappa_imu')), f(x.get('ratio_odom')), note))
     L.append('')
     for key, entry in (r.get('curvature_summary') or {}).items():
         L.append('- **%s**' % key)
@@ -763,9 +804,10 @@ def write_summary(session, r):
         L.append('| v_cmd | v before stop | path length after zero | straight-line | time to still |')
         L.append('|---|---|---|---|---|')
         for x in r['stop_distance']:
-            L.append('| %.2f | %s | %s m | %s m | %s s |'
+            L.append('| %.2f | %s | %s m | %s m | %s s |%s'
                      % (x['v_cmd'], f(x.get('v_before_stop')), f(x.get('stop_distance_m')),
-                        f(x.get('stop_distance_straight_m')), f(x.get('time_to_still_s'))))
+                        f(x.get('stop_distance_straight_m')), f(x.get('time_to_still_s')),
+                        '' if x.get('speed_trustworthy') else ' <- discarded'))
     else:
         L.append('- not run')
     L.append('')

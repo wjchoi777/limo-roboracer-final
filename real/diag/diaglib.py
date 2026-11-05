@@ -130,6 +130,29 @@ class Session:
         return os.path.join(self.logdir, name)
 
 
+def find_topic_of_type(node, type_name, prefer=()):
+    try:
+        names = dict(node.get_topic_names_and_types())
+    except Exception:
+        return None
+    hits = []
+    for topic, types in names.items():
+        if type_name not in types:
+            continue
+        try:
+            if node.count_publishers(topic) < 1:
+                continue
+        except Exception:
+            pass
+        hits.append(topic)
+    if not hits:
+        return None
+    for want in prefer:
+        if want in hits:
+            return want
+    return sorted(hits, key=len)[0]
+
+
 def yaw_from_quat(q):
     siny = 2.0 * (q.w * q.z + q.x * q.y)
     cosy = 1.0 - 2.0 * (q.y * q.y + q.z * q.z)

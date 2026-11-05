@@ -69,12 +69,97 @@ for repositioning.
 
 ## 4. unverified on the real robot
 
-(filled in at the end)
+Nothing below could be checked from this machine. Check each one on the robot
+before trusting a number that depends on it.
+
+1. **`/limo_status` message type and field names.** The probe reads the type off
+   the graph and dumps every field, so it adapts, but the Ackermann verdict
+   assumes a field called `motion_mode` whose Ackermann value is `1`. That value
+   lives in `limo_status.ackermann_motion_mode` in the config. Read the raw
+   `motion_mode` in `probe.md` on the robot and fix the config if it differs -
+   `ackermann_test` and `quick_calib` refuse to drive on a mismatch
+   (`--force-mode` overrides).
+2. **Whether `/imu` is the real topic name.** Gazebo publishes
+   `/imu_plugin/out`, so the scripts now fall back to any `sensor_msgs/msg/Imu`
+   topic that has a publisher. On the robot confirm the name in `probe.md`.
+3. **Whether the PRO runs bringup on the host or in a container.** `run_robot.sh`
+   assumes the host for PRO: it maps no serial device and only shares topics over
+   host networking and the inherited `ROS_DOMAIN_ID`. If PRO bringup turns out to
+   be containerised, pass `--model LIMO1` to get the device mappings, or add them.
+4. **`/dev/ttyTHS1` and `/dev/ttyUSB0` existing on LIMO1.** The script warns and
+   skips a missing device instead of failing; the warning has not been seen for
+   real.
+5. **Every driving number.** The simulator has no open 2 m x 2 m area, so the
+   curvature sweep, the stopping distance, the drift test, the reverse tests and
+   the deadtime have all run as code but none has produced a trustworthy
+   measurement. The first real numbers will come from the robot.
+6. **`run_robot.sh` itself.** It was never executed - there is no arm64 machine
+   here. The image it runs was built and pushed, but the container has not been
+   created once.
+7. **`env_check.sh` on a Tegra board.** The L4T and `nproc`/memory branches were
+   exercised on an x86 host only; `/etc/nv_tegra_release` was reported missing,
+   which is the non-Tegra path.
+8. **`docker pull` time on the robot** (`env_check.sh --pull`), and whether the
+   Docker Hub repository is actually public - the CLI cannot set visibility, so
+   flip it once in the web UI.
+9. **The Ackermann inner-angle clamp.** `kappa_max_theoretical: 2.160` 1/m in the
+   config is derived from the driver source (L=0.2, track=0.172, inner clamp
+   0.48869 rad), not measured. The curvature sweep up to `kappa_cmd` 2.2 is what
+   checks it.
 
 ## 5. skipped steps
 
-(filled in at the end)
+- **Timing the solver per candidate on an arm64 board.** `bench_precompute.sh`
+  ran on this x86 host. The Jetson numbers will be several times larger and have
+  to be measured on the robot.
+- **An empty-world Gazebo run to get real driving numbers.** Tried once:
+  `roboracer_sim.launch.py world:=/usr/share/gazebo-11/worlds/empty.world`
+  starts `gzserver` but `spawn_entity.py` then hangs, most likely on the Gazebo
+  model database fetch for `ground_plane`/`sun`. Abandoned after one attempt
+  rather than retried, and the race-track world was restored.
+- **`--drift` and `--measure` in the simulator.** Both need a human to move the
+  robot onto a floor mark and to read a tape measure, so `--yes` cannot stand in
+  for the operator. The code paths run, but there is nothing to verify.
+- **Testing `record_bag.sh` by recording a bag.** It was syntax-checked and its
+  topic filter logic reviewed, but no bag was recorded, to avoid writing a large
+  file into the repository.
 
 ## 6. judgement calls
 
-(filled in at the end)
+1. **`--load` plus `docker push`, not `buildx --push`.** The default buildx
+   driver cannot export straight to a registry, and the alternative was creating
+   a `docker-container` builder. Building one arm64 platform, loading it and
+   pushing keeps the local image inspectable and creates nothing extra.
+2. **`run_robot.sh` uses `-it` only when stdin is a terminal.** It has to give
+   you a shell on the robot, but it also has to be safe to call from a script, so
+   the TTY flags are conditional.
+3. **Discarding a measurement when the robot does not reach the commanded
+   speed.** `kappa = yaw_rate / v` explodes as `v` goes to zero: the first
+   simulator run reported 5.6 and 8.6 1/m against a 1.40 reference and then
+   "flagged" a 42% left/right asymmetry, all from a robot pressed against a
+   wall. Any run whose measured speed is under `diag.min_speed_fraction` (0.5) of
+   the command is now reported as discarded with the reason, and is left out of
+   the summary and the thresholds. This matters on the robot too - a blocked
+   wheel or heavy slip looks the same.
+4. **Falling back to any published IMU topic.** The configured `/imu` does not
+   exist in Gazebo. The lookup only accepts a topic that has a publisher,
+   because a script's own subscription otherwise makes `/imu` look present.
+5. **Refusing to drive without `/limo_status`, overridable.** Not being able to
+   confirm Ackermann mode is treated the same as the wrong mode. `--force-mode`
+   exists because a missing topic should not make the robot untestable.
+6. **`motion_mode == 1` as Ackermann.** Taken from the Agilex driver convention
+   and put in the config rather than the code, and the raw value is always
+   printed, so it is one edit if it turns out to be different.
+7. **A shared `diaglib.py`.** The model banner, the deadline, the `--yes`
+   prompts and the missing-topic record are identical in four scripts; one copy
+   keeps them from drifting apart. `quick_calib.py` imports the measurement
+   routines from `ackermann_test.py` for the same reason.
+8. **A 0.5 m/s cap behind `--fast`, instead of inside the 0.3 default.** The
+   v=0.5 straight test needs the cap raised, so `--fast` raises it to
+   `diag.speed_max_fast_mps` automatically rather than making you pass two flags.
+9. **`bench_precompute.sh --per-candidate` is opt-in.** The full run already
+   prints a line per candidate; timing each one on its own multiplies the
+   runtime, which is worth it on the Jetson but not by default.
+10. **`logs/` summaries committed to `main`, raw data not.** `.gitignore` now
+    drops `logs/tmp/`, `logs/bags/`, `*.db3` and `logs/**/*.csv`, so the
+    Markdown and JSON summaries can be committed with a plain `git add`.

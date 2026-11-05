@@ -65,7 +65,11 @@ def main():
     try:
         rig.spin(1.0)
         rig.wait_for('/odom', lambda: rig.odom, 10.0)
-        rig.wait_for('/imu', lambda: rig.imu, 5.0)
+        if not rig.wait_for(rig.imu_topic, lambda: rig.imu, 5.0):
+            alt = rig.resolve_imu()
+            if alt:
+                report['imu_topic_substituted'] = alt
+        report['imu_topic'] = rig.imu_topic
         if rig.odom_filtered is None:
             session.note_missing('/odom/filtered', 'no message in the startup window')
 
@@ -115,26 +119,38 @@ def main():
             v_meas = diaglib.mean(at.seg(rows, 0.5, 1.0, 'odom_v'))
             w_odom = diaglib.mean(at.seg(rows, 0.5, 1.0, 'odom_w'))
             w_imu = diaglib.mean(at.seg(rows, 0.5, 1.0, 'imu_gyro_z'))
-            k_odom = abs(w_odom / v_meas) if v_meas and abs(v_meas) > 1e-3 else float('nan')
-            k_imu = abs(w_imu / v_meas) if v_meas and abs(v_meas) > 1e-3 else float('nan')
+            ok = at.speed_is_trustworthy(v_meas, v_sweep, T.v_valid_fraction)
+            k_odom = abs(w_odom / v_meas) if ok else float('nan')
+            k_imu = abs(w_imu / v_meas) if ok else float('nan')
             kappa[side] = {'v_odom': v_meas, 'yaw_rate_odom': w_odom, 'yaw_rate_imu': w_imu,
                            'kappa_odom': k_odom, 'kappa_imu': k_imu,
+                           'speed_trustworthy': ok,
                            'ratio_to_reference': (k_odom / kappa_ref) if kappa_ref else None,
                            'stop_reason': run['stop_reason']}
-            print('    %s: kappa_odom=%s kappa_imu=%s (%s of the %.2f reference)'
-                  % (side, diaglib.fmt(k_odom), diaglib.fmt(k_imu),
-                     diaglib.fmt(kappa[side]['ratio_to_reference']), kappa_ref))
+            if not ok:
+                kappa[side]['invalid_reason'] = (
+                    'v_odom %s is under %.0f%% of the commanded %.2f m/s'
+                    % (diaglib.fmt(v_meas), 100 * T.v_valid_fraction, v_sweep))
+                print('    %s: DISCARDED, %s' % (side, kappa[side]['invalid_reason']))
+            else:
+                print('    %s: kappa_odom=%s kappa_imu=%s (%s of the %.2f reference)'
+                      % (side, diaglib.fmt(k_odom), diaglib.fmt(k_imu),
+                         diaglib.fmt(kappa[side]['ratio_to_reference']), kappa_ref))
         report['kappa'] = kappa
         min_ratio = float(warn.get('kappa_realized_min_ratio', 0.85))
         for side, v in kappa.items():
             k = v['kappa_odom']
-            if k != k:
+            if not v.get('speed_trustworthy'):
+                warnings.append('%s max curvature not measurable: %s - re-run with the '
+                                'robot free to move' % (side, v.get('invalid_reason')))
+            elif k != k:
                 warnings.append('%s max curvature could not be measured' % side)
             elif k < kappa_ref * min_ratio:
                 warnings.append('%s max realized curvature %.3f 1/m is under %.0f%% of the '
                                 '%.2f 1/m reference' % (side, k, 100 * min_ratio, kappa_ref))
-        kl = kappa.get('left', {}).get('kappa_odom', float('nan'))
-        kr = kappa.get('right', {}).get('kappa_odom', float('nan'))
+        trust = {s: v for s, v in kappa.items() if v.get('speed_trustworthy')}
+        kl = trust.get('left', {}).get('kappa_odom', float('nan'))
+        kr = trust.get('right', {}).get('kappa_odom', float('nan'))
         if kl == kl and kr == kr and (kl + kr) > 1e-6:
             spread = abs(kl - kr) / (0.5 * (kl + kr))
             report['kappa_lr_diff_ratio'] = spread
@@ -156,7 +172,10 @@ def main():
             report['stop_distance'] = stop
             sd = stop.get('stop_distance_m')
             lim_sd = float(warn.get('stop_distance_max_m', 0.15))
-            if sd is None or sd != sd:
+            if not stop.get('speed_trustworthy'):
+                warnings.append('stopping distance not measurable: %s'
+                                % stop.get('invalid_reason'))
+            elif sd is None or sd != sd:
                 warnings.append('stopping distance could not be measured')
             elif sd > lim_sd:
                 warnings.append('stopping distance %.3f m at v=%.2f exceeds %.2f m'
@@ -248,7 +267,9 @@ def write_md(session, r):
         L.append('| %s | %s | %s | %s | %s | %s | %s |'
                  % (side, f(k.get('v_odom')), f(k.get('yaw_rate_odom'), 4),
                     f(k.get('yaw_rate_imu'), 4), f(k.get('kappa_odom')),
-                    f(k.get('kappa_imu')), f(k.get('ratio_to_reference'))))
+                    f(k.get('kappa_imu')),
+                    f(k.get('ratio_to_reference')) if k.get('speed_trustworthy')
+                    else 'discarded'))
     L.append('')
     if r.get('kappa_lr_diff_ratio') is not None:
         L.append('- left/right spread: %s' % f(r['kappa_lr_diff_ratio']))

@@ -22,6 +22,7 @@ diag:
   straight_limit_m: 1.5
   sweep_yaw_limit_rad: 6.283185
   script_timeout_s: 300
+  min_speed_fraction: 0.5
 
 calib_warn:
   straight_yaw_rate_max: 0.05

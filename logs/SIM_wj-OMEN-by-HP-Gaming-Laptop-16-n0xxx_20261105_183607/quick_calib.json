@@ -1,0 +1,81 @@
+{
+  "model": "SIM",
+  "hostname": "wj-OMEN-by-HP-Gaming-Laptop-16-n0xxx",
+  "config": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/config/default_PRO.yaml",
+  "date": "2026-11-05T18:36:07",
+  "sim": true,
+  "speed_cap": 0.3,
+  "thresholds": {
+    "straight_yaw_rate_max": 0.05,
+    "straight_test_speed": 0.2,
+    "kappa_realized_min_ratio": 0.85,
+    "kappa_lr_diff_max_ratio": 0.15,
+    "speed_ratio_min": 0.9,
+    "speed_ratio_max": 1.1,
+    "stop_distance_max_m": 0.15,
+    "stop_test_speed": 0.3
+  },
+  "kappa_reference": 1.4,
+  "imu_topic_substituted": "/imu_plugin/out",
+  "imu_topic": "/imu_plugin/out",
+  "motion_mode": null,
+  "straight": {
+    "v_cmd": 0.2,
+    "v_odom_mean": 0.1838787889527278,
+    "v_odom_stdev": 0.05146505714031008,
+    "tracking_ratio": 0.919393944763639,
+    "rise_time_63_s": 0.1819,
+    "yaw_rate_odom_mean": 0.01627394696945279,
+    "gyro_z_mean": 0.0016851645482639376,
+    "samples": 99,
+    "stop_reason": "duration",
+    "odom_distance_m": 0.7450530200381027,
+    "odom_yaw_change_rad": 0.025943319025771024,
+    "lateral_drift_per_m": 0.03482076889567438
+  },
+  "kappa": {
+    "left": {
+      "v_odom": 0.05626341578389596,
+      "yaw_rate_odom": 0.31698990751762984,
+      "yaw_rate_imu": 0.32321510756008787,
+      "kappa_odom": 5.634032401004003,
+      "kappa_imu": 5.74467623511405,
+      "ratio_to_reference": 4.024308857860002,
+      "stop_reason": "duration"
+    },
+    "right": {
+      "v_odom": 0.008481712146241943,
+      "yaw_rate_odom": 0.07317875832916963,
+      "yaw_rate_imu": 0.08147907776132929,
+      "kappa_odom": 8.627828564259104,
+      "kappa_imu": 9.606442232000392,
+      "ratio_to_reference": 6.162734688756504,
+      "stop_reason": "duration"
+    }
+  },
+  "kappa_lr_diff_ratio": 0.4198324707479535,
+  "stop_distance": {
+    "v_cmd": 0.3,
+    "v_before_stop": 8.04884251864616e-05,
+    "stop_reason": "duration",
+    "stop_distance_m": 0.000397389496970957,
+    "stop_distance_straight_m": 0.00014210456145631638,
+    "time_to_still_s": 0.000891235351562436
+  },
+  "early_stops": [],
+  "missing": [
+    {
+      "name": "/imu",
+      "why": "no message within 5s"
+    },
+    {
+      "name": "/odom/filtered",
+      "why": "no message in the startup window"
+    }
+  ],
+  "elapsed_s": 32.163965463638306,
+  "warnings": [
+    "left/right max curvature differ by 42.0% (left 5.634, right 8.628), over the 15% limit"
+  ],
+  "verdict": "1 WARNING(S)"
+}

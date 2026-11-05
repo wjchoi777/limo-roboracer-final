@@ -327,6 +327,14 @@ def main():
                 report[key] = {'topic': topic, 'status': 'missing'}
 
         imu_topic = want.get('imu', '/imu')
+        imu_note = ''
+        if node.latest.get(imu_topic) is None:
+            alt = diaglib.find_topic_of_type(node, 'sensor_msgs/msg/Imu', (imu_topic,))
+            if alt and alt != imu_topic and node.latest.get(alt) is not None:
+                imu_note = ('%s is not published here, measuring %s instead'
+                            % (imu_topic, alt))
+                print('  %s' % imu_note)
+                imu_topic = alt
         imu = node.latest.get(imu_topic)
         if imu is not None:
             gz = []
@@ -348,6 +356,7 @@ def main():
                 'gyro_z_bias': diaglib.mean(gz),
                 'gyro_z_stdev': statistics.pstdev(gz) if len(gz) > 1 else None,
                 'note': 'valid only if the robot stood still during the probe',
+                'substituted': imu_note or None,
             }
         else:
             report['imu'] = {'topic': imu_topic, 'status': 'missing'}
@@ -550,6 +559,8 @@ def write_md(session, r):
         L.append('- frame_id `%s`, %s samples' % (i.get('frame_id'), i.get('samples')))
         L.append('- gyro z bias %s rad/s (stdev %s) - %s'
                  % (f(i.get('gyro_z_bias'), 5), f(i.get('gyro_z_stdev'), 5), i.get('note')))
+        if i.get('substituted'):
+            L.append('- **note**: %s' % i['substituted'])
     L.append('')
 
     t = r.get('tf') or {}
