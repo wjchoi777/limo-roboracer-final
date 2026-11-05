@@ -19,7 +19,7 @@ Updated as each step finished.
 | `localization/launch_amcl.py`, `launch_carto_loc.py` | done |
 | `race_node_real.py` | done |
 | sim: mapping -> precompute -> AMCL -> Q1 3 laps | done - 3 laps, no contact |
-| sim: Q2 on two obstacle worlds | **partial** - only test_c driven, test_e never finished |
+| sim: Q2 on two obstacle worlds | done - test_c 3 laps no contact, test_e 0 laps with contact |
 | sim: AMCL vs Cartographer localization | done - AMCL better on every metric |
 | precompute normal vs --fast | done - 3.37 s vs 0.54 s, both PASS |
 | commit + push | done |
@@ -85,14 +85,13 @@ curvature. That is the headline result: the map alone is enough.
 
 ### Q2 - three laps with static obstacles (`--mode q2`, 0.8 m/s, AMCL)
 
-**Only one obstacle world produced a driving result.** Five runs were made on
-`worlds_q2/test_c_2obs_str_exit.world` (2 obstacles). Two runs were launched on
-`worlds_q2/test_e_3obs_newpos.world` (3 obstacles) and neither finished: the
-first was cut when the paired run ahead of it used the harness timeout, the
-second when the five-hour budget ran out. There is therefore **no recorded
-3-lap attempt on a second obstacle world**, which leaves the task's Q2
-requirement only half met. `test_e`'s geometry was analysed instead and is in
-the table below.
+Two obstacle worlds were driven: `worlds_q2/test_c_2obs_str_exit.world`
+(2 obstacles, five runs) and `worlds_q2/test_e_3obs_newpos.world` (3 obstacles,
+two runs). The `test_c` best run completed 3 laps with no contact. **Neither
+`test_e` run completed a lap**: the recorded one ended `stalled: no movement for
+60 s` with 0 laps after contacting obstacle 1 at t = 20.1 s, having commanded
+`pass left, offset +0.50 m, feasible=True` for it. So Q2 is demonstrated on one
+world and failed on the other.
 
 Minimum body-to-obstacle distance is measured from the Gazebo ground-truth pose
 in `race_raw.csv` against the world files' static obstacle boxes, transformed
@@ -108,10 +107,23 @@ into the map frame.
 | test_d | 1 | (+5.92, +1.92) | 0.30 x 0.80 | +0.232 | 0.64 / 0.92 |
 | test_d | 2 | (+2.53, -1.31) | 0.30 x 1.00 | -0.381 | 0.78 / 0.90 |
 
-On that geometry `test_e` obstacle 3 is the easiest case in any of these worlds
-(1.08 m of room on the open side) and obstacle 2 the hardest (0.60 m), so a
-`test_e` run would most likely land between the two `test_c` outcomes. That is a
-prediction, not a measurement.
+`test_e` obstacle 1 sits at lateral offset +0.337 m with only 0.52 m of corridor
+on the right and 1.32 m on the left, so passing left is correct and that is what
+the node chose, with a +0.50 m offset. It still hit the box. The same pattern as
+`test_c` obstacle 2: the decision is right, the execution runs out of margin.
+`test_e` obstacles 2 and 3 were never reached.
+
+| world | run | laps | contact | closest approach m |
+|---|---|---|---|---|
+| test_c | `logs/tmp/q2c2` | **3** | **no** | 0.197 (obs 1), 0.125 (obs 2) |
+| test_c | `logs/tmp/q2c`, `q2c3` | 0 | yes | 0.000 (obs 1) |
+| test_c | `logs/tmp/q2c4`, `q2c5` | 0-1 | yes | 0.196-0.207 (obs 1), 0.000 (obs 2) |
+| test_c | `logs/tmp/q2cF`, `q2cG` | 0-1 | yes | 0.202 (obs 1), 0.000 (obs 2) |
+| test_e | `logs/tmp/q2eG` | 0 | yes | 0.000 (obs 1) |
+
+Read that table as the honest summary: **Q1 is solid, Q2 works only when the gap
+is wide enough that the margins are not the binding constraint.** One clean
+3-lap Q2 run out of seven attempts is not a working Q2.
 
 The best verified run on the 2-obstacle world (`logs/tmp/q2c2`) completed
 **3 laps at 53.32, 53.22 and 53.32 s with no contact**, closest approaches
@@ -289,9 +301,6 @@ logic verbatim, driven by the map-derived bounds instead of the world's.
 
 ## 7. skipped steps
 
-- **The second obstacle world was never driven.** See section 2: `test_e` was
-  launched twice and finished neither time. This is the clearest gap in the
-  verification and the first thing to redo.
 - **`test_d_2obs_wallhug` was not run.** Its obstacles sit 0.232 m and 0.381 m
   from the path against the wall, and the detection rejects any return within
   `wall_ignore_m` (0.25 m) of a mapped wall cell, so a wall-hugging obstacle is
