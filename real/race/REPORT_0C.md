@@ -180,7 +180,33 @@ against the body actually being simulated.
 
 ## 6. to check on the real robot
 
-(filled in)
+Carried over from `REPORT_0B.md` section 8, plus what 0-C adds.
+
+1. **Body dimensions.** Unchanged and still the most load-bearing unmeasured
+   number: the rollout check places the real rectangle along a simulated
+   trajectory, so a wrong width is a wrong clearance everywhere.
+2. **Rear clearance has no lidar.** The 240 degree scan has no rear beams at all,
+   which 0-C found the hard way: every reverse recovery refused with "0.00 m
+   behind". The fallback is now the driven trail, which is sound reasoning (we
+   came from there) but assumes nothing has moved in behind. On the real track,
+   with another car on circuit, that assumption can be wrong. If the exam allows
+   it, a rear bumper switch or a second scan sector would make this honest.
+3. **The rollout trusts the AMCL pose.** At every closest approach in 0-C the
+   state was `slow_tf` or `tf_lost` with 0.13-0.16 m of localization error,
+   because the obstacle occludes exactly the scan AMCL needs. The planner's
+   geometry is only as good as that pose. Watch `align_q`, `yaw_sigma` and
+   `tf_age` in the CSV at the obstacle on the first real run.
+4. **Rollout cost on the Jetson.** Up to 4 candidates x a horizon that now
+   stretches to 9 s at 0.06 s steps is 600 kinematic steps per planning cycle,
+   each with a windowed nearest-index search and a footprint sample. It keeps up
+   with 7.8 Hz scans on x86. `rollout.step_s`, `rollout.rollout_candidates` and
+   `plan.check_stride` are the levers; measure before the exam.
+5. **`avoid_control` gains are simulator-tuned.** Lookahead 0.14 m base with a
+   0.22 gain and a lateral gain of 0.16 is aggressive for a real vehicle with
+   steering backlash and a 0.1 s actuator lag. Start from
+   `real/diag/quick_calib.py` numbers and expect to detune.
+6. **The sim lock is a local-machine mechanism.** It serialises processes on one
+   host. It does nothing about two people on two laptops talking to one robot.
 
 ## 7. skipped, and why
 

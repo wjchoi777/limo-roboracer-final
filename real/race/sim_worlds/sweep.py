@@ -19,23 +19,22 @@ CANDIDATES = {
     'A_base': {},
     'B_wide': {
         'race.obs2.plan.obs_clear_min_m': 0.20,
-        'race.obs2.plan.obs_clear_want_m': 0.34,
-        'race.obs2.plan.speed_clear_ref_m': 0.36,
-    },
-    'C_wide_slow': {
-        'race.obs2.plan.obs_clear_min_m': 0.20,
-        'race.obs2.plan.obs_clear_want_m': 0.34,
-        'race.obs2.plan.speed_clear_ref_m': 0.36,
-        'race.obs2.plan.ramp_in_m': 3.0,
-        'race.control.lookahead_gain': 0.20,
-        'race.obs2.plan.speed_min_mps': 0.25,
+        'race.obs2.plan.obs_clear_want_m': 0.32,
+        'race.obs2.plan.speed_clear_ref_m': 0.34,
     },
     'D_widest': {
         'race.obs2.plan.obs_clear_min_m': 0.26,
         'race.obs2.plan.obs_clear_want_m': 0.40,
         'race.obs2.plan.speed_clear_ref_m': 0.42,
-        'race.obs2.plan.ramp_in_m': 3.0,
-        'race.control.lookahead_gain': 0.20,
+    },
+    'E_wide_mild': {
+        'race.obs2.plan.obs_clear_min_m': 0.20,
+        'race.obs2.plan.obs_clear_want_m': 0.32,
+        'race.obs2.plan.speed_clear_ref_m': 0.34,
+        'race.obs2.avoid_control.lookahead_base_m': 0.18,
+        'race.obs2.avoid_control.lookahead_gain': 0.26,
+        'race.obs2.avoid_control.lat_i_gain': 0.11,
+        'race.obs2.avoid_control.lat_i_clamp': 0.18,
     },
 }
 
@@ -68,7 +67,7 @@ def main():
     ap.add_argument('--mode', default='q2')
     ap.add_argument('--laps', type=int, default=3)
     ap.add_argument('--map-name', default='sim_track')
-    ap.add_argument('--harness', default='logs/tmp/run_race.sh')
+    ap.add_argument('--harness', default='real/race/tools/run_sim.sh')
     ap.add_argument('--per-run-timeout', type=float, default=900.0)
     ap.add_argument('--total-timeout', type=float, default=9000.0)
     ap.add_argument('--body-length', type=float, default=0.19)
@@ -99,7 +98,8 @@ def main():
                 break
             tag = '%s_%s_%d' % (args.tag_prefix, cand, wi)
             env = dict(os.environ)
-            env['SIM_WORLD'] = world
+            env['WORLD'] = world
+            env['LOCK_WAIT'] = '1800'
             cmd = ['bash', args.harness, tag, '--mode', args.mode, '--laps', str(args.laps),
                    '--stall-timeout', '60', '--config', cpath]
             try:

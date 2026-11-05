@@ -1,19 +1,16 @@
 model: LIMO1
 description: LIMO1 (Jetson Nano), practice vehicle
-
 vehicle:
   wheelbase_m: 0.2
   track_m: 0.172
   max_inner_steer_rad: 0.48869
   max_central_steer_rad: 0.38051
-  kappa_max_theoretical: 2.160
-
+  kappa_max_theoretical: 2.16
 limits:
-  path_kappa_max: 1.40
+  path_kappa_max: 1.4
   speed_max_mps: 1.0
   a_lat_max: 1.4
   a_long_max: 0.6
-
 diag:
   speed_max_mps: 0.3
   speed_max_fast_mps: 0.5
@@ -23,7 +20,6 @@ diag:
   sweep_yaw_limit_rad: 6.283185
   script_timeout_s: 300
   min_speed_fraction: 0.5
-
 calib_warn:
   straight_yaw_rate_max: 0.05
   straight_test_speed: 0.2
@@ -33,14 +29,12 @@ calib_warn:
   speed_ratio_max: 1.1
   stop_distance_max_m: 0.15
   stop_test_speed: 0.3
-
 limo_status:
   ackermann_motion_mode: 1
   motion_mode_names:
     0: four_wheel_diff
     1: ackermann
     2: mecanum
-
 topics:
   scan: /scan
   imu: /imu
@@ -48,20 +42,18 @@ topics:
   odom_filtered: /odom/filtered
   cmd_vel: /cmd_vel
   limo_status: /limo_status
-
 body:
   length_m: 0.322
-  width_m: 0.220
+  width_m: 0.22
   sim_length_m: 0.19
   sim_width_m: 0.31
-  half_width_measured_m: 0.110
+  half_width_measured_m: 0.11
   half_width_plan_m: 0.155
   lidar_x_m: 0.124
-
 race:
   map:
     resolution: 0.05
-    blob_min_area_m2: 0.10
+    blob_min_area_m2: 0.1
     blob_attach_dist_m: 0.12
     hole_fill_max_m2: 1.2
   path:
@@ -82,8 +74,8 @@ race:
     center_weight: 0.0
     seed_mode: traj
     seed_smooth: 15
-    candidates: '15:2,0:2,25:3'
-    candidates2: '10:2,20:2,30:3,5:1'
+    candidates: 15:2,0:2,25:3
+    candidates2: 10:2,20:2,30:3,5:1
     smooth_win_center: 9
     smooth_win_race: 7
     smooth_win_recenter: 5
@@ -103,21 +95,21 @@ race:
     race_iters: 400
     kappa_rounds: 80
     candidates: '15:2'
-    candidates2: '0:2'
+    candidates2: 0:2
     smooth_win_center: 9
     smooth_iters_center: 30
   control:
     rate_hz: 30.0
-    lookahead_base: 0.20
-    lookahead_gain: 0.30
+    lookahead_base: 0.2
+    lookahead_gain: 0.3
     lookahead_min_m: 0.12
-    kappa_max: 2.00
+    kappa_max: 2.0
     kappa_rate_limit: 5.0
     lat_i_gain: 0.08
     lat_i_clamp: 0.15
     lat_i_leak_s: 2.0
     speed_cmd_gain: 1.0
-    v_min: 0.10
+    v_min: 0.1
   tf:
     slow_after_s: 0.2
     stop_after_s: 0.5
@@ -141,7 +133,7 @@ race:
     untrusted_speed: 0.35
     shortfall_m: 0.25
     ray_step_m: 0.025
-    margin_m: 0.20
+    margin_m: 0.2
     margin_max_m: 0.28
     margin_reserve_m: 0.05
     wall_margin_m: 0.05
@@ -171,14 +163,14 @@ race:
       coarse_trans_m: 0.05
       coarse_rot_rad: 0.0291
       fine_steps: 3
-      wall_band_m: 0.30
+      wall_band_m: 0.3
       min_points: 40
       max_points: 200
       quality_floor: 0.25
     yaw_sigma_floor_rad: 0.0175
     yaw_sigma_max_rad: 0.0698
     wall_base_m: 0.12
-    wall_cap_m: 0.60
+    wall_cap_m: 0.6
     range_from_speed:
       decel_mps2: 1.2
       entry_m: 2.0
@@ -194,7 +186,7 @@ race:
       confirm_hits: 3
       dynamic_speed: 0.1
       dynamic_hits: 4
-      static_disp_max_m: 0.30
+      static_disp_max_m: 0.3
       static_hold_s: 0.6
       meas_sigma: 0.06
       accel_sigma: 0.8
@@ -206,8 +198,8 @@ race:
       rival_size_m: 0.55
       obstacle_size_max_m: 0.5
     plan:
-      obs_clear_min_m: 0.12
-      obs_clear_want_m: 0.22
+      obs_clear_min_m: 0.2
+      obs_clear_want_m: 0.32
       wall_clear_min_m: 0.05
       offset_step_m: 0.04
       ramp_in_m: 2.0
@@ -216,7 +208,7 @@ race:
       segment_pad_m: 0.35
       commit_eps_m: 0.06
       speed_min_mps: 0.3
-      speed_clear_ref_m: 0.25
+      speed_clear_ref_m: 0.34
       check_stride: 2
       rollout_candidates: 4
     rollout:
@@ -229,10 +221,10 @@ race:
       rollout_candidates: 4
     avoid_control:
       lookahead_min_m: 0.12
-      lookahead_base_m: 0.14
-      lookahead_gain: 0.22
-      lat_i_gain: 0.16
-      lat_i_clamp: 0.25
+      lookahead_base_m: 0.18
+      lookahead_gain: 0.26
+      lat_i_gain: 0.11
+      lat_i_clamp: 0.18
     dynamic:
       enable: true
       horizon_s: 2.0
@@ -263,7 +255,7 @@ race:
     odom_min_hz: 10.0
     tf_max_age_s: 0.3
     cov_xy_max: 0.25
-    cov_yaw_max: 0.20
+    cov_yaw_max: 0.2
     battery_min_v: 10.0
     require_limo_status: true
     settle_s: 3.0
