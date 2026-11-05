@@ -1,9 +1,9 @@
 # topic_probe - SIM @ wj-OMEN-by-HP-Gaming-Laptop-16-n0xxx
 
-- date: 2026-11-05T18:26:37
+- date: 2026-11-05T18:46:23
 - config: `/home/wj/LIMO_GAZEBO/ws_limo_humble/real/config/default_PRO.yaml`
 - device-tree: `unknown`
-- sim mode: True, rate window: 10 s, elapsed: 15.1 s
+- sim mode: True, rate window: 10 s, elapsed: 20.4 s
 
 ## missing
 
@@ -17,17 +17,17 @@
 | topic | type | Hz | period ms | jitter ms | publishers | subscribers |
 |---|---|---|---|---|---|---|
 | `/ackermann_controller/cmd_vel` | geometry_msgs/msg/Twist | n/a | n/a | n/a | ackermann_twist_adapter | limo_ackermann_controller |
-| `/clock` | rosgraph_msgs/msg/Clock | 10.01 | 99.9 | 2.80 | gazebo | ackermann_twist_adapter, gazebo, gazebo_ros_laser_sensor, imu_plugin, limo_ackermann_controller, limo_ackermann_joint_states, robot_state_publisher |
+| `/clock` | rosgraph_msgs/msg/Clock | 10.00 | 100.0 | 2.79 | gazebo | ackermann_twist_adapter, gazebo, gazebo_ros_laser_sensor, imu_plugin, limo_ackermann_controller, limo_ackermann_joint_states, robot_state_publisher |
 | `/cmd_vel` | geometry_msgs/msg/Twist | n/a | n/a | n/a | - | ackermann_twist_adapter |
-| `/imu_plugin/out` | sensor_msgs/msg/Imu | 83.35 | 12.0 | 0.82 | imu_plugin | - |
-| `/joint_states` | sensor_msgs/msg/JointState | 83.34 | 12.0 | 0.80 | limo_ackermann_joint_states | robot_state_publisher |
-| `/odom` | nav_msgs/msg/Odometry | 250.04 | 4.0 | 0.58 | limo_ackermann_controller | - |
-| `/parameter_events` | rcl_interfaces/msg/ParameterEvent | n/a | n/a | n/a | _ros2cli_daemon_0_10e3585fee824ba49be715bbcb92cd74, ackermann_twist_adapter, gazebo, gazebo_ros_laser_sensor, imu_plugin, limo_ackermann_controller, limo_ackermann_joint_states, limo_topic_probe, robot_state_publisher | gazebo, gazebo_ros_laser_sensor, imu_plugin, limo_ackermann_controller, limo_ackermann_joint_states, robot_state_publisher |
-| `/performance_metrics` | gazebo_msgs/msg/PerformanceMetrics | 4.94 | 202.3 | 2.02 | gazebo | - |
+| `/imu_plugin/out` | sensor_msgs/msg/Imu | 83.26 | 12.0 | 0.77 | imu_plugin | - |
+| `/joint_states` | sensor_msgs/msg/JointState | 83.26 | 12.0 | 0.83 | limo_ackermann_joint_states | robot_state_publisher |
+| `/odom` | nav_msgs/msg/Odometry | 249.79 | 4.0 | 0.65 | limo_ackermann_controller | - |
+| `/parameter_events` | rcl_interfaces/msg/ParameterEvent | n/a | n/a | n/a | _ros2cli_daemon_0_586676f1f43e488b9bd5464f2dd72245, ackermann_twist_adapter, gazebo, gazebo_ros_laser_sensor, imu_plugin, limo_ackermann_controller, limo_ackermann_joint_states, limo_topic_probe, robot_state_publisher | gazebo, gazebo_ros_laser_sensor, imu_plugin, limo_ackermann_controller, limo_ackermann_joint_states, robot_state_publisher |
+| `/performance_metrics` | gazebo_msgs/msg/PerformanceMetrics | 4.95 | 202.0 | 2.02 | gazebo | - |
 | `/robot_description` | std_msgs/msg/String | n/a | n/a | n/a | robot_state_publisher | - |
-| `/rosout` | rcl_interfaces/msg/Log | n/a | n/a | n/a | _ros2cli_daemon_0_10e3585fee824ba49be715bbcb92cd74, ackermann_twist_adapter, gazebo, gazebo_ros_laser_sensor, imu_plugin, limo_ackermann_controller, limo_ackermann_joint_states, limo_topic_probe, robot_state_publisher | - |
-| `/scan` | sensor_msgs/msg/LaserScan | 7.80 | 128.2 | 1.55 | gazebo_ros_laser_sensor | - |
-| `/tf` | tf2_msgs/msg/TFMessage | 292.92 | 3.4 | 1.32 | limo_ackermann_controller, robot_state_publisher | - |
+| `/rosout` | rcl_interfaces/msg/Log | n/a | n/a | n/a | _ros2cli_daemon_0_586676f1f43e488b9bd5464f2dd72245, ackermann_twist_adapter, gazebo, gazebo_ros_laser_sensor, imu_plugin, limo_ackermann_controller, limo_ackermann_joint_states, limo_topic_probe, robot_state_publisher | - |
+| `/scan` | sensor_msgs/msg/LaserScan | 7.80 | 128.3 | 1.80 | gazebo_ros_laser_sensor | - |
+| `/tf` | tf2_msgs/msg/TFMessage | 292.92 | 3.4 | 1.37 | limo_ackermann_controller, robot_state_publisher | - |
 | `/tf_static` | tf2_msgs/msg/TFMessage | n/a | n/a | n/a | robot_state_publisher | - |
 
 ## /scan
@@ -44,7 +44,7 @@
 ## /odom
 
 - frame_id `odom` -> child_frame_id `base_link`
-- pose [x y z] = [-0.0004, 1.0, 0.1439], yaw 0.0000 rad
+- pose [x y z] = [-0.0001, 1.0, 0.1439], yaw 0.0000 rad
 - pose covariance diag: [1e-05, 1e-05, 1000000000000.0, 1000000000000.0, 1000000000000.0, 0.001]
 - twist covariance diag: [1e-05, 1e-05, 1000000000000.0, 1000000000000.0, 1000000000000.0, 0.001]
 
@@ -54,7 +54,9 @@
 
 ## /imu
 
-- **missing**
+- frame_id `imu_link`, 416 samples
+- gyro z bias 0.00000 rad/s (stdev 0.00002) - valid only if the robot stood still during the probe
+- **note**: /imu is not published here, measuring /imu_plugin/out instead
 
 ## TF
 
@@ -64,13 +66,13 @@
 
 | transform | kind | count | Hz | stamp regressions | repeated stamps |
 |---|---|---|---|---|---|
-| `base_link->front_left_steer_link` | dynamic | 433 | 43.41 | 0 | 0 |
-| `base_link->front_right_steer_link` | dynamic | 433 | 43.41 | 0 | 0 |
-| `base_link->rear_left_wheel_link` | dynamic | 433 | 43.41 | 0 | 0 |
-| `base_link->rear_right_wheel_link` | dynamic | 433 | 43.41 | 0 | 0 |
-| `front_left_steer_link->front_left_wheel_link` | dynamic | 433 | 43.41 | 0 | 0 |
-| `front_right_steer_link->front_right_wheel_link` | dynamic | 433 | 43.41 | 0 | 0 |
-| `odom->base_link` | dynamic | 2496 | 249.60 | 0 | 0 |
+| `base_link->front_left_steer_link` | dynamic | 650 | 43.37 | 0 | 0 |
+| `base_link->front_right_steer_link` | dynamic | 650 | 43.37 | 0 | 0 |
+| `base_link->rear_left_wheel_link` | dynamic | 650 | 43.37 | 0 | 0 |
+| `base_link->rear_right_wheel_link` | dynamic | 650 | 43.37 | 0 | 0 |
+| `front_left_steer_link->front_left_wheel_link` | dynamic | 650 | 43.37 | 0 | 0 |
+| `front_right_steer_link->front_right_wheel_link` | dynamic | 650 | 43.37 | 0 | 0 |
+| `odom->base_link` | dynamic | 3746 | 249.58 | 0 | 0 |
 | `base_link->depth_camera_link` | static | - | - | - | - |
 | `base_link->imu_link` | static | - | - | - | - |
 | `base_link->laser_link` | static | - | - | - | - |
@@ -97,7 +99,7 @@
 
 ## nodes
 
-- `/_ros2cli_daemon_0_10e3585fee824ba49be715bbcb92cd74`
+- `/_ros2cli_daemon_0_586676f1f43e488b9bd5464f2dd72245`
 - `/ackermann_twist_adapter`
 - `/gazebo`
 - `/gazebo_ros_laser_sensor`

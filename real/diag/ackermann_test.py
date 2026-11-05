@@ -698,7 +698,7 @@ def main():
         report['elapsed_s'] = session.elapsed()
         report['message_counts'] = {
             '/odom': rig.odom_count, '/odom/filtered': rig.filtered_count,
-            '/imu': rig.imu_count, '/limo_status': rig.status_count,
+            rig.imu_topic: rig.imu_count, '/limo_status': rig.status_count,
         }
         try:
             rig.destroy_node()
@@ -741,6 +741,9 @@ def write_summary(session, r):
         L.append('- **aborted**: %s' % r['aborted'])
     if r.get('error'):
         L.append('- **error**: %s' % r['error'])
+    if r.get('imu_topic_substituted'):
+        L.append('- IMU: the configured topic was not published, measured `%s` instead'
+                 % r['imu_topic_substituted'])
     L.append('- message counts: %s' % json.dumps(r.get('message_counts', {})))
     L.append('')
     if r.get('missing'):

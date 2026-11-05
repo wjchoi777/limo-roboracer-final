@@ -4,7 +4,7 @@
   "config": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/config/default_PRO.yaml",
   "device_tree": "unknown",
   "sim": true,
-  "date": "2026-11-05T18:26:37",
+  "date": "2026-11-05T18:46:23",
   "window_s": 10.0,
   "topics_seen": [
     "/ackermann_controller/cmd_vel",
@@ -54,9 +54,9 @@
         "robot_state_publisher"
       ],
       "count": 101,
-      "hz": 10.01022620612335,
-      "period_ms": 99.89784240722658,
-      "period_jitter_ms": 2.797348381934207
+      "hz": 10.002630448671551,
+      "period_ms": 99.9737024307251,
+      "period_jitter_ms": 2.788800879787384
     },
     "/cmd_vel": {
       "types": [
@@ -79,10 +79,10 @@
         "imu_plugin"
       ],
       "subscribers": [],
-      "count": 834,
-      "hz": 83.34559233833815,
-      "period_ms": 11.998234962930486,
-      "period_jitter_ms": 0.8219162296654384
+      "count": 833,
+      "hz": 83.25884071723318,
+      "period_ms": 12.010736534228691,
+      "period_jitter_ms": 0.7699225055494389
     },
     "/joint_states": {
       "types": [
@@ -94,10 +94,10 @@
       "subscribers": [
         "robot_state_publisher"
       ],
-      "count": 834,
-      "hz": 83.33704196150991,
-      "period_ms": 11.999465981308294,
-      "period_jitter_ms": 0.7992392909470745
+      "count": 833,
+      "hz": 83.2587473542201,
+      "period_ms": 12.010750002585924,
+      "period_jitter_ms": 0.8261108928735461
     },
     "/odom": {
       "types": [
@@ -107,17 +107,17 @@
         "limo_ackermann_controller"
       ],
       "subscribers": [],
-      "count": 2502,
-      "hz": 250.0360528769681,
-      "period_ms": 3.9994232371443514,
-      "period_jitter_ms": 0.5793560575747204
+      "count": 2499,
+      "hz": 249.79210299662176,
+      "period_ms": 4.003329120510764,
+      "period_jitter_ms": 0.6465439111859296
     },
     "/parameter_events": {
       "types": [
         "rcl_interfaces/msg/ParameterEvent"
       ],
       "publishers": [
-        "_ros2cli_daemon_0_10e3585fee824ba49be715bbcb92cd74",
+        "_ros2cli_daemon_0_586676f1f43e488b9bd5464f2dd72245",
         "ackermann_twist_adapter",
         "gazebo",
         "gazebo_ros_laser_sensor",
@@ -149,9 +149,9 @@
       ],
       "subscribers": [],
       "count": 50,
-      "hz": 4.942440158065049,
-      "period_ms": 202.32920743981188,
-      "period_jitter_ms": 2.024736706319485
+      "hz": 4.95141579349718,
+      "period_ms": 201.96243694850378,
+      "period_jitter_ms": 2.0208997303997442
     },
     "/robot_description": {
       "types": [
@@ -171,7 +171,7 @@
         "rcl_interfaces/msg/Log"
       ],
       "publishers": [
-        "_ros2cli_daemon_0_10e3585fee824ba49be715bbcb92cd74",
+        "_ros2cli_daemon_0_586676f1f43e488b9bd5464f2dd72245",
         "ackermann_twist_adapter",
         "gazebo",
         "gazebo_ros_laser_sensor",
@@ -196,9 +196,9 @@
       ],
       "subscribers": [],
       "count": 78,
-      "hz": 7.80072283420261,
-      "period_ms": 128.19324840198865,
-      "period_jitter_ms": 1.5485948692069875
+      "hz": 7.795710220115611,
+      "period_ms": 128.27567620710894,
+      "period_jitter_ms": 1.7974571905388603
     },
     "/tf": {
       "types": [
@@ -210,9 +210,9 @@
       ],
       "subscribers": [],
       "count": 2929,
-      "hz": 292.91900281448267,
-      "period_ms": 3.4139130284877424,
-      "period_jitter_ms": 1.3217098362053252
+      "hz": 292.9181923744141,
+      "period_ms": 3.4139224740325425,
+      "period_jitter_ms": 1.3697122486086957
     },
     "/tf_static": {
       "types": [
@@ -256,11 +256,11 @@
     "frame_id": "odom",
     "child_frame_id": "base_link",
     "position": [
-      -0.00040824024930496625,
-      1.0000049025335715,
-      0.14391424012429732
+      -0.00014768831151734316,
+      1.0000038834055924,
+      0.14391422848158464
     ],
-    "yaw": 6.340587880415138e-06,
+    "yaw": 5.7379772283799095e-06,
     "pose_cov_diag": [
       1e-05,
       1e-05,
@@ -286,8 +286,13 @@
     "status": "missing"
   },
   "imu": {
-    "topic": "/imu",
-    "status": "missing"
+    "topic": "/imu_plugin/out",
+    "frame_id": "imu_link",
+    "samples": 416,
+    "gyro_z_bias": 9.892876572666028e-07,
+    "gyro_z_stdev": 1.9932141717987838e-05,
+    "note": "valid only if the robot stood still during the probe",
+    "substituted": "/imu is not published here, measuring /imu_plugin/out instead"
   },
   "tf": {
     "tf_publishers": [
@@ -299,38 +304,38 @@
     ],
     "dynamic_pairs": {
       "odom->base_link": {
-        "count": 2496,
-        "hz": 249.6014043791442,
+        "count": 3746,
+        "hz": 249.5837320089121,
         "anomalies": {}
       },
       "base_link->front_left_steer_link": {
-        "count": 433,
-        "hz": 43.41211293612875,
+        "count": 650,
+        "hz": 43.367529706705945,
         "anomalies": {}
       },
       "front_left_steer_link->front_left_wheel_link": {
-        "count": 433,
-        "hz": 43.41211293612875,
+        "count": 650,
+        "hz": 43.367529706705945,
         "anomalies": {}
       },
       "base_link->front_right_steer_link": {
-        "count": 433,
-        "hz": 43.41211293612875,
+        "count": 650,
+        "hz": 43.367529706705945,
         "anomalies": {}
       },
       "front_right_steer_link->front_right_wheel_link": {
-        "count": 433,
-        "hz": 43.41211293612875,
+        "count": 650,
+        "hz": 43.367529706705945,
         "anomalies": {}
       },
       "base_link->rear_left_wheel_link": {
-        "count": 433,
-        "hz": 43.41211293612875,
+        "count": 650,
+        "hz": 43.367529706705945,
         "anomalies": {}
       },
       "base_link->rear_right_wheel_link": {
-        "count": 433,
-        "hz": 43.41211293612875,
+        "count": 650,
+        "hz": 43.367529706705945,
         "anomalies": {}
       }
     },
@@ -412,7 +417,7 @@
     "services": []
   },
   "nodes": [
-    "/_ros2cli_daemon_0_10e3585fee824ba49be715bbcb92cd74",
+    "/_ros2cli_daemon_0_586676f1f43e488b9bd5464f2dd72245",
     "/ackermann_twist_adapter",
     "/gazebo",
     "/gazebo_ros_laser_sensor",
@@ -440,5 +445,5 @@
       "why": "advertised but no message in 10s"
     }
   ],
-  "elapsed_s": 15.117274761199951
+  "elapsed_s": 20.42498755455017
 }

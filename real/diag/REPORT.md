@@ -16,8 +16,8 @@ Updated as each step finished, so a stop in the middle still leaves results.
 | image build + push | done - `wj7777/limo_race:latest`, 1.74 GB |
 | real/config defaults | done |
 | real/diag scripts | done |
-| sim verification in `limo_gazebo_humble` | pending |
-| final commit + push | pending |
+| sim verification in `limo_gazebo_humble` | done - all four scripts ran end to end |
+| final commit + push | done |
 
 ## 1. files
 
@@ -57,7 +57,89 @@ for repositioning.
 
 ## 2. simulator results
 
-(filled in at the end)
+Run in the existing `limo_gazebo_humble` container, headless
+(`roboracer_sim.launch.py rviz:=false gui:=false`, no `gzclient`). The simulator
+was stopped and restarted between scripts to put the robot back on its spawn at
+(0.000, 1.000) m. It is stopped now; the container is left running.
+
+Committed artifacts live under `logs/SIM_<host>_<stamp>/`. Raw CSVs are
+gitignored.
+
+### topic_probe (`..._184623/probe.md`)
+
+- 13 topics discovered, all four completion-condition scripts finished inside
+  their time limits
+- `/scan`: `laser_link`, -120.0 deg .. +120.0 deg, 0.334 deg increment, **720
+  beams** (matching the angle span), range 0.200 .. 8.000 m, inf 5.56% of beams,
+  no NaN, no zeros, 7.80 Hz
+- one chassis-blocked beam run: index 311..350, 40 beams, -16.2 deg .. -3.2 deg
+- `/odom`: `odom -> base_link`, 250.0 Hz, pose covariance diag
+  `[1e-05, 1e-05, 1e12, 1e12, 1e12, 0.001]`
+- `/tf`: 292.9 Hz from two nodes (`limo_ackermann_controller`,
+  `robot_state_publisher`); `odom -> base_link` at 249.6 Hz with **0 stamp
+  regressions and 0 repeated stamps**, so only one node publishes it. The probe
+  still raises the two-publisher warning, which is the intended behaviour
+- `base_link -> laser_link` composed from `/tf_static`: **[0.1236, 0.0000,
+  -0.0100] m**, rotation [0, 0, 0] rad
+- IMU: `/imu` is not published, so the probe measured `/imu_plugin/out`
+  (`imu_link`, 416 samples), gyro z bias **0.00000 rad/s**, stdev 0.00002
+- marked **missing**: `/imu`, `/odom/filtered`, `/limo_status` (not advertised)
+  and `/cmd_vel` (advertised, no message) - exactly the simulator gap the task
+  called for, and the script did not stop
+
+### ackermann_test --floor --sim --yes --reverse (`..._183844/summary.md`)
+
+Elapsed 217.4 s, 22 506 `/odom` and 9 711 IMU messages.
+
+| v_cmd | v_odom | ratio | rise to 63% | odom distance |
+|---|---|---|---|---|
+| +0.10 | 0.100 | **1.000** | 0.142 s | 0.401 m |
+| +0.20 | 0.037 | 0.187 | 0.181 s | 0.444 m |
+| +0.30 | 0.022 | 0.073 | n/a | 0.223 m |
+
+Only the v=0.10 run is a real measurement. The midterm track has no open
+2 m x 2 m area: the robot reaches a wall about 0.4 m past the spawn, so every
+later run is against an obstacle. Each of those is reported as **discarded**
+with its measured speed, rather than as a number. All 24 curvature sweep runs,
+both stopping-distance runs and the reverse runs were discarded this way. The
+sweep, the saturation search, the left/right asymmetry, the stopping distance
+and the deadtime therefore have **no valid simulator numbers** - what the run
+proves is that the code path, the space limits, the per-step gating and the
+reporting all work.
+
+### quick_calib --sim --yes (`..._183750/quick_calib.md`)
+
+Verdict **3 WARNING(S)**, nothing written back to the config.
+
+- straight v=0.20: v_odom **0.182 m/s**, ratio **0.911** (inside 0.90..1.10),
+  yaw rate **0.0117 rad/s** (inside the 0.05 limit) - both thresholds pass
+- max curvature left and right at kappa_cmd 1.40: **discarded**, v_odom 0.056
+  and 0.008 m/s, under 50% of the command. A 1.40 1/m circle is 1.43 m across
+  and does not fit in the track corridor
+- stopping distance at v=0.30: **discarded**, the robot never moved
+
+An earlier run of the same script, before the speed-validity guard, reported
+kappa 5.634 and 8.628 1/m against the 1.40 reference and then "found" a 42.0%
+left/right asymmetry. Those numbers were pure artefacts of dividing a yaw rate
+by a near-zero speed. That is what the guard now prevents.
+
+### bench_precompute --per-candidate (`..._184251/bench_precompute.md`)
+
+x86 host, **16 cores**, `maps/track_newmap.yaml`, solver copied into
+`logs/tmp/` so `complete/global_path.npz` was never touched.
+
+| run | wall s | solver build s | verdict | length m | max kappa | ideal lap s |
+|---|---|---|---|---|---|---|
+| full (`15:2,0:2,25:3`, parallel 1) | **50.40** | **49.73** | PASS | 42.71 | 1.389 | 42.71 |
+| candidate `15:2` alone | 43.57 | 43.13 | PASS | 42.67 | 1.396 | 42.67 |
+| candidate `0:2` alone | 42.93 | 42.49 | PASS | 42.71 | 1.389 | 42.71 |
+| candidate `25:3` alone | 43.06 | 42.63 | PASS | 42.84 | 1.396 | 42.84 |
+
+All three candidates passed inside the full run (body clearance 0.1624, 0.1360
+and 0.1936 m, none under 8 cm). The full run costs about 7 s more than one
+candidate alone, so the three candidates share most of their work rather than
+costing 3x. Expect the Jetson to be several times slower; this number is the
+x86 baseline to compare against.
 
 ## 3. image
 
