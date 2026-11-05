@@ -51,12 +51,13 @@ def main():
                             '--body-length', str(args.body_length),
                             '--body-width', str(args.body_width)],
                            cwd=REPO, capture_output=True, text=True, timeout=300)
-        contact, mind, n_obs = 'n/a', None, 0
+        contact, mind, n_obs, gap = 'n/a', None, 0, None
         if os.path.isfile(chk):
             with open(chk) as fh:
                 c = json.load(fh)
             contact = 'YES' if c.get('any_contact') else 'no'
             mind = (c.get('worst') or {}).get('distance_m')
+            gap = c.get('plan_vs_measured_gap_max_m')
             n_obs = len(c.get('obstacles', []))
         laps = j.get('lap_count', 0)
         rows.append({
@@ -65,6 +66,7 @@ def main():
             'laps': laps,
             'contact': contact,
             'obs_min_m': mind,
+            'plan_gap_max_m': gap,
             'ghost_avoid': j.get('ghost_avoid_events'),
             'tracks_created': j.get('tracks_seen'),
             'max_stop_s': j.get('max_stop_s'),
@@ -78,7 +80,7 @@ def main():
     if not rows:
         print('no results under logs/tmp/%s_*' % args.prefix)
         return 2
-    cols = ['world', 'obstacles', 'laps', 'contact', 'obs_min_m', 'ghost_avoid',
+    cols = ['world', 'obstacles', 'laps', 'contact', 'obs_min_m', 'plan_gap_max_m', 'ghost_avoid',
             'max_stop_s', 'stuck_attempts', 'lap_times_s', 'lat_err_max_m',
             'tracks_created', 'exit_reason', 'pass']
     out = args.out or os.path.join(REPO, 'logs', 'tmp', args.prefix + '_summary.csv')
@@ -91,14 +93,15 @@ def main():
     def fm(v, nd=3):
         return 'n/a' if v is None else ('%.*f' % (nd, v))
 
-    print('| world | obs | laps | contact | obstacle min m | ghost avoid | max stop s | '
-          'stuck | lap times s | pass |')
-    print('|---|---|---|---|---|---|---|---|---|---|')
+    print('| world | obs | laps | contact | obstacle min m | plan gap m | ghost avoid | '
+          'max stop s | stuck | lap times s | pass |')
+    print('|---|---|---|---|---|---|---|---|---|---|---|')
     for r in rows:
-        print('| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |'
+        print('| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |'
               % (r['world'], r['obstacles'], r['laps'], r['contact'], fm(r['obs_min_m'], 4),
-                 r['ghost_avoid'], fm(r['max_stop_s'], 2), r['stuck_attempts'],
-                 r['lap_times_s'] or '-', 'yes' if r['pass'] else 'no'))
+                 fm(r['plan_gap_max_m'], 4), r['ghost_avoid'], fm(r['max_stop_s'], 2),
+                 r['stuck_attempts'], r['lap_times_s'] or '-',
+                 'yes' if r['pass'] else 'no'))
     ok = [r for r in rows if r['pass']]
     nc = [r for r in rows if r['contact'] == 'no']
     full = [r for r in rows if r['laps'] >= args.laps]
@@ -112,6 +115,12 @@ def main():
           % sum(r['ghost_avoid'] or 0 for r in rows))
     print('  longest standstill across all runs: %s s'
           % fm(max((r['max_stop_s'] or 0) for r in rows), 2))
+    gaps = [r['plan_gap_max_m'] for r in rows if r['plan_gap_max_m'] is not None]
+    if gaps:
+        print('  plan vs measured clearance gap: mean %s m, max %s m, %d of %d runs '
+              'under 0.05 m'
+              % (fm(sum(gaps) / len(gaps), 4), fm(max(gaps), 4),
+                 sum(1 for g in gaps if g < 0.05), len(gaps)))
     print('table: %s' % out)
     return 0
 

@@ -199,6 +199,8 @@ class RaceNodeReal(Node):
             bundle, o2.get('dynamic', {}),
             {'length': self.body_len, 'width': self.body_wid})
         self.dyn_enable = bool(o2.get('dynamic', {}).get('enable', True))
+        self.dyn_steer = bool(o2.get('dynamic', {}).get('steer_around', True))
+        self.dyn_same_cos = float(o2.get('dynamic', {}).get('same_dir_cos', 0.6))
         self.wall_base = float(o2.get('wall_base_m', 0.12))
         self.wall_cap = float(o2.get('wall_cap_m', 0.60))
         self.yaw_sigma_floor = float(o2.get('yaw_sigma_floor_rad', 0.0175))
@@ -236,6 +238,9 @@ class RaceNodeReal(Node):
         self.stuck_hard_limit = float(st.get('hard_stop_limit_s', 4.5))
         self.stuck_state = 'idle'
         self.pose_hist = []
+        self.trail = []
+        self.trail_step = float(st.get('trail_step_m', 0.05))
+        self.trail_max = int(st.get('trail_points', 120))
         self.stuck_attempts = 0
         self.stuck_since = None
         self.stuck_from = None
@@ -469,8 +474,13 @@ class RaceNodeReal(Node):
         n_ahead = int(round(self.cur_detect_range / self.planner.mean_ds)) + \
             int(round(self.planner.ramp_in_m / self.planner.mean_ds))
         dyn_pts = []
-        if self.dyn_enable:
+        if self.dyn_enable and self.dyn_steer:
+            heading_vec = np.array([math.cos(pose[2]), math.sin(pose[2])])
             for t in dynamics:
+                v = t.vel()
+                sp = float(np.hypot(v[0], v[1]))
+                if sp > 1e-3 and float(np.dot(v / sp, heading_vec)) >= self.dyn_same_cos:
+                    continue
                 for tt in (0.0, 0.5, 1.0, 1.5):
                     p = t.predict_at(tt)
                     dyn_pts.append(ob.box_outline(p[0], p[1],
@@ -806,6 +816,11 @@ class RaceNodeReal(Node):
                 self.halt()
                 return
 
+        if not self.trail or math.hypot(pose[0] - self.trail[-1][0],
+                                        pose[1] - self.trail[-1][1]) >= self.trail_step:
+            self.trail.append((pose[0], pose[1]))
+            if len(self.trail) > self.trail_max:
+                self.trail.pop(0)
         if self.last_prog_idx is not None:
             step = (idx - self.last_prog_idx) % self.n_path
             if step > self.n_path // 2:
@@ -960,8 +975,10 @@ class RaceNodeReal(Node):
         if rear < self.stuck_rear_min:
             if now - getattr(self, '_stuck_warn', 0.0) > 5.0:
                 self._stuck_warn = now
-                self.log('STUCK: no progress for %.1f s but only %.2f m behind the car, '
-                         'under the %.2f m needed to reverse' % (held, rear, self.stuck_rear_min))
+                self.log('STUCK: no progress for %.1f s but only %.2f m behind the car '
+                         '(from the %s), under the %.2f m needed to reverse'
+                         % (held, rear, getattr(self, 'rear_source', 'map'),
+                            self.stuck_rear_min))
             return False
         self.stuck_attempts += 1
         self.pose_hist = []
@@ -970,32 +987,53 @@ class RaceNodeReal(Node):
         self.stuck_since = now
         self.stuck_from = (self.path_progress_m, pose[0], pose[1])
         self.log('STUCK: no progress for %.1f s, reversing %.2f m steering %s (attempt %d/%d, '
-                 '%.2f m clear behind)'
+                 '%.2f m clear behind from the %s)'
                  % (held, self.stuck_rev_m, 'left' if self.stuck_dir > 0 else 'right',
-                    self.stuck_attempts, self.stuck_max, rear))
+                    self.stuck_attempts, self.stuck_max, rear,
+                    getattr(self, 'rear_source', 'map')))
         self.stuck_events.append({'t': self.run_time(), 'event': 'reverse_start',
                                   'held_s': held, 'attempt': self.stuck_attempts,
                                   'rear_clear_m': rear})
         return True
 
     def rear_clearance(self, pose):
-        if self.scan is None:
-            return self.field.clearance_at(
-                pose[0] - 0.5 * math.cos(pose[2]), pose[1] - 0.5 * math.sin(pose[2]))
-        msg = self.scan
-        r = np.asarray(msg.ranges, dtype=np.float64)
-        ang = msg.angle_min + np.arange(len(r)) * msg.angle_increment
-        back = np.abs(np.abs(ang) - math.pi) < math.radians(35.0)
-        ok = back & np.isfinite(r) & (r > msg.range_min)
-        if np.any(ok):
-            return float(r[ok].min()) - 0.5 * self.body_len
+        if self.scan is not None:
+            msg = self.scan
+            r = np.asarray(msg.ranges, dtype=np.float64)
+            ang = msg.angle_min + np.arange(len(r)) * msg.angle_increment
+            back = np.abs(np.abs(ang) - math.pi) < math.radians(35.0)
+            ok = back & np.isfinite(r) & (r > msg.range_min)
+            if np.any(ok):
+                self.rear_source = 'scan'
+                return float(r[ok].min()) - 0.5 * self.body_len
+        trail_d = self.trail_behind(pose)
         c, sn = math.cos(pose[2]), math.sin(pose[2])
         d = 0.0
-        while d < 1.0:
+        while d < 1.2:
             d += 0.05
             if not self.field.is_free(pose[0] - c * d, pose[1] - sn * d):
                 break
-        return max(d - 0.5 * self.body_len, 0.0)
+        map_d = max(d - 0.5 * self.body_len, 0.0)
+        if trail_d is not None and trail_d > map_d:
+            self.rear_source = 'trail'
+            return trail_d
+        self.rear_source = 'map'
+        return map_d
+
+    def trail_behind(self, pose):
+        if len(self.trail) < 3:
+            return None
+        c, sn = math.cos(pose[2]), math.sin(pose[2])
+        best = None
+        for (x, y) in reversed(self.trail):
+            dx, dy = x - pose[0], y - pose[1]
+            along = dx * c + dy * sn
+            lat = -dx * sn + dy * c
+            if along < -0.02 and abs(lat) < 0.5 * self.body_wid + 0.15:
+                best = -along
+            elif best is not None and along > 0.05:
+                break
+        return best
 
     def obstacle_side(self, pose):
         best = 0.0

@@ -245,6 +245,7 @@ race:
       creep_speed_mps: 0.1
       slow_speed_mps: 0.35
       same_dir_cos: 0.6
+      steer_around: true
     stuck:
       enable: true
       progress_eps_m: 0.08
@@ -255,6 +256,8 @@ race:
       rear_clear_min_m: 0.35
       max_attempts: 3
       hard_stop_limit_s: 4.5
+      trail_step_m: 0.05
+      trail_points: 120
   selfcheck:
     scan_min_hz: 5.0
     odom_min_hz: 10.0

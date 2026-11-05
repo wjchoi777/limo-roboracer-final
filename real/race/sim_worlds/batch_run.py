@@ -13,15 +13,16 @@ RACE = os.path.dirname(HERE)
 REPO = os.path.dirname(os.path.dirname(RACE))
 sys.path.insert(0, RACE)
 
-COLS = ['world', 'laps', 'contact', 'obs_min_dist_m', 'ghost_per_lap',
-        'ghost_avoid_events', 'max_stop_s', 'lap_times_s', 'lat_err_max_m',
-        'loc_err_mean_m', 'exit_reason']
+COLS = ['world', 'laps', 'contact', 'obs_min_dist_m', 'plan_gap_max_m',
+        'ghost_per_lap', 'ghost_avoid_events', 'max_stop_s', 'lap_times_s',
+        'lat_err_max_m', 'loc_err_mean_m', 'exit_reason']
 
 
 def run_one(world, tag, args, logdir):
     env = dict(os.environ)
     if world:
-        env['SIM_WORLD'] = world
+        env['WORLD'] = world
+    env['LOCK_WAIT'] = '1800'
     cmd = [args.harness, tag, '--mode', args.mode, '--laps', str(args.laps),
            '--stall-timeout', str(args.stall_timeout)]
     t0 = time.time()
@@ -43,6 +44,7 @@ def read_result(tag, world, args):
     with open(jf) as fh:
         j = json.load(fh)
     out['laps'] = j.get('lap_count', 0)
+    out['plan_gap_max_m'] = None
     out['exit_reason'] = j.get('exit_reason')
     out['max_stop_s'] = j.get('max_stop_s')
     out['ghost_avoid_events'] = j.get('ghost_avoid_events')
@@ -68,6 +70,7 @@ def read_result(tag, world, args):
             out['contact'] = 'YES' if c.get('any_contact') else 'no'
             w = c.get('worst') or {}
             out['obs_min_dist_m'] = w.get('distance_m')
+            out['plan_gap_max_m'] = c.get('plan_vs_measured_gap_max_m')
             n_obs = len([o for o in c.get('obstacles', [])
                          if o.get('min_distance_m') is not None])
             out['ghost_per_lap'] = round(max(tracks - n_obs, 0) / laps, 3)
@@ -89,7 +92,7 @@ def main():
     ap.add_argument('--stall-timeout', type=float, default=60.0)
     ap.add_argument('--map-name', default='sim_track')
     ap.add_argument('--tag-prefix', default='batch')
-    ap.add_argument('--harness', default='logs/tmp/run_race.sh')
+    ap.add_argument('--harness', default='real/race/tools/run_sim.sh')
     ap.add_argument('--per-run-timeout', type=float, default=900.0)
     ap.add_argument('--total-timeout', type=float, default=10800.0)
     ap.add_argument('--body-length', type=float, default=0.19)
