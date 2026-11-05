@@ -136,8 +136,9 @@ def postprocess_map(session, map_stem, cfg, log):
     if removed:
         log('map cleanup: removed %d detached occupied blobs' % len(removed))
         for r in removed:
-            log('  blob area %.3f m2, %.2f m from the main wall structure, centre px %s'
-                % (r['area_m2'], r['gap_to_main_m'], [round(v, 1) for v in r['centre_px']]))
+            log('  blob area %.3f m2, %s%.2f m from the main wall structure, centre px %s'
+                % (r['area_m2'], '>=' if r.get('gap_saturated') else '',
+                   r['gap_to_main_m'], [round(v, 1) for v in r['centre_px']]))
         rl.save_pgm(image_path, out)
         log('map cleanup: wrote the cleaned image back to %s' % image_path)
     else:
@@ -402,8 +403,9 @@ def write_report(session, r):
         if rem:
             L.append('- removed %d detached occupied blobs (other-car ghosts):' % len(rem))
             for b in rem:
-                L.append('  - %s m2, %s m from the main walls, centre px %s'
-                         % (f(b['area_m2'], 4), f(b['gap_to_main_m'], 2),
+                L.append('  - %s m2, %s%s m from the main walls, centre px %s'
+                         % (f(b['area_m2'], 4), '>=' if b.get('gap_saturated') else '',
+                            f(b['gap_to_main_m'], 2),
                             [round(v, 1) for v in b['centre_px']]))
         else:
             L.append('- no detached blob matched the removal rule')

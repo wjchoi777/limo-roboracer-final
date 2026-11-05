@@ -85,6 +85,11 @@ race:
     smooth_win_center: 9
     smooth_win_race: 7
     smooth_win_recenter: 5
+    smooth_iters_center: 30
+    smooth_iters_race: 20
+    smooth_iters_recenter: 20
+    recenter_smooth_win: 21
+    smooth_iters_final: 8
     parallel: 1
     length_ratio_min: 0.85
     length_ratio_max: 1.25
@@ -98,6 +103,7 @@ race:
     candidates: '15:2'
     candidates2: '0:2'
     smooth_win_center: 9
+    smooth_iters_center: 30
   control:
     rate_hz: 30.0
     lookahead_base: 0.20

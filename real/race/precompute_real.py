@@ -31,25 +31,32 @@ def build_one(seed_pts, field, free_mask, pc, limits, seed_smooth, recenter_roun
     raw = np.asarray(seed_pts, dtype=np.float64)
     if int(seed_smooth) >= 3:
         raw = rl.resample_closed(raw, n_out, smooth_win=int(seed_smooth))
-    center = rl.resample_closed(raw, n_out, smooth_win=int(pc.get('smooth_win_center', 9)))
+    center = rl.resample_closed(raw, n_out, smooth_win=int(pc.get('smooth_win_center', 9)),
+                                smooth_iters=int(pc.get('smooth_iters_center', 30)))
     _, normals = rl.compute_normals(center)
     left_b, right_b = rl.track_bounds(center, normals, free_mask, res, origin)
     race = rl.optimize_raceline(center, normals, left_b, right_b, margin,
                                 int(pc.get('smoothing_iterations', 0)),
                                 float(pc.get('smoothing_step', 0.3)))
-    race = rl.resample_closed(race, n_out, smooth_win=int(pc.get('smooth_win_race', 7)))
+    race = rl.resample_closed(race, n_out, smooth_win=int(pc.get('smooth_win_race', 7)),
+                              smooth_iters=int(pc.get('smooth_iters_race', 20)))
+    rc_win = int(pc.get('recenter_smooth_win', 21))
     for _ in range(int(recenter_rounds)):
         _, n2 = rl.compute_normals(race)
         l2, r2 = rl.track_bounds(race, n2, free_mask, res, origin)
-        race = race + n2 * (0.5 * (np.asarray(l2) - np.asarray(r2)))[:, None]
-        race = rl.resample_closed(race, n_out, smooth_win=int(pc.get('smooth_win_recenter', 5)))
+        off = 0.5 * (np.asarray(l2) - np.asarray(r2))
+        off = rl.smooth_circ(off, rc_win)
+        race = race + n2 * off[:, None]
+        race = rl.resample_closed(race, n_out, smooth_win=int(pc.get('smooth_win_recenter', 5)),
+                                  smooth_iters=int(pc.get('smooth_iters_recenter', 12)))
     race_iters = int(pc.get('race_iters', 3000))
     if race_iters > 0:
         _, n3 = rl.compute_normals(race)
         race = rl.optimize_smooth(field, race, n3, float(pc.get('race_margin', 0.36)),
                                   race_iters, 0.3,
                                   floor=float(pc.get('clear_floor', 0.0)))
-        race = rl.resample_closed(race, n_out)
+        race = rl.resample_closed(race, n_out,
+                                  smooth_iters=int(pc.get('smooth_iters_final', 8)))
     race = rl.cap_curvature(field, race, cap, int(pc.get('kappa_rounds', 300)),
                             floor=float(pc.get('kappa_floor', 0.24)),
                             allow=float(pc.get('kappa_allow', 0.12)), log=log)

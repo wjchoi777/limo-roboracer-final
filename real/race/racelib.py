@@ -348,7 +348,8 @@ def remove_detached_blobs(occ_mask, resolution, min_area_m2=0.10, attach_dist_m=
         return occ, []
     sizes = component_sizes(lab, n)
     main = int(np.argmax(sizes[1:])) + 1
-    main_dist = edt_m(~(lab == main), resolution, max(attach_dist_m * 4.0, 0.5))
+    gap_cap = max(attach_dist_m * 8.0, 1.0)
+    main_dist = edt_m(~(lab == main), resolution, gap_cap)
     removed = []
     out = occ.copy()
     min_px = min_area_m2 / (resolution * resolution)
@@ -367,6 +368,7 @@ def remove_detached_blobs(occ_mask, resolution, min_area_m2=0.10, attach_dist_m=
             'area_px': area_px,
             'area_m2': area_px * resolution * resolution,
             'gap_to_main_m': gap,
+            'gap_saturated': bool(gap >= gap_cap - 1e-9),
             'centre_px': [float(xs.mean()), float(ys.mean())],
         })
     return out, removed
@@ -395,10 +397,22 @@ def smooth_circ(off, w):
     return np.convolve(pad, k, mode='valid')[:len(off)]
 
 
-def resample_closed(pts, n_out, smooth_win=0):
+def laplacian_smooth_closed(pts, iters, factor=0.5):
+    p = np.asarray(pts, dtype=np.float64).copy()
+    if iters <= 0 or len(p) < 5:
+        return p
+    for _ in range(int(iters)):
+        p += factor * (0.5 * (np.roll(p, 1, axis=0) + np.roll(p, -1, axis=0)) - p)
+    return p
+
+
+def resample_closed(pts, n_out, smooth_win=0, smooth_iters=0):
     p = np.asarray(pts, dtype=np.float64)
     if smooth_win and int(smooth_win) >= 3:
         p = smooth_circ_pts(p, smooth_win)
+    if smooth_iters and int(smooth_iters) > 0:
+        p = _resample_arc(p, n_out)
+        p = laplacian_smooth_closed(p, int(smooth_iters))
     closed = np.vstack([p, p[0:1]])
     seg = np.linalg.norm(np.diff(closed, axis=0), axis=1)
     keep = np.concatenate([[True], seg[:-1] > 1e-9])
@@ -412,6 +426,19 @@ def resample_closed(pts, n_out, smooth_win=0):
     x = np.interp(target, s, closed[:, 0])
     y = np.interp(target, s, closed[:, 1])
     return np.stack([x, y], axis=1)
+
+
+def _resample_arc(pts, n_out):
+    p = np.asarray(pts, dtype=np.float64)
+    closed = np.vstack([p, p[0:1]])
+    seg = np.linalg.norm(np.diff(closed, axis=0), axis=1)
+    s = np.concatenate([[0.0], np.cumsum(seg)])
+    total = float(s[-1])
+    if total <= 0.0:
+        return np.repeat(p[0:1], n_out, axis=0)
+    target = np.linspace(0.0, total, n_out, endpoint=False)
+    return np.stack([np.interp(target, s, closed[:, 0]),
+                     np.interp(target, s, closed[:, 1])], axis=1)
 
 
 def compute_normals(pts):
@@ -598,9 +625,14 @@ def traj_seed(path, field, log=print):
         near = left[back[left] < 1.5]
         if len(near):
             cut = int(near[0])
-            if cum[-1] > 1.3 * cum[cut] and cut > 20:
-                log('trajectory seed: more than one lap, truncating at %.2f m (was %.2f m)'
-                    % (cum[cut], cum[-1]))
+            tail = cum[cut] + np.abs(back[cut:] - back[cut])
+            hold = np.where(back[cut:] < back[cut])[0]
+            if len(hold):
+                cut = cut + int(hold[int(np.argmin(back[cut:][hold]))])
+            if cut > 20 and cum[-1] > cum[cut] + 0.3:
+                log('trajectory seed: recording runs %.2f m past the lap closure, '
+                    'truncating at %.2f m (was %.2f m)'
+                    % (cum[-1] - cum[cut], cum[cut], cum[-1]))
                 pts = pts[:cut + 1]
     length = float(np.linalg.norm(np.diff(pts, axis=0), axis=1).sum())
     gap = float(np.hypot(*(pts[-1] - pts[0])))
