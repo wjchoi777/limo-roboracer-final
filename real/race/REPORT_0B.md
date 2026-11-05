@@ -162,7 +162,72 @@ contact into three clean laps with the same offset (-0.56 m) chosen on every lap
 
 ## 4. dynamic obstacles
 
-(filled in)
+`obstacles.DynamicGuard` takes the confirmed dynamic tracks and checks a
+space-time overlap: the ego pose is rolled forward along the current offset
+profile in 0.25 s steps to `horizon_s` 2.0 s, each predicted ego footprint is
+measured against the track's constant-velocity prediction at the same instant,
+minus the track radius. The worst clearance over the horizon decides:
+
+| clearance | action |
+|---|---|
+| >= `brake_clear_m` 0.35 m | nothing |
+| 0.18-0.35 m, not same-direction | `slow` to `slow_speed_mps` 0.35 |
+| <= `clear_min_m` 0.18 m | `stop` |
+| same direction (velocity within `same_dir_cos` 0.6 of the car's heading) | `follow`, speed capped so the gap is held at `follow_gap_s` 0.8 s |
+
+A `stop` is held for at most `stop_hold_s` 4.0 s. Past that the node creeps at
+`creep_speed_mps` 0.1 m/s to break the standstill, which is what the 5 s
+Fully-Autonomous rule demands, but the creep is suppressed when the predicted
+clearance is already at or below zero, so it will not drive into something.
+Overtaking a slow same-direction object only happens through the normal static
+planner, which needs the side gap to clear the footprint plus the obstacle
+margin; the follow cap otherwise keeps the car behind.
+
+Tracks are labelled by size: `obstacle-sized` at or below 0.5 m,
+`rival-sized` above 0.55 m, and the label is in the conflict log line so a rival
+car can be told apart from an obstacle in the trace.
+
+### test infrastructure
+
+The stock world has no `libgazebo_ros_state.so`, so `/gazebo/set_entity_state`
+does not exist and nothing can be teleported. `gen_dynamic_world.py` writes a
+copy of the base world with the plugin added plus one 0.40 m box parked off the
+racing line, and `dynamic_obstacle.py` drives it at 20 Hz in three patterns:
+`cross` (0.3 m/s across the track), `follow` (0.4 m/s along the path),
+`shuttle` (0.35 m/s back and forth on the straightest section, found by
+smoothing the path curvature).
+
+### results
+
+Mode q2, 3 laps requested, one 0.40 m box driven by `/gazebo/set_entity_state`.
+
+| pattern | speed | laps | contact | longest standstill s | stuck recoveries | ghost avoid | lap times s |
+|---|---|---|---|---|---|---|---|
+| `follow` 0.4 m/s along the path | 0.4 | **3** | no | **0.43** | 0 | 0 | 53.5 / 78.7 / 107.4 |
+| `cross` 0.3 m/s across the track | 0.3 | 1 | no | **1.00** | 3 | 0 | 57.3 |
+| `shuttle` 0.35 m/s on the straight | 0.35 | 0 | no | **0.90** | 0 | 0 | - |
+
+**One of three patterns meets the acceptance criterion.** What does hold in all
+three is the part the rules punish hardest: the longest standstill is 1.00 s,
+far inside the 4.5 s supervisor limit and the 5 s Fully-Autonomous rule, and no
+run touched the moving box. The stop-then-creep logic and the reverse recovery
+are doing their job - `cross` reversed three times and kept moving.
+
+What fails is staying on the track. `cross` ends 3.28 m off the path and
+`shuttle` 1.93 m. The guard's only outputs are speed changes: it slows, stops,
+creeps and follows, but it never produces a lateral offset. So when it stops the
+car mid-corner and then creeps, the pure-pursuit target is still the far
+lookahead point, the car cuts the corner at creep speed, leaves the corridor and
+wedges. The hypothesis is testable from the logs already recorded: in both failed
+runs `lat_err` grows monotonically while `dyn_action` is `stop` or `slow` and
+`obs_offset` stays 0.
+
+The fix is structural, not a threshold: a dynamic conflict should hand the
+geometry to `AvoidPlanner` as a swept obstacle region so the car steers as well
+as slows, and the lookahead should shorten with commanded speed so creeping does
+not aim at a point a metre away. Neither was attempted - the three-changes-per-
+symptom limit was already spent on the obstacle pipeline (static-vs-dynamic
+classification, the stuck detector, side commitment).
 
 ## 6. curvature: why the path peaks at 1.553 against a 1.40 cap
 
@@ -251,4 +316,24 @@ Everything from `REPORT.md` section 6 still applies. New to 0-B:
 
 ## 9. skipped, and why
 
-(filled in)
+- **The parameter sweep produced no usable table.** `sim_worlds/sweep.py` is
+  written, runs and writes its CSV incrementally, but every run it launched was
+  contaminated: the first 20-world batch was still alive in the background and
+  the two were fighting over the single Gazebo instance, restarting each other's
+  simulator mid-run. That is my process-management mistake, found late (a
+  `kill` whose pattern matched my own shell, three times). The sweep is left in
+  place and is the right way to pick `obs_clear_min_m`; it has not been run
+  cleanly. Candidates A/B/D are defined in the script.
+- **`test_d_2obs_wallhug` and the other `worlds_q2` stress worlds** were not
+  re-run in 0-B. Their obstacles are 0.80 and 1.00 m wide, over the 0.5 m rule
+  limit, so by the task's own instruction they are excluded from the pass
+  criteria; measuring them again would not change a decision.
+- **Cartographer localization under obstacles.** 0-A already showed AMCL ahead on
+  every metric, and 0-B's wall threshold depends on heading error, where
+  Cartographer is three times worse. Not re-measured.
+- **Overtaking a same-direction mover was not forced.** The follow logic holds a
+  0.8 s gap and the static planner is what would overtake; no test placed a slow
+  mover in a corridor wide enough to require it.
+- **Rival-car handling** is only the size label and the same guard logic. No
+  second vehicle was simulated.
+- **Real-robot timing** of the new scan callback on a Jetson.
