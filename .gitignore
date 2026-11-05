@@ -17,3 +17,10 @@ tune/logs/
 # limo_ros2 meshes: ~200 MB, incl. two 52 MB limo_base.dae copies.
 # fetch from the upstream limo_ros2 repo when running the sim.
 src/limo_ros2/**/meshes/
+
+# diagnostic scratch space and recordings
+logs/tmp/
+logs/bags/
+*.db3
+*_bag/
+logs/**/*.csv

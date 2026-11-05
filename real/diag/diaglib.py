@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+import argparse
+import math
+import os
+import socket
+import sys
+import time
+
+import yaml
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REAL_DIR = os.path.dirname(HERE)
+REPO_DIR = os.path.dirname(REAL_DIR)
+CONFIG_DIR = os.path.join(REAL_DIR, 'config')
+LOG_ROOT = os.path.join(REPO_DIR, 'logs')
+
+
+def detect_model(override=None):
+    if override:
+        return override, 'override'
+    raw = 'unknown'
+    try:
+        with open('/proc/device-tree/model', 'rb') as fh:
+            raw = fh.read().decode('utf-8', 'replace').replace('\x00', '').strip()
+    except OSError:
+        pass
+    low = raw.lower()
+    if 'orin' in low:
+        return 'PRO', raw
+    if 'nano' in low or 'jetson' in low:
+        return 'LIMO1', raw
+    return 'SIM', raw
+
+
+def hostname():
+    try:
+        return socket.gethostname()
+    except OSError:
+        return 'unknown-host'
+
+
+def load_config(model, path=None):
+    if path is None:
+        path = os.path.join(CONFIG_DIR, 'default_%s.yaml' % model)
+        if not os.path.exists(path):
+            path = os.path.join(CONFIG_DIR, 'default_PRO.yaml')
+    with open(path) as fh:
+        return yaml.safe_load(fh), path
+
+
+def run_tag(model, host=None):
+    return '%s_%s_%s' % (model, host or hostname(), time.strftime('%Y%m%d_%H%M%S'))
+
+
+def make_logdir(model, host=None):
+    d = os.path.join(LOG_ROOT, run_tag(model, host))
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def base_parser(description):
+    ap = argparse.ArgumentParser(description=description)
+    ap.add_argument('--model', choices=['PRO', 'LIMO1', 'SIM'],
+                    help='force the model instead of reading /proc/device-tree/model')
+    ap.add_argument('--config', help='config yaml to use instead of real/config/default_<model>.yaml')
+    ap.add_argument('--sim', action='store_true',
+                    help='Gazebo: skip the motion_mode check, tolerate missing real-robot topics')
+    ap.add_argument('--yes', action='store_true', help='answer every prompt automatically')
+    ap.add_argument('--timeout', type=float, default=None,
+                    help='overall wall-clock limit in seconds (default from config, 300)')
+    ap.add_argument('--logdir', help='write into this directory instead of logs/<model>_<host>_<stamp>')
+    return ap
+
+
+class Session:
+    def __init__(self, args, description):
+        self.args = args
+        self.model, self.model_raw = detect_model(args.model)
+        self.host = hostname()
+        self.cfg, self.cfg_path = load_config(self.model, args.config)
+        self.sim = bool(args.sim)
+        self.auto = bool(args.yes)
+        limit = args.timeout
+        if limit is None:
+            limit = float(self.cfg.get('diag', {}).get('script_timeout_s', 300))
+        self.timeout = float(limit)
+        self.t_start = time.time()
+        self.logdir = args.logdir or make_logdir(self.model, self.host)
+        os.makedirs(self.logdir, exist_ok=True)
+        self.missing = []
+        print('model=%s hostname=%s config=%s' % (self.model, self.host, self.cfg_path))
+        print('device-tree="%s" sim=%s timeout=%.0fs logdir=%s'
+              % (self.model_raw, self.sim, self.timeout, self.logdir))
+        print('--- %s ---' % description)
+        sys.stdout.flush()
+
+    def elapsed(self):
+        return time.time() - self.t_start
+
+    def remaining(self):
+        return self.timeout - self.elapsed()
+
+    def expired(self):
+        return self.remaining() <= 0.0
+
+    def check_deadline(self, what=''):
+        if self.expired():
+            print('TIMEOUT after %.0fs%s' % (self.elapsed(), (' during ' + what) if what else ''))
+            return True
+        return False
+
+    def note_missing(self, name, why='no message within the wait window'):
+        entry = {'name': name, 'why': why}
+        if entry not in self.missing:
+            self.missing.append(entry)
+        print('  missing: %s (%s)' % (name, why))
+
+    def confirm(self, prompt):
+        if self.auto:
+            print('%s [--yes]' % prompt)
+            return True
+        try:
+            input('%s  press Enter ' % prompt)
+        except (EOFError, KeyboardInterrupt):
+            print('\naborted at the prompt')
+            return False
+        return True
+
+    def path(self, name):
+        return os.path.join(self.logdir, name)
+
+
+def yaw_from_quat(q):
+    siny = 2.0 * (q.w * q.z + q.x * q.y)
+    cosy = 1.0 - 2.0 * (q.y * q.y + q.z * q.z)
+    return math.atan2(siny, cosy)
+
+
+def wrap(a):
+    return math.atan2(math.sin(a), math.cos(a))
+
+
+def mean(xs):
+    xs = [x for x in xs if x is not None and math.isfinite(x)]
+    return sum(xs) / len(xs) if xs else float('nan')
+
+
+def median(xs):
+    xs = sorted(x for x in xs if x is not None and math.isfinite(x))
+    if not xs:
+        return float('nan')
+    n = len(xs)
+    return xs[n // 2] if n % 2 else 0.5 * (xs[n // 2 - 1] + xs[n // 2])
+
+
+def fmt(x, nd=3):
+    if x is None:
+        return 'n/a'
+    try:
+        if not math.isfinite(x):
+            return 'n/a'
+    except TypeError:
+        return str(x)
+    return ('%.' + str(nd) + 'f') % x

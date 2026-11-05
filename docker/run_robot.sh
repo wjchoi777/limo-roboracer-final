@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+IMAGE="${IMAGE:-wj7777/limo_race:latest}"
+NAME="${NAME:-limo_race}"
+WORKDIR_HOST="${WORKDIR_HOST:-/home/agilex/Documents}"
+WORKDIR_CONT="$WORKDIR_HOST"
+
+usage() {
+  cat <<USAGE
+run_robot.sh - create or re-enter the limo_race container on the real robot
+
+usage: run_robot.sh [--model LIMO1|PRO] [--image NAME] [--name NAME]
+                    [--recreate] [--cmd "..."] [--help]
+
+  --model M     force the model instead of reading /proc/device-tree/model
+  --image NAME  image to run (default $IMAGE)
+  --name NAME   container name (default $NAME)
+  --recreate    remove an existing container of that name first
+  --cmd "..."   run one command in the container instead of a shell
+
+LIMO1 (Jetson Nano): maps /dev/ttyTHS1, /dev/ttyUSB0 and /dev/bus/usb so that
+bringup can run inside the container.
+PRO (Jetson Orin Nano): bringup is expected on the host, so this container only
+shares topics - it inherits the host ROS_DOMAIN_ID / RMW_IMPLEMENTATION over
+host networking and maps no serial device.
+USAGE
+}
+
+MODEL=""
+RECREATE=0
+CMD=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --model) MODEL="$2"; shift 2 ;;
+    --image) IMAGE="$2"; shift 2 ;;
+    --name) NAME="$2"; shift 2 ;;
+    --recreate) RECREATE=1; shift ;;
+    --cmd) CMD="$2"; shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "unknown argument: $1" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
+detect_model() {
+  local m=""
+  [ -r /proc/device-tree/model ] && m="$(tr -d '\0' < /proc/device-tree/model)"
+  case "$m" in
+    *Orin*) echo PRO ;;
+    *Nano*) echo LIMO1 ;;
+    *) echo UNKNOWN ;;
+  esac
+}
+
+[ -n "$MODEL" ] || MODEL="$(detect_model)"
+RAW_MODEL="$( [ -r /proc/device-tree/model ] && tr -d '\0' < /proc/device-tree/model || echo unknown )"
+
+echo "model=$MODEL hostname=$(hostname) device-tree=\"$RAW_MODEL\" image=$IMAGE container=$NAME"
+
+if [ "$MODEL" = "UNKNOWN" ]; then
+  echo "could not tell the model from /proc/device-tree/model - pass --model LIMO1 or --model PRO" >&2
+  exit 1
+fi
+
+TTY_FLAGS=()
+[ -t 0 ] && TTY_FLAGS=(-i -t)
+
+if [ "$RECREATE" -eq 1 ] && docker ps -a --format '{{.Names}}' | grep -qx "$NAME"; then
+  echo "removing the existing container $NAME"
+  docker rm -f "$NAME" >/dev/null
+fi
+
+if docker ps -a --format '{{.Names}}' | grep -qx "$NAME"; then
+  if ! docker ps --format '{{.Names}}' | grep -qx "$NAME"; then
+    echo "starting the existing container $NAME"
+    docker start "$NAME" >/dev/null
+  fi
+  if [ -n "$CMD" ]; then
+    exec docker exec "${TTY_FLAGS[@]}" -w "$WORKDIR_CONT" "$NAME" bash -lc "$CMD"
+  fi
+  exec docker exec "${TTY_FLAGS[@]}" -w "$WORKDIR_CONT" "$NAME" bash
+fi
+
+ARGS=(
+  --name "$NAME"
+  --network host
+  --privileged
+  --restart no
+  -v "$WORKDIR_HOST:$WORKDIR_CONT:rw"
+  -v /etc/localtime:/etc/localtime:ro
+  -w "$WORKDIR_CONT"
+  -e "ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0}"
+  -e "RMW_IMPLEMENTATION=${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}"
+  -e "ROS_LOCALHOST_ONLY=${ROS_LOCALHOST_ONLY:-0}"
+  -e "LIMO_MODEL=$MODEL"
+)
+
+if [ "$MODEL" = "LIMO1" ]; then
+  for d in /dev/ttyTHS1 /dev/ttyUSB0; do
+    if [ -e "$d" ]; then
+      ARGS+=(--device "$d:$d")
+    else
+      echo "warning: $d is missing on the host, skipping that mapping" >&2
+    fi
+  done
+  ARGS+=(-v /dev/bus/usb:/dev/bus/usb)
+fi
+
+echo "creating $NAME"
+if [ -n "$CMD" ]; then
+  exec docker run "${TTY_FLAGS[@]}" "${ARGS[@]}" "$IMAGE" bash -lc "$CMD"
+fi
+exec docker run "${TTY_FLAGS[@]}" "${ARGS[@]}" "$IMAGE" bash

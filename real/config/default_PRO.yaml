@@ -1,0 +1,49 @@
+model: PRO
+description: LIMO PRO (Jetson Orin Nano), exam vehicle
+
+vehicle:
+  wheelbase_m: 0.2
+  track_m: 0.172
+  max_inner_steer_rad: 0.48869
+  max_central_steer_rad: 0.38051
+  kappa_max_theoretical: 2.160
+
+limits:
+  path_kappa_max: 1.40
+  speed_max_mps: 1.0
+  a_lat_max: 1.4
+  a_long_max: 0.6
+
+diag:
+  speed_max_mps: 0.3
+  speed_max_fast_mps: 0.5
+  test_duration_s: 4.0
+  pause_between_s: 2.0
+  straight_limit_m: 1.5
+  sweep_yaw_limit_rad: 6.283185
+  script_timeout_s: 300
+
+calib_warn:
+  straight_yaw_rate_max: 0.05
+  straight_test_speed: 0.2
+  kappa_realized_min_ratio: 0.85
+  kappa_lr_diff_max_ratio: 0.15
+  speed_ratio_min: 0.9
+  speed_ratio_max: 1.1
+  stop_distance_max_m: 0.15
+  stop_test_speed: 0.3
+
+limo_status:
+  ackermann_motion_mode: 1
+  motion_mode_names:
+    0: four_wheel_diff
+    1: ackermann
+    2: mecanum
+
+topics:
+  scan: /scan
+  imu: /imu
+  odom: /odom
+  odom_filtered: /odom/filtered
+  cmd_vel: /cmd_vel
+  limo_status: /limo_status
