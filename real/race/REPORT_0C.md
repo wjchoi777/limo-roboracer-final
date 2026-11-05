@@ -34,6 +34,21 @@ three `kill` patterns that matched my own shell. Both are now structural.
 - Processes I start record their PID under `logs/tmp/pids/` and are stopped by
   PID only. No `pkill`, no pattern kills.
 
+## 1b. files changed
+
+| file | what changed |
+|---|---|
+| `real/race/tools/sim_lock.sh` | **new.** PID-stamped lock on `logs/tmp/sim_lock`; `acquire` clears a dead holder, waits for a live one, refuses past the wait. Every simulator user takes it |
+| `real/race/tools/run_sim.sh` | **new.** the single simulator harness: acquires the lock, releases it from a shell trap, restarts the simulator, brings up localization, optionally starts the dynamic mover, runs the race node, retries once if the self check refuses |
+| `real/race/tools/simctl.sh` | **new** in the repo (was a scratch file in 0-A/0-B). Stops and starts the headless simulator by listing PIDs inside the container and killing those PIDs only |
+| `real/race/obstacles.py` | `TrajectoryChecker`: rolls the real controller forward (pure pursuit, lookahead law, curvature clamp and rate limit, lateral integrator, bicycle kinematics) and measures footprint clearance along that trajectory; `horizon_for` stretches the horizon to reach the obstacle segment. `AvoidPlanner` is now two-phase - cheap sweep to shortlist, rollout to decide - and reports both the planned and the executed clearance |
+| `real/race/race_node_real.py` | lookahead from the commanded speed instead of the path speed; `race.obs2.avoid_control` gives avoidance a shorter lookahead and stronger lateral gain; lateral integrator stays live at creep speed; dynamic tracks that are not same-direction are fed to the planner so the guard steers as well as slows; the car keeps a driven trail and the reverse check uses it when the lidar has no rear beams; new summary fields for the plan-vs-rollout gap |
+| `real/race/tools/sim_obstacle_check.py` | reports the planner's own clearance at the moment of closest approach and the plan-vs-measured gap, per obstacle and per run, so the KPI is measured rather than asserted |
+| `real/race/sim_worlds/batch_run.py`, `summarize.py` | use the locked harness, carry the plan-vs-measured gap through to the table |
+| `real/race/sim_worlds/midterm_q2.world` | the midterm obstacle world, extracted with `git show HEAD:worlds_q2/...`; gitignored, the original is untouched |
+| `real/config/default_{PRO,LIMO1}.yaml` | `race.obs2.rollout` (step, horizon, horizon_max, reach_pad, candidate count), `race.obs2.avoid_control`, `race.control.lookahead_min_m`, `race.obs2.dynamic.steer_around`, `race.obs2.stuck.trail_*` |
+| `real/race/tests/test_obstacles.py` | three rollout tests: straight-line tracking, step-offset lag, and a box the ideal profile clears but the executed trajectory does not |
+
 ## 1. the 0.2 m clearance gap - cause
 
 0-B measured the planner reporting 0.22-0.26 m of obstacle clearance while
