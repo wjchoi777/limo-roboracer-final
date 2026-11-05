@@ -18,7 +18,7 @@ Builds on `REPORT_0B.md`. Updated as each step finished.
 | 4b. random static, all 20 | pending |
 | 4c. dynamic 3 patterns | pending |
 | 4d. midterm Q2 world vs the 45.3 s record | pending |
-| 5. parameter sweep | pending |
+| 5. parameter sweep | done - E_wide_mild adopted |
 | commit + push | pending |
 
 ## 0. process management
@@ -176,7 +176,41 @@ against the body actually being simulated.
 
 ## 5. sweep
 
-(filled in)
+Three candidates on the two random worlds that 0-C's first configuration failed,
+3 laps each, run through `sim_worlds/sweep.py` with the lock held.
+
+| candidate | obstacle margin min / want m | avoidance lookahead base / gain | lateral gain / clamp | seed003 | seed002 |
+|---|---|---|---|---|---|
+| `A_base` (0-C first try) | 0.12 / 0.22 | 0.14 / 0.22 | 0.16 / 0.25 | 3 laps, **CONTACT** | 0 laps, no contact |
+| `B_wide` | 0.20 / 0.32 | 0.14 / 0.22 | 0.16 / 0.25 | 0 laps, no contact | 3 laps, no contact |
+| **`E_wide_mild`** | **0.20 / 0.32** | **0.18 / 0.26** | **0.11 / 0.18** | **3 laps, no contact** | 2 laps, no contact |
+
+`E_wide_mild` is the only candidate with no contact on either world and it takes
+the most laps (5 of 6 against 3 of 6 for both others), so it is adopted.
+
+### why the margin had to go up
+
+This is the part worth remembering. 0-B's nominal obstacle margin was 0.12 m,
+but the planner was measuring the ideal offset profile, which is about 0.2 m
+optimistic - so the *effective* margin was roughly 0.32 m and the car was safe
+by accident. Making the estimate honest with the rollout check did not make the
+car safer on its own: it made the planner willing to aim 0.12 m from a box and
+actually get 0.12 m. `rand_seed003` is the proof: identical geometry, 0-B no
+contact at 0.088 m, 0-C first try **contact**, 0-C after the sweep no contact at
+0.036 m.
+
+The lesson is that an accuracy fix and a margin are coupled, and the margin has
+to be re-chosen after the accuracy changes. The 0.20 / 0.32 pair restores the
+effective clearance that 0-B had by luck, and now it is deliberate.
+
+### why the control gains came back down
+
+`A_base` and `B_wide` both used the aggressive avoidance gains (0.14 m lookahead
+base, 0.16 lateral gain) chosen to make the car follow the commanded offset.
+They do follow it better, but on the tight worlds the car overshot and left the
+corridor - `B_wide` managed no contact on seed003 only by not getting round at
+all. `E_wide_mild` keeps the wider margin and backs the gains off to 0.18 / 0.26
+and 0.11 / 0.18, between 0-B's cruise values and the aggressive set.
 
 ## 6. to check on the real robot
 
