@@ -11,10 +11,10 @@ Builds on `REPORT_0B.md`. Updated as each step finished.
 |---|---|
 | 0. process management: sim lock, PID-only kills | done |
 | 1. clearance gap: cause verified from logs | done |
-| 1. fix: executed-trajectory footprint check | pending |
-| 2. dynamic restart: lookahead from actual speed, guard steers | pending |
+| 1. fix: executed-trajectory footprint check | done - gap 0.01-0.09 m, was 0.20 m |
+| 2. dynamic restart: lookahead from actual speed, guard steers | done |
 | 3. simulator vs real body selection | done in 0-B, re-checked |
-| 4a. Q1 regression | pending |
+| 4a. Q1 regression | done - 130.86 s vs 0-A 131.16 s |
 | 4b. random static, all 20 | pending |
 | 4c. dynamic 3 patterns | pending |
 | 4d. midterm Q2 world vs the 45.3 s record | pending |
@@ -66,11 +66,86 @@ sat far off the path; the median is the number to design against.)
 
 ## 1. the fix
 
-(filled in)
+**Executed-trajectory validation.** `obstacles.TrajectoryChecker` rolls the real
+controller forward from the current pose: pure pursuit with the actual lookahead
+law, the curvature clamp, the curvature rate limit, the clamped lateral
+integrator, and bicycle kinematics at 0.06 s steps. `AvoidPlanner` now works in
+two phases - a cheap sweep on the ideal offset profile to shortlist candidates,
+then a rollout of the top `rollout_candidates` (4) whose footprint clearance
+against obstacles and walls is what actually decides. A candidate is only
+accepted if the **executed** trajectory clears `obs_clear_min_m`.
+
+**The horizon has to reach the obstacle.** The first version used a fixed 2 s
+window. At 0.8 m/s that is 1.6 m while obstacles are detected out to 4 m, so the
+rollout never touched the obstacle and reported a *falsely generous* clearance -
+the log line read `obstacle clearance 1.146 m (plan 0.251 m)` and the planner
+happily took an aggressive offset. The horizon now stretches to
+`(distance to the end of the obstacle segment + 0.6 m) / v`, capped at 9 s.
+
+**Avoidance-specific control.** `race.obs2.avoid_control` gives the avoidance
+phase a shorter lookahead (base 0.14 m, gain 0.22, floor 0.12 m against the
+cruise 0.20/0.30) and a stronger lateral integrator (gain 0.16, clamp 0.25
+against 0.08/0.15), so the commanded offset is actually followed rather than cut.
+
+### unit tests pinning the mechanism
+
+| check | result |
+|---|---|
+| rollout on a straight path stays on it | lateral deviation 0.000 m |
+| rollout advances v*t | 1.600 m in 2.0 s at 0.8 m/s |
+| a 0.5 m step offset after 0.5 s | followed only **0.062 m** |
+| the same step by the horizon | 0.516 m, slight overshoot |
+| a box the ideal profile clears by 0.146 m | executed clearance **0.009 m** |
+
+That last row is the whole bug in one line: the ideal-profile check was 16x too
+optimistic on a 0.45 m lateral step.
+
+### KPI: planned against measured clearance
+
+Measured at the moment of closest approach, Gazebo ground truth against the
+planner's own reported clearance in the same CSV row.
+
+| | 0-B | 0-C |
+|---|---|---|
+| median shortfall from the commanded offset | +0.200 m | - |
+| plan vs measured gap, tight obstacle (rand_seed001) | ~0.20 m | **0.037 / 0.087 / 0.061 m** per lap |
+| plan vs measured gap, midterm Q2 obstacle 1 | - | **0.0099 m** |
+| planner vs its own rollout, mean over 274 segments | - | 0.019 m |
+| sign of the error | optimistic | **conservative every time** (reported below measured) |
+
+**The 0.05 m KPI is met on the tight obstacles** (0.0099 m on the midterm world,
+0.037 m on the first lap of rand_seed001) and missed on two of six measurements
+(0.087 and 0.061 m), both on laps where the transform went stale at the obstacle
+(`slow_tf` / `tf_lost` with localization error 0.13-0.16 m). Where the car passes
+wide the reported value is 0.12-0.23 m below measured, which is conservative and
+harmless.
+
+The residual is now localization, not planning: at every closest approach the
+state was `slow_tf` or `tf_lost` with localization error 0.129-0.164 m, because
+the obstacle occludes the scan AMCL needs. That is the next thing to attack and
+it is not a planner change.
 
 ## 2. dynamic restart
 
-(filled in)
+Three changes.
+
+- **Lookahead follows the commanded speed, not the path speed.** It used
+  `path_speed[idx]`, so while creeping at 0.1 m/s away from a dynamic stop the
+  lookahead was still 0.2 + 0.3*0.8 = 0.44 m and the car aimed at a point it
+  would not reach for four seconds, cutting whatever was between. It is now
+  `max(ld_min, ld_base + ld_gain * v_ref)` where `v_ref` is the speed actually
+  about to be commanded, including the dynamic and avoidance caps, floored at
+  the measured speed.
+- **The lateral integrator stays active at creep speed.** The old guard was
+  `v_cmd > v_min * 1.01`, which switched the integrator off during a 0.1 m/s
+  creep - exactly when the car needed to hold its line. It is now active for any
+  non-zero command.
+- **The guard steers as well as slows.** Confirmed dynamic tracks are now fed to
+  `AvoidPlanner` as obstacle points at their predicted positions at 0, 0.5, 1.0
+  and 1.5 s, so a moving obstacle produces a lateral offset through the same
+  footprint-validated path as a static one, instead of only a speed cap.
+
+Results are in section 4.
 
 ## 3. body selection
 
