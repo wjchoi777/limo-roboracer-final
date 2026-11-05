@@ -49,15 +49,116 @@ the body Gazebo actually simulates.
 
 ## 1. ghost obstacle removal
 
-(filled in)
+0-A's diagnosis was right: the phantoms came from heading error, not from the
+map. Three changes, all structural rather than threshold nudges.
+
+**Scan-to-map alignment before classification.** `obstacles.ScanAligner` runs a
+coarse-to-fine correlative search over +-0.15 m and +-5 deg (0.05 m / 1.67 deg
+coarse, halving three times) and scores a pose by the mean absolute distance from
+the wall-ish scan points to the map's **signed** boundary. The signed distance
+matters: my first attempt scored on free-space clearance alone, which has a
+degenerate minimum because shoving every point *inside* a wall also gives zero.
+The unit test now pins this down - the aligner recovers an injected 0.10 m /
+-0.05 m offset exactly. The correction is applied only to the points used for
+obstacle classification and is never fed back into AMCL, so localization cannot
+be destabilised by it.
+
+**Range-dependent wall threshold.** A point is a wall return if it is within
+`base + range * tan(yaw_sigma)` of a non-free map cell, with `base` 0.12 m and a
+0.60 m cap. At 4 m with 3 deg of heading error that is 0.33 m, which is what a
+displaced wall return actually looks like; at 1 m it is 0.17 m, so a nearby
+obstacle is still seen. `yaw_sigma` comes from the AMCL yaw covariance, reduced
+by the alignment quality and clamped to `yaw_sigma_max` 0.0698 rad.
+
+In the simulator AMCL reports a yaw covariance of about 0.027, i.e. sigma
+0.163 rad or 9.3 deg, while the measured heading error peaks at 0.055 rad. The
+reported covariance is wildly pessimistic, so the clamp is what actually sets the
+threshold. Worth knowing on the real robot: without the clamp the threshold
+would have been 0.73 m at 4 m and no obstacle would ever be seen.
+
+**Speed-dependent detection range.** `detect_range` = stopping distance
+(`v^2 / 2a`, a = 1.2) + avoidance entry (2.0 m) + pad (0.6 m), clamped to
+1.5-4.0 m. Measured in the Q1 run: 2.60 m at rest, 4.00 m at 1 m/s, 3.00 m mean.
+`obs_range` as a fixed 4.0 m is gone.
+
+**Multi-frame confirmation in map coordinates.** A cluster becomes a track, and a
+track is only acted on after `confirm_hits` (3) associations inside the gate.
+
+### before and after, obstacle-free Q1, three laps, AMCL
+
+| | 0-A | 0-B |
+|---|---|---|
+| lap times s | 44.32 / 43.42 / 43.42 | **43.96 / 43.58 / 43.42** |
+| ghost obstacle cells, mean / max | 2.5 / 46 | n/a (cells replaced by tracks) |
+| tracks created per lap | n/a | **0.67** |
+| *confirmed* obstacles per lap | n/a | **0.00** |
+| ghost-driven avoidance events | several (0-A section 2) | **0** |
+| time spent avoiding | 7.7 % of samples | **0.00 %** |
+| lateral error mean / max m (t > 5 s) | 0.024 / 0.276 | **0.020 / 0.089** |
+| localization error mean / max m | 0.049 / 0.147 | 0.047 / 0.144 |
+
+KPI: at most 0.2 ghost obstacles per lap and zero ghost-driven avoidance. The
+avoidance half is met outright - **zero** avoidance events and zero confirmed
+static tracks over three laps. On the strict reading, 2 tentative tracks were
+created in 3 laps, 0.67 per lap, which is over 0.2; none survived confirmation,
+so none reached the planner. Both numbers are reported rather than picking the
+flattering one.
+
+Lap times are inside +3 %: the sum is 130.96 s against 0-A's 131.16 s.
 
 ## 2. obstacle tracking
 
-(filled in)
+`obstacles.cluster_points` groups the surviving points by 5 cm grid
+connectivity (union-find over run-length rows, numpy only), and `Tracker`
+associates clusters to tracks nearest-first inside a 0.5 m gate and runs a
+constant-velocity Kalman filter per track (state x, y, vx, vy; acceleration
+noise 0.8 m/s^2; measurement sigma 0.06 m). The unit test drives a synthetic
+target at 0.3 m/s and the filter converges to 0.2999 m/s.
+
+**Static against dynamic took two attempts and the first was wrong.** Speed alone
+classified *every* static box as dynamic: as the car approaches, it sees
+different faces of the box, the cluster centroid walks about 0.2 m over a second,
+and the filter reads that as real motion. The consequence was severe - the
+dynamic guard took over, slowed and crept instead of steering around, and the car
+crawled to 0.008 m from a box and wedged itself. Classification now needs
+**both** speed over `dynamic_speed` (0.1 m/s) and net displacement from the
+track's first fix over `static_disp_max_m` (0.30 m, about one object size).
+Aspect change cannot produce that; real motion can.
+
+Static tracks are kept in map coordinates for `static_forget_s` (25 s), which
+spans a lap at race pace, so a box seen on lap 1 is still known on lap 2 and is
+refreshed on re-observation. Dynamic tracks are forgotten after 0.8 s and are
+never remembered, only predicted. Tracks are labelled `obstacle-sized` below
+0.5 m and `rival-sized` above 0.55 m, and the label is logged.
 
 ## 3. static obstacle avoidance
 
-(filled in)
+`obstacles.AvoidPlanner` replaces the ported `avoid_offsets` for static work.
+
+- Candidate lateral offsets are swept in 0.04 m steps on **both** sides, and each
+  candidate is validated by placing the real rectangular **footprint** along the
+  offset profile and measuring two separate distances: to the obstacle points and
+  to the nearest non-free map cell.
+- The two margins are deliberately asymmetric, because the rules are:
+  `obs_clear_min_m` **0.12** against `wall_clear_min_m` **0.05**. A wall touch
+  keeps the lap if the car keeps going; an obstacle touch voids it. The planner
+  takes the obstacle margin first and spends what is left on the wall side, and
+  stops improving once the obstacle clearance reaches `obs_clear_want_m` 0.22.
+- Of the feasible candidates it picks the one with the larger obstacle clearance.
+  If neither side is feasible it falls back to the best-scoring profile and the
+  segment speed cap drops.
+- Segment speed scales with the achieved obstacle clearance down to
+  `speed_min_mps` 0.3: `v = 0.3 + (v_max - 0.3) * min(clear/0.25, 1)`.
+- Obstacles closer than `join_gap_m` 1.2 m along the path are planned as one
+  segment, which covers the rules' 1 m minimum separation and lets a zigzag come
+  out of a single profile.
+
+**Side commitment was needed.** Re-planning from scratch each scan let the side
+flip - one run logged right, left, right, left over four frames and then hit the
+box, because the modelled bounding box changes shape with the viewing angle. The
+planner now keeps the previous side while it still clears `obs_clear_min_m` and
+only switches when that side becomes infeasible. On random seed 1 that turned a
+contact into three clean laps with the same offset (-0.56 m) chosen on every lap.
 
 ## 4. dynamic obstacles
 
@@ -65,15 +166,88 @@ the body Gazebo actually simulates.
 
 ## 6. curvature: why the path peaks at 1.553 against a 1.40 cap
 
-(filled in)
+`race.path.kappa_cap` is 0 in the config, so `precompute_real` derives the cap as
+`min(limits.path_kappa_max, a_lat_max / v_max^2)` = `min(1.40, 1.4/1.0)` = 1.40.
+The chosen path comes out at 1.553. Three separate things are going on and only
+the first is a real limitation.
+
+1. **The cap is a target for the optimiser, not a constraint on the output.**
+   `cap_curvature` smooths points whose curvature exceeds the cap, but every
+   candidate move is rejected if it would bring the path closer to a wall than
+   `clearance - kappa_allow` (0.12 m), floored at `kappa_floor` 0.24 m. Where the
+   corridor is tight the smoothing has nowhere to go, so the routine stops and
+   logs what it achieved - the simulator run shows `over-limit points 43 -> 5,
+   max |kappa| 1.553`. Five of 800 points stay over the cap. It is reported, not
+   silently accepted.
+
+2. **The rejection threshold is a different number.** A candidate is only failed
+   when it exceeds `kappa_steer_cap` = `kappa_max_theoretical` (2.160) *
+   `kappa_safety_frac` (0.92) = **1.987**. 1.553 is under that, so the candidate
+   passes with verdict PASS. The 1.40 cap and the 1.987 rejection line are
+   deliberately different: 1.40 is the comfort target that the speed profile is
+   built around, 1.987 is the hard limit set by the driver's inner-wheel clamp.
+
+3. **It costs speed, not safety.** The speed profile uses the actual curvature,
+   so at kappa 1.553 it commands `min(sqrt(1.4/1.553), 1.6/1.553, 1.0)` =
+   0.95 m/s instead of 1.0. That is the whole penalty, and it is visible as the
+   0.949 m/s minimum in the path summary. Steering demand at 1.553 1/m is 78 % of
+   the driver clamp, so there is still margin before the wheels hit the stop.
+
+If the 1.40 cap has to be met exactly, the lever is `race.path.kappa_allow` and
+`kappa_floor` - letting the smoother move the path closer to a wall - or more
+`kappa_rounds`. Neither was changed, because trading 0.05 m of wall clearance for
+0.05 m/s of corner speed is a bad deal when a wall touch is survivable but a
+rebuild of the whole path is not.
 
 ## 7. files changed
 
-(filled in)
+| file | what changed |
+|---|---|
+| `real/race/obstacles.py` | **new.** `ScanAligner` (correlative scan-to-map alignment on a signed boundary distance), `wall_threshold` (base + range * tan(yaw sigma)), `detect_range` (stopping distance + avoidance entry), `cluster_points` (grid-connectivity union-find), `Track` / `Tracker` (constant-velocity Kalman filter, static-vs-dynamic by speed **and** net displacement, static memory across laps), `footprint` / `footprint_obstacle_distance` / `footprint_box_distance` (rectangular body collision geometry), `AvoidPlanner` (both-side offset sweep validated on the footprint, separate obstacle and wall margins, clearance-scaled speed, side commitment), `DynamicGuard` (space-time overlap of a 2 s prediction against the ego footprint, then follow / slow / stop / creep) |
+| `real/race/race_node_real.py` | `on_scan` rewritten around the new pipeline; stuck recovery (`stuck_tick`, `rear_clearance`, `obstacle_side`); dynamic speed capping and the post-hold creep in `control_step`; footprint taken from `body.sim_*` under `--sim`; 15 new CSV columns (alignment, yaw sigma, detection range, track counts, both clearances, dynamic action, stuck state, path progress); longest-standstill and ghost accounting in the summary |
+| `real/config/default_PRO.yaml`, `default_LIMO1.yaml` | `body.sim_length_m` / `sim_width_m`; the whole `race.obs2` block (align, yaw sigma bounds, wall base/cap, range_from_speed, confirmation, cluster, track, plan, dynamic, stuck) |
+| `real/race/tests/test_obstacles.py` | **new.** 31 checks: footprint geometry including rotation, box and point distances, the range-dependent threshold, speed-based range, clustering, the Kalman filter recovering 0.3 m/s, and the aligner recovering a known 0.10 m offset |
+| `real/race/sim_worlds/gen_worlds.py` | **new.** rule-compliant random static worlds from a seed: 0.20-0.45 m squares, centres at least 1 m apart, a passable gap of at least 0.5 m guaranteed against the real corridor width, with `index.json` recording every placement and a rule self-check |
+| `real/race/sim_worlds/gen_dynamic_world.py` | **new.** the base world plus `libgazebo_ros_state.so` (the stock world has no state plugin, so `/gazebo/set_entity_state` does not exist) plus one teleportable box parked off-track |
+| `real/race/sim_worlds/dynamic_obstacle.py` | **new.** moves that box through `/gazebo/set_entity_state` at 20 Hz in three patterns: `cross` (across the track at 0.3 m/s), `follow` (along the path at 0.4 m/s), `shuttle` (back and forth on the straightest section) |
+| `real/race/sim_worlds/batch_run.py` | **new.** runs a world list and tabulates world, laps, contact, minimum obstacle distance, ghosts per lap, longest standstill and lap times, writing the CSV incrementally so a stopped batch still leaves results |
+| `real/race/tools/sim_obstacle_check.py` | unchanged in 0-B; it already transforms world to map explicitly through `start_pose.yaml` and refuses to run without that transform. The footprint distance it uses is now the one covered by the unit tests |
 
 ## 8. to check on the real robot
 
-(filled in)
+Everything from `REPORT.md` section 6 still applies. New to 0-B:
+
+1. **Body dimensions, again and more urgently.** The footprint is now load
+   bearing: it decides every avoidance offset. `body.length_m` 0.322 and
+   `width_m` 0.220 are still unmeasured. Measure the car, including mirrors and
+   any protruding sensor, before trusting an 0.12 m obstacle margin.
+2. **The AMCL yaw covariance.** In simulation it reports sigma 0.163 rad while
+   the true error is 0.055 rad, so `yaw_sigma_max` 0.0698 rad is what actually
+   sets the wall threshold. On the real robot read `align_q` and `yaw_sigma` from
+   the CSV on a clean lap and set the clamp from the measured heading error, not
+   from the covariance.
+3. **Alignment quality on a real map.** `quality_floor` 0.25 gated the correction
+   in only 16 % of simulator frames. A Cartographer map of a real track has
+   thicker, noisier walls, so the quality distribution will differ. If almost no
+   frame is applied the alignment is doing nothing; if almost every frame is
+   applied with a large correction, the map and AMCL disagree and that is worth
+   knowing before racing.
+4. **Reverse recovery has never run on the real car.** `rear_clear_min_m` 0.35 m
+   is checked against the rear lidar sector, but the real LIMO's scan is blocked
+   by the chassis between -16.2 and -3.2 deg (measured in `real/diag`) and the
+   rear sector may be blocked too. Verify that `rear_clearance` returns something
+   sane before relying on a 0.4 m reverse.
+5. **`/gazebo/set_entity_state` has no real-robot equivalent**, so the dynamic
+   patterns can only ever be simulator evidence. The real dynamic obstacle will
+   be whatever the examiners bring.
+6. **Rule obstacle sizes.** The generator uses 0.20-0.45 m squares per the stated
+   rules. If the real obstacles are larger or not square, regenerate and re-run
+   before the exam.
+7. **Timing on the Jetson.** The scan callback now does an alignment search
+   (about 1000 cost evaluations worst case), clustering and a footprint sweep.
+   On this x86 host it keeps up with 7.8 Hz scans with room to spare; the Jetson
+   is several times slower and `race.obs2.align.fine_steps` and
+   `plan.check_stride` are the levers if it does not.
 
 ## 9. skipped, and why
 
