@@ -48,3 +48,142 @@ topics:
   odom_filtered: /odom/filtered
   cmd_vel: /cmd_vel
   limo_status: /limo_status
+
+body:
+  length_m: 0.322
+  width_m: 0.220
+  half_width_measured_m: 0.110
+  half_width_plan_m: 0.155
+  lidar_x_m: 0.124
+
+race:
+  map:
+    resolution: 0.05
+    blob_min_area_m2: 0.10
+    blob_attach_dist_m: 0.12
+    hole_fill_max_m2: 1.2
+  path:
+    points: 800
+    safety_margin: 0.05
+    v_floor: 0.2
+    yaw_rate_max: 1.6
+    smoothing_iterations: 0
+    smoothing_step: 0.3
+    recenter_rounds: 2
+    race_margin: 0.36
+    race_iters: 3000
+    kappa_cap: 0.0
+    kappa_rounds: 300
+    kappa_floor: 0.24
+    kappa_allow: 0.12
+    clear_floor: 0.0
+    center_weight: 0.0
+    seed_mode: traj
+    seed_smooth: 15
+    candidates: '15:2,0:2,25:3'
+    candidates2: '10:2,20:2,30:3,5:1'
+    smooth_win_center: 9
+    smooth_win_race: 7
+    smooth_win_recenter: 5
+    parallel: 1
+    length_ratio_min: 0.85
+    length_ratio_max: 1.25
+    body_clear_min: 0.07
+    path_clear_min: 0.15
+    kappa_safety_frac: 0.92
+  fast:
+    points: 400
+    race_iters: 400
+    kappa_rounds: 80
+    candidates: '15:2'
+    candidates2: '0:2'
+    smooth_win_center: 9
+  control:
+    rate_hz: 30.0
+    lookahead_base: 0.20
+    lookahead_gain: 0.30
+    kappa_max: 2.00
+    kappa_rate_limit: 5.0
+    lat_i_gain: 0.08
+    lat_i_clamp: 0.15
+    lat_i_leak_s: 2.0
+    speed_cmd_gain: 1.0
+    v_min: 0.10
+  tf:
+    slow_after_s: 0.2
+    stop_after_s: 0.5
+    slow_factor: 0.4
+  modes:
+    q1:
+      speed_max: 1.0
+      a_lat_max: 1.4
+    q2:
+      speed_max: 0.8
+      a_lat_max: 1.2
+    q3:
+      speed_max: 1.0
+      a_lat_max: 1.4
+  obstacles:
+    enable: true
+    range_m: 4.0
+    wall_ignore_m: 0.15
+    margin_m: 0.20
+    margin_max_m: 0.28
+    margin_reserve_m: 0.05
+    wall_margin_m: 0.05
+    detect_pad_m: 0.25
+    memory_s: 3.0
+    min_hits: 2
+    cell_m: 0.05
+    lat_window_m: 0.35
+    ramp_in_m: 2.5
+    ramp_out_m: 1.5
+    speed_max: 1.0
+    speed_min: 1.0
+    slack: 0.0
+    slack_ref: 0.0
+    narrow_pad: 0.0
+    narrow_speed: 1.0
+    narrow_window_m: 1.0
+    ramp_in_narrow_m: 0.0
+    narrow_gate: 0.25
+    hold_m: 0.0
+    tight_slack: 0.0
+  selfcheck:
+    scan_min_hz: 5.0
+    odom_min_hz: 10.0
+    tf_max_age_s: 0.3
+    cov_xy_max: 0.25
+    cov_yaw_max: 0.20
+    battery_min_v: 10.0
+    require_limo_status: true
+    settle_s: 3.0
+  localization:
+    amcl:
+      min_particles: 500
+      max_particles: 2000
+      update_min_d: 0.02
+      update_min_a: 0.02
+      laser_model_type: likelihood_field
+      laser_max_range: 8.0
+      laser_min_range: 0.2
+      max_beams: 180
+      alpha1: 0.2
+      alpha2: 0.2
+      alpha3: 0.2
+      alpha4: 0.2
+      alpha5: 0.1
+      resample_interval: 1
+      transform_tolerance: 0.3
+      recovery_alpha_slow: 0.001
+      recovery_alpha_fast: 0.1
+      sigma_hit: 0.2
+      z_hit: 0.6
+      z_rand: 0.4
+      z_max: 0.05
+      z_short: 0.05
+      initial_cov_xx: 0.05
+      initial_cov_yy: 0.05
+      initial_cov_aa: 0.03
+    carto:
+      pbstream: ''

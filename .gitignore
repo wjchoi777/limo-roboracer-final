@@ -24,3 +24,4 @@ logs/bags/
 *.db3
 *_bag/
 logs/**/*.csv
+real/race/maps/
