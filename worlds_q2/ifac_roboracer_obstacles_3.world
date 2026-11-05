@@ -5932,51 +5932,81 @@
         </visual>
       </link>
     </model>
-    <!-- generated robustness test obstacles -->
-    <model name="map1_obstacle_1">
+    <!-- Map 3: obstacles; at least 0.50 m clearance to wall collision geometry. -->
+    <model name="map3_obstacle_1">
       <static>true</static>
-      <pose>-1.074816 3.431529 0.3 0 0 0</pose>
+      <pose>-4.50000000 3.37000000 0.3 0 0 0</pose>
       <link name="obstacle_link">
         <collision name="obstacle_collision">
           <geometry>
             <box>
-              <size>0.3 0.8 0.6</size>
+              <size>0.30 0.40 0.6</size>
             </box>
           </geometry>
         </collision>
         <visual name="obstacle_visual">
           <geometry>
             <box>
-              <size>0.3 0.8 0.6</size>
+              <size>0.30 0.40 0.6</size>
             </box>
           </geometry>
+          <cast_shadows>false</cast_shadows>
           <material>
-            <ambient>0.8 0.2 0.2 1</ambient>
-            <diffuse>0.8 0.2 0.2 1</diffuse>
+            <ambient>0.13 0.22 0.32 1</ambient>
+            <diffuse>0.13 0.22 0.32 1</diffuse>
+            <specular>0 0 0 1</specular>
           </material>
         </visual>
       </link>
     </model>
-    <model name="map1_obstacle_2">
+    <model name="map3_obstacle_2">
       <static>true</static>
-      <pose>-8.199057 0.997209 0.3 0 0 0</pose>
+      <pose>8.64090469 1.70000000 0.3 0 0 0</pose>
       <link name="obstacle_link">
         <collision name="obstacle_collision">
           <geometry>
             <box>
-              <size>0.3 1.0 0.6</size>
+              <size>0.65 0.30 0.6</size>
             </box>
           </geometry>
         </collision>
         <visual name="obstacle_visual">
           <geometry>
             <box>
-              <size>0.3 1.0 0.6</size>
+              <size>0.65 0.30 0.6</size>
             </box>
           </geometry>
+          <cast_shadows>false</cast_shadows>
           <material>
-            <ambient>0.8 0.2 0.2 1</ambient>
-            <diffuse>0.8 0.2 0.2 1</diffuse>
+            <ambient>0.13 0.22 0.32 1</ambient>
+            <diffuse>0.13 0.22 0.32 1</diffuse>
+            <specular>0 0 0 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="map3_obstacle_3">
+      <static>true</static>
+      <pose>-5.89332063 0.95258211 0.3 0 0 0</pose>
+      <link name="obstacle_link">
+        <collision name="obstacle_collision">
+          <geometry>
+            <box>
+              <size>0.3 1.07 0.6</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="obstacle_visual">
+          <geometry>
+            <box>
+              <size>0.3 1.07 0.6</size>
+            </box>
+          </geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.13 0.22 0.32 1</ambient>
+            <diffuse>0.13 0.22 0.32 1</diffuse>
+            <specular>0 0 0 1</specular>
           </material>
         </visual>
       </link>
