@@ -47,6 +47,39 @@ Fix: `body.sim_length_m` / `body.sim_width_m` are now separate config keys and
 everything under `--sim` uses them, so simulator numbers are measured against
 the body Gazebo actually simulates.
 
+## 5b. final config values and why
+
+Everything lives under `race.obs2` in `real/config/default_*.yaml`.
+
+| key | value | why |
+|---|---|---|
+| `align.trans_range_m` / `rot_range_rad` | 0.15 / 0.0873 | the task's stated search box, +-0.15 m and +-5 deg |
+| `align.wall_band_m` | 0.30 | only points within 0.30 m of a map boundary are used to score the alignment; farther points are obstacles or noise |
+| `align.quality_floor` | 0.25 | below a 25 % cost reduction the correction is noise. Applied in 16 % of simulator frames |
+| `yaw_sigma_max_rad` | 0.0698 (4.0 deg) | AMCL reports sigma 0.163 rad in simulation while the measured error is 0.055 rad, so the clamp, not the covariance, sets the threshold. Measured peak heading error 0.055 rad plus margin |
+| `wall_base_m` / `wall_cap_m` | 0.12 / 0.60 | 0.12 m is map wall thickness plus the EDT's half-cell; the cap stops a pessimistic covariance from blinding the detector |
+| `range_from_speed` | decel 1.2, entry 2.0, pad 0.6, 1.5-4.0 m | entry 2.0 m matches `plan.ramp_in_m` so the offset has room to ramp; 0-A's failure was setting the range equal to the ramp and leaving zero lead |
+| `confirm_frames` / `track.confirm_hits` | 3 | three associations at 7.8 Hz is 0.4 s, short enough to react and long enough to reject a single bad frame |
+| `track.dynamic_speed` / `static_disp_max_m` | 0.1 m/s / 0.30 | both are required. 0.30 m is about one obstacle size: aspect change cannot move a centroid that far, real motion can |
+| `track.static_forget_s` | 25.0 | longer than a 60 s lap would keep stale boxes; shorter than a lap would forget them between laps. 25 s with refresh on re-observation covers a 3-lap Q2 |
+| `plan.obs_clear_min_m` | **0.12** | the task's stated obstacle minimum |
+| `plan.wall_clear_min_m` | **0.05** | deliberately 2.4x smaller, because a wall touch keeps the lap and an obstacle touch voids it |
+| `plan.obs_clear_want_m` | 0.22 | where the sweep would search: the measured gap between planned and achieved clearance is about 0.2 m, so 0.22 m of planned clearance is what produced the clean runs and 0.12 m alone does not |
+| `plan.offset_step_m` | 0.04 | finer than the 0.05 m map cell is pointless |
+| `plan.speed_min_mps` / `speed_clear_ref_m` | 0.3 / 0.25 | the task's stated floor; speed reaches the mode maximum once 0.25 m of obstacle clearance is available |
+| `plan.join_gap_m` | 1.2 | just over the rules' 1 m minimum obstacle separation, so a consecutive pair is planned as one profile |
+| `plan.commit_eps_m` | 0.06 | an offset above 6 cm counts as a committed side; below that the planner is free to choose |
+| `dynamic.horizon_s` / `step_s` | 2.0 / 0.25 | the task's 1.5-2 s window, 8 samples |
+| `dynamic.clear_min_m` / `brake_clear_m` | 0.18 / 0.35 | stop inside 0.18 m, start slowing at 0.35 m, which at 0.8 m/s is about 0.44 s of warning |
+| `dynamic.stop_hold_s` / `creep_speed_mps` | 4.0 / 0.1 | hold under the 4.5 s supervisor limit, then creep at the task's stated 0.1 m/s |
+| `stuck.trigger_s` / `progress_eps_m` | 3.0 / 0.08 | the task's 3 s. 0.08 m because AMCL pose jitter is about 0.02 m and the first attempt at 0.05 m on path index never fired |
+| `stuck.reverse_m` / `rear_clear_min_m` | 0.4 / 0.35 | the task's 0.3-0.5 m, and the reverse needs more room behind than it uses |
+| `stuck.hard_stop_limit_s` | 4.5 | the task's supervisor limit |
+
+Values **not** changed from 0-A, deliberately: `race.path.*` (the path itself is
+unchanged and verified), `race.control.kappa_max` 2.0 and `kappa_rate_limit` 5.0,
+and the AMCL parameters.
+
 ## 1. ghost obstacle removal
 
 0-A's diagnosis was right: the phantoms came from heading error, not from the
