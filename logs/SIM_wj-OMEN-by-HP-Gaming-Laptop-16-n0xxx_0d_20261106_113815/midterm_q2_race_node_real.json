@@ -1,0 +1,1024 @@
+{
+  "model": "SIM",
+  "hostname": "wj-OMEN-by-HP-Gaming-Laptop-16-n0xxx",
+  "config": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/config/default_PRO.yaml",
+  "date": "2026-11-06T11:01:06",
+  "sim": true,
+  "mode": "q2",
+  "map_name": "sim_track",
+  "path_meta": {
+    "created": "2026-11-05T19:32:49",
+    "created_epoch": "1793874769",
+    "map_yaml": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/maps/sim_track/map.yaml",
+    "map_image": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/maps/sim_track/map.pgm",
+    "map_sha256": "3fdcd48b2dd7f081e9ab8cc951b525cd4c411102bbaf5984bd3344c3f769711c",
+    "map_yaml_sha256": "64b31b82d52d7692362b4f2052403f881615a268d531ae81f846a3a9ee1ad497",
+    "model": "SIM",
+    "hostname": "wj-OMEN-by-HP-Gaming-Laptop-16-n0xxx",
+    "config": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/config/default_PRO.yaml",
+    "map_name": "sim_track",
+    "fast": "0",
+    "seed": "traj",
+    "seed_length_m": "47.908",
+    "points": "800",
+    "kappa_cap": "1.4000",
+    "seed_smooth": "15",
+    "recenter_rounds": "2",
+    "speed_max": "1.000",
+    "a_lat_max": "1.400",
+    "a_long_max": "0.600",
+    "half_width_plan_m": "0.155",
+    "verdict": "PASS",
+    "warnings": "",
+    "build_seconds": "3.49"
+  },
+  "exit_reason": "stalled: no movement for 60 s",
+  "run_time_s": 151.4479203224182,
+  "lap_count": 0,
+  "laps": [],
+  "laps_requested": 3,
+  "selfcheck": {
+    "fails": [],
+    "notes": [
+      "/scan 7.6 Hz, 720 beams, 240.0 deg span",
+      "/odom 864 messages",
+      "map -> base_link fresh (0.004 s), pose (0.01, -0.00, 0.02 rad)",
+      "map -> odom: 27 messages, single publisher",
+      "odom -> base_link: 864 messages, single publisher",
+      "sim: motion_mode and battery checks skipped",
+      "localization covariance xx 0.0472 yy 0.0355 aa 0.0255",
+      "wall clearance at the start pose 0.602 m",
+      "0.435 m from the global path"
+    ]
+  },
+  "selfcheck_ok": true,
+  "forced": false,
+  "speed_max": 0.8,
+  "a_lat_max": 1.2,
+  "avoid_enable": true,
+  "obs_untrusted_at_end": false,
+  "obs_max_cells": 120,
+  "body_footprint": {
+    "length": 0.19,
+    "width": 0.31,
+    "source": "simulator model"
+  },
+  "max_stop_s": 5.1044371128082275,
+  "stuck_attempts": 3,
+  "stuck_events": [
+    {
+      "t": 16.057822227478027,
+      "event": "reverse_start",
+      "held_s": 3.039794683456421,
+      "attempt": 1,
+      "rear_clear_m": 1.2127782529624525,
+      "source": "trail"
+    },
+    {
+      "t": 19.070516347885132,
+      "event": "reverse_done",
+      "distance_m": 0.3671427655644424,
+      "attempt": 1
+    },
+    {
+      "t": 25.346067667007446,
+      "event": "reverse_start",
+      "held_s": 3.0348620414733887,
+      "attempt": 2,
+      "rear_clear_m": 1.1050000000000004,
+      "source": "map"
+    },
+    {
+      "t": 27.664963722229004,
+      "event": "reverse_done",
+      "distance_m": 0.5063627458174448,
+      "attempt": 2
+    },
+    {
+      "t": 39.92129588127136,
+      "event": "reverse_start",
+      "held_s": 3.0041353702545166,
+      "attempt": 3,
+      "rear_clear_m": 1.1050000000000004,
+      "source": "map"
+    },
+    {
+      "t": 42.92221522331238,
+      "event": "reverse_done",
+      "distance_m": 0.4145418008214396,
+      "attempt": 3
+    }
+  ],
+  "allow_reverse": true,
+  "reverse_count": 3,
+  "reverse_events": [
+    {
+      "t": 16.05782389640808,
+      "rear_clear_m": 1.2127782529624525,
+      "source": "trail",
+      "obs_clear_at_start": 0.21641817569149455
+    },
+    {
+      "t": 25.3460693359375,
+      "rear_clear_m": 1.1050000000000004,
+      "source": "map",
+      "obs_clear_at_start": 0.13545892998846834
+    },
+    {
+      "t": 39.92129945755005,
+      "rear_clear_m": 1.1050000000000004,
+      "source": "map",
+      "obs_clear_at_start": null
+    }
+  ],
+  "reverse_min_obs_clear_m": 0.13545892998846834,
+  "rejoin_events": [
+    {
+      "t": 5.908253192901611,
+      "event": "forward_start",
+      "lat_err": -0.3515273317549712
+    },
+    {
+      "t": 9.858032464981079,
+      "event": "cleared",
+      "lat_err": -0.13096188340664727,
+      "held_s": 3.949822187423706
+    },
+    {
+      "t": 11.642753839492798,
+      "event": "forward_start",
+      "lat_err": 0.3761185060273481
+    },
+    {
+      "t": 29.31696653366089,
+      "event": "cleared",
+      "lat_err": 0.1383860517785431,
+      "held_s": 17.674222707748413
+    },
+    {
+      "t": 32.36093211174011,
+      "event": "forward_start",
+      "lat_err": -1.4703594753918108
+    },
+    {
+      "t": 32.720083713531494,
+      "event": "cleared",
+      "lat_err": -0.0752932425744352,
+      "held_s": 0.35915422439575195
+    },
+    {
+      "t": 34.71603441238403,
+      "event": "forward_start",
+      "lat_err": 0.42307210142435553
+    },
+    {
+      "t": 50.929590940475464,
+      "event": "cleared",
+      "lat_err": 0.14293223636240607,
+      "held_s": 16.21365523338318
+    },
+    {
+      "t": 51.72471499443054,
+      "event": "forward_start",
+      "lat_err": -0.43022667488633193
+    },
+    {
+      "t": 58.527920722961426,
+      "event": "cleared",
+      "lat_err": -0.12492806522751994,
+      "held_s": 6.803150653839111
+    },
+    {
+      "t": 59.26247549057007,
+      "event": "forward_start",
+      "lat_err": 0.4198136111806474
+    },
+    {
+      "t": 63.02805018424988,
+      "event": "cleared",
+      "lat_err": 0.13410789883008725,
+      "held_s": 3.765554666519165
+    },
+    {
+      "t": 66.23039412498474,
+      "event": "forward_start",
+      "lat_err": -0.3583278349203056
+    },
+    {
+      "t": 69.14816689491272,
+      "event": "cleared",
+      "lat_err": -0.14633727443543806,
+      "held_s": 2.9178836345672607
+    },
+    {
+      "t": 71.11175537109375,
+      "event": "forward_start",
+      "lat_err": 0.6294707957013419
+    }
+  ],
+  "rejoin_count": 8,
+  "rejoin_cleared": 7,
+  "depart_events": [
+    {
+      "t": 5.908223867416382,
+      "lat_err": -0.3515273317549712,
+      "idx": 76
+    },
+    {
+      "t": 11.642732620239258,
+      "lat_err": 0.3761185060273481,
+      "idx": 88
+    },
+    {
+      "t": 32.36090970039368,
+      "lat_err": -1.4703594753918108,
+      "idx": 94
+    },
+    {
+      "t": 34.71599507331848,
+      "lat_err": 0.42307210142435553,
+      "idx": 19
+    },
+    {
+      "t": 51.72469353675842,
+      "lat_err": -0.43022667488633193,
+      "idx": 789
+    },
+    {
+      "t": 59.26245403289795,
+      "lat_err": 0.4198136111806474,
+      "idx": 23
+    },
+    {
+      "t": 66.23034930229187,
+      "lat_err": -0.3583278349203056,
+      "idx": 75
+    },
+    {
+      "t": 71.11173415184021,
+      "lat_err": 0.6294707957013419,
+      "idx": 83
+    }
+  ],
+  "depart_over_0_6_m": 2,
+  "max_lat_err_seen": 1.4703594753918108,
+  "ghost_avoid_events": 2,
+  "plan_vs_rollout_gap": {
+    "n": 955,
+    "mean": -0.062347981169600566,
+    "max": 0.6179886673044781
+  },
+  "rollout_enabled": true,
+  "scan_ms_max": 205.2762508392334,
+  "plan_ms_max": 163.79189491271973,
+  "align": {
+    "frames": 1115,
+    "applied_frac": 0.3327354260089686,
+    "quality_mean": 0.2327590340398619,
+    "abs_dx_mean": 0.12396860986547317,
+    "abs_dy_mean": 0.058856502242151845,
+    "abs_dyaw_mean": 0.04064213004484271,
+    "abs_dx_max": 0.15,
+    "abs_dyaw_max": 0.0873,
+    "yaw_sigma_mean": 0.06934319420115505
+  },
+  "tracks_seen": 45,
+  "lat_err_max_m": 1.4703594753918108,
+  "lat_err_mean_m": 0.7130978751825907,
+  "loc_err_samples": 1402,
+  "loc_err_mean_m": 0.9963945477157142,
+  "loc_err_max_m": 3.3806940632210343,
+  "loc_err_yaw_mean_rad": 0.7224401776230847,
+  "loc_err_yaw_max_rad": 3.1401112863779175,
+  "tf_watch": {
+    "odom -> base_link": {
+      "count": 25617,
+      "last": 218.908,
+      "bad": 0
+    },
+    "map -> odom": {
+      "count": 216,
+      "last": 163.696,
+      "bad": 0
+    }
+  },
+  "scan_hz": 7.800995687922736,
+  "scan_count": 1209,
+  "odom_count": 27183,
+  "odom_topic": "/odom",
+  "limo_status_count": 0,
+  "gt_count": 27137,
+  "gt_topic": "/odom",
+  "lidar_mount": {
+    "x": 0.1236,
+    "y": 0.0,
+    "from_tf": true
+  },
+  "events": [
+    {
+      "t": 0.0,
+      "msg": "lidar frame \"laser_link\" at base_link + (0.1236, 0.0000) m from /tf_static"
+    },
+    {
+      "t": 1.5057456493377686,
+      "msg": "rejoin recovery armed: first join at 0.115 m"
+    },
+    {
+      "t": 3.1614859104156494,
+      "msg": "static tracks 1 (nearest 2.77 m), dynamic 0, align q 0.20"
+    },
+    {
+      "t": 3.1805999279022217,
+      "msg": "obstacle idx 94-96: pass right offset -0.70 m, obstacle clearance 0.217 m (plan 0.213 m), wall clearance 0.050 m, feasible=True [rollout], speed cap 0.62"
+    },
+    {
+      "t": 5.2115843296051025,
+      "msg": "static tracks 1 (nearest 1.43 m), dynamic 0, align q 0.41"
+    },
+    {
+      "t": 5.908252000808716,
+      "msg": "REJOIN: lateral error -0.352 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 6.367035150527954,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 6.49406886100769,
+      "msg": "dynamic track 1 (rival-sized): clearance 0.319 m at t+2.00 s -> follow"
+    },
+    {
+      "t": 6.829454183578491,
+      "msg": "obstacle idx 95-97: pass left offset +0.56 m, obstacle clearance 0.002 m (plan 0.092 m), wall clearance 0.100 m, feasible=False [rollout], speed cap 0.30"
+    },
+    {
+      "t": 7.390262603759766,
+      "msg": "static tracks 1 (nearest 0.76 m), dynamic 0, align q 0.27"
+    },
+    {
+      "t": 7.779515027999878,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 7.780269622802734,
+      "msg": "dynamic track 1 (rival-sized): clearance -0.233 m at t+2.00 s -> follow"
+    },
+    {
+      "t": 7.982218980789185,
+      "msg": "obstacle idx 92-95: pass left offset +0.56 m, obstacle clearance 0.005 m (plan 0.107 m), wall clearance 0.100 m, feasible=False [rollout], speed cap 0.31"
+    },
+    {
+      "t": 9.434989213943481,
+      "msg": "static tracks 1 (nearest 0.42 m), dynamic 0, align q 0.36"
+    },
+    {
+      "t": 9.858031511306763,
+      "msg": "REJOIN: back on the path at -0.131 m after 3.9 s"
+    },
+    {
+      "t": 11.485194444656372,
+      "msg": "static tracks 2 (nearest 0.32 m), dynamic 0, align q 0.74"
+    },
+    {
+      "t": 11.64275312423706,
+      "msg": "REJOIN: lateral error 0.376 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 13.2402925491333,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 13.322162389755249,
+      "msg": "obstacle idx 84-91: pass right offset -0.04 m, obstacle clearance 0.053 m (plan 0.358 m), wall clearance 0.000 m, feasible=False [rollout], speed cap 0.38"
+    },
+    {
+      "t": 13.440701246261597,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 13.541969060897827,
+      "msg": "static tracks 2 (nearest 0.43 m), dynamic 3, align q 0.01"
+    },
+    {
+      "t": 13.685537338256836,
+      "msg": "obstacle idx 84-100: pass right offset -0.64 m, obstacle clearance 0.115 m (plan 0.342 m), wall clearance 0.000 m, feasible=False [rollout], speed cap 0.47"
+    },
+    {
+      "t": 14.22854208946228,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 14.310863256454468,
+      "msg": "obstacle idx 76-95: pass right offset -0.04 m, obstacle clearance 0.107 m (plan 0.347 m), wall clearance 0.000 m, feasible=False [rollout], speed cap 0.46"
+    },
+    {
+      "t": 14.314297437667847,
+      "msg": "map -> base_link is 0.54 s old, holding stop"
+    },
+    {
+      "t": 14.681878328323364,
+      "msg": "dynamic track 1 (unknown): clearance 0.125 m at t+2.00 s -> stop"
+    },
+    {
+      "t": 15.608370780944824,
+      "msg": "static tracks 7 (nearest 0.35 m), dynamic 0, align q 0.16"
+    },
+    {
+      "t": 15.696338415145874,
+      "msg": "map -> base_link is 0.68 s old, holding stop"
+    },
+    {
+      "t": 16.05782127380371,
+      "msg": "STUCK: no progress for 3.0 s, reversing 0.50 m steering right (attempt 1/3, 1.21 m clear behind from the trail)"
+    },
+    {
+      "t": 16.644517421722412,
+      "msg": "dynamic track 1 (rival-sized): clearance 0.100 m at t+2.00 s -> stop"
+    },
+    {
+      "t": 17.484909296035767,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 17.635393381118774,
+      "msg": "static tracks 5 (nearest 0.53 m), dynamic 4, align q 0.20"
+    },
+    {
+      "t": 17.75130319595337,
+      "msg": "obstacle idx 88-101: pass right offset -0.04 m, obstacle clearance 0.003 m (plan 0.019 m), wall clearance 0.000 m, feasible=False [rollout], speed cap 0.30"
+    },
+    {
+      "t": 17.754105806350708,
+      "msg": "dynamic track 11 (rival-sized): clearance -0.221 m at t+2.00 s -> stop"
+    },
+    {
+      "t": 17.821244478225708,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 18.007601499557495,
+      "msg": "obstacle idx 92-102: pass right offset -0.68 m, obstacle clearance 0.004 m (plan 0.035 m), wall clearance 0.000 m, feasible=False [rollout], speed cap 0.31"
+    },
+    {
+      "t": 19.070515155792236,
+      "msg": "reverse finished after 0.37 m, re-planning and restarting"
+    },
+    {
+      "t": 19.431380033493042,
+      "msg": "map -> base_link is 0.52 s old, holding stop"
+    },
+    {
+      "t": 19.683359622955322,
+      "msg": "static tracks 4 (nearest 0.66 m), dynamic 5, align q 0.21"
+    },
+    {
+      "t": 20.527637004852295,
+      "msg": "dynamic track 11 (rival-sized): clearance 0.211 m at t+1.75 s -> slow"
+    },
+    {
+      "t": 20.67839527130127,
+      "msg": "map -> base_link is 0.69 s old, holding stop"
+    },
+    {
+      "t": 21.49305748939514,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 21.4937481880188,
+      "msg": "dynamic track 11 (rival-sized): clearance 0.259 m at t+0.25 s -> follow"
+    },
+    {
+      "t": 21.722055196762085,
+      "msg": "static tracks 4 (nearest 0.60 m), dynamic 1, align q 0.23"
+    },
+    {
+      "t": 21.918180465698242,
+      "msg": "obstacle idx 92-110: pass right offset -0.44 m, obstacle clearance 0.004 m (plan 0.024 m), wall clearance 0.050 m, feasible=False [rollout], speed cap 0.31"
+    },
+    {
+      "t": 22.020267486572266,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 22.182720184326172,
+      "msg": "obstacle idx 86-111: pass left offset +0.36 m, obstacle clearance 0.002 m (plan 0.029 m), wall clearance 0.050 m, feasible=False [rollout], speed cap 0.30"
+    },
+    {
+      "t": 22.265782117843628,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 22.552229404449463,
+      "msg": "dynamic track 11 (rival-sized): clearance 0.103 m at t+1.75 s -> stop"
+    },
+    {
+      "t": 23.78940773010254,
+      "msg": "static tracks 4 (nearest 0.78 m), dynamic 3, align q 0.14"
+    },
+    {
+      "t": 23.822345733642578,
+      "msg": "obstacle idx 85-103: pass right offset -0.12 m, obstacle clearance 0.006 m (plan 0.269 m), wall clearance 0.000 m, feasible=False [rollout], speed cap 0.31"
+    },
+    {
+      "t": 24.3216335773468,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 25.34606671333313,
+      "msg": "STUCK: no progress for 3.0 s, reversing 0.50 m steering right (attempt 2/3, 1.11 m clear behind from the map)"
+    },
+    {
+      "t": 25.834556102752686,
+      "msg": "static tracks 4 (nearest 0.62 m), dynamic 0, align q 0.24"
+    },
+    {
+      "t": 27.66496253013611,
+      "msg": "reverse finished after 0.51 m, re-planning and restarting"
+    },
+    {
+      "t": 27.88244342803955,
+      "msg": "static tracks 4 (nearest 1.12 m), dynamic 1, align q 0.10"
+    },
+    {
+      "t": 28.245650053024292,
+      "msg": "obstacle idx 85-92: pass left offset +0.28 m, obstacle clearance 0.252 m (plan 0.191 m), wall clearance 0.150 m, feasible=False [rollout], speed cap 0.67"
+    },
+    {
+      "t": 28.311711072921753,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 28.312562704086304,
+      "msg": "dynamic track 21 (obstacle-sized): clearance 0.325 m at t+0.00 s -> follow"
+    },
+    {
+      "t": 29.316965579986572,
+      "msg": "REJOIN: back on the path at 0.138 m after 17.7 s"
+    },
+    {
+      "t": 29.923145294189453,
+      "msg": "static tracks 4 (nearest 1.09 m), dynamic 1, align q 0.39"
+    },
+    {
+      "t": 31.987120866775513,
+      "msg": "static tracks 4 (nearest 0.53 m), dynamic 0, align q 0.06"
+    },
+    {
+      "t": 32.19949769973755,
+      "msg": "obstacle idx 99-105: pass left offset +0.00 m, obstacle clearance 0.328 m (plan 0.028 m), wall clearance 0.250 m, feasible=False [rollout], speed cap 0.78"
+    },
+    {
+      "t": 32.19950485229492,
+      "msg": "obstacle idx 155-164: pass right offset -0.84 m, obstacle clearance 0.328 m (plan 0.309 m), wall clearance 0.250 m, feasible=True [rollout], speed cap 0.78"
+    },
+    {
+      "t": 32.360931158065796,
+      "msg": "REJOIN: lateral error -1.470 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 32.72008275985718,
+      "msg": "REJOIN: back on the path at -0.075 m after 0.4 s"
+    },
+    {
+      "t": 32.886470794677734,
+      "msg": "dynamic track 4 (obstacle-sized): clearance 0.348 m at t+0.00 s -> slow"
+    },
+    {
+      "t": 32.88921046257019,
+      "msg": "map -> base_link is 0.51 s old, holding stop"
+    },
+    {
+      "t": 33.44547080993652,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 33.92307496070862,
+      "msg": "obstacle idx 105-111: pass left offset +0.04 m, obstacle clearance 0.316 m (plan 0.327 m), wall clearance 0.000 m, feasible=False [rollout], speed cap 0.76"
+    },
+    {
+      "t": 34.02170658111572,
+      "msg": "static tracks 5 (nearest 2.67 m), dynamic 0, align q 0.34"
+    },
+    {
+      "t": 34.663965940475464,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 34.71603274345398,
+      "msg": "REJOIN: lateral error 0.423 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 36.0734703540802,
+      "msg": "static tracks 5 (nearest 2.91 m), dynamic 0, align q 0.70"
+    },
+    {
+      "t": 38.123053550720215,
+      "msg": "static tracks 5 (nearest 3.66 m), dynamic 0, align q 0.60"
+    },
+    {
+      "t": 39.92129445075989,
+      "msg": "STUCK: no progress for 3.0 s, reversing 0.50 m steering left (attempt 3/3, 1.11 m clear behind from the map)"
+    },
+    {
+      "t": 40.175209522247314,
+      "msg": "static tracks 5 (nearest 4.42 m), dynamic 0, align q 0.56"
+    },
+    {
+      "t": 42.21716833114624,
+      "msg": "static tracks 4 (nearest 5.10 m), dynamic 0, align q 0.65"
+    },
+    {
+      "t": 42.92221426963806,
+      "msg": "reverse finished after 0.41 m, re-planning and restarting"
+    },
+    {
+      "t": 44.27593183517456,
+      "msg": "static tracks 4 (nearest 5.21 m), dynamic 0, align q 0.52"
+    },
+    {
+      "t": 46.32697558403015,
+      "msg": "static tracks 3 (nearest 5.00 m), dynamic 0, align q 0.37"
+    },
+    {
+      "t": 48.375438928604126,
+      "msg": "static tracks 3 (nearest 4.77 m), dynamic 0, align q 0.30"
+    },
+    {
+      "t": 50.41660499572754,
+      "msg": "static tracks 2 (nearest 4.66 m), dynamic 0, align q 0.31"
+    },
+    {
+      "t": 50.92958974838257,
+      "msg": "REJOIN: back on the path at 0.143 m after 16.2 s"
+    },
+    {
+      "t": 51.724714279174805,
+      "msg": "REJOIN: lateral error -0.430 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 52.46960163116455,
+      "msg": "static tracks 2 (nearest 5.09 m), dynamic 0, align q 0.42"
+    },
+    {
+      "t": 54.523799419403076,
+      "msg": "static tracks 2 (nearest 4.67 m), dynamic 0, align q 0.25"
+    },
+    {
+      "t": 56.56792688369751,
+      "msg": "static tracks 2 (nearest 3.94 m), dynamic 0, align q 0.23"
+    },
+    {
+      "t": 58.52791976928711,
+      "msg": "REJOIN: back on the path at -0.125 m after 6.8 s"
+    },
+    {
+      "t": 59.26247477531433,
+      "msg": "REJOIN: lateral error 0.420 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 63.02804923057556,
+      "msg": "REJOIN: back on the path at 0.134 m after 3.8 s"
+    },
+    {
+      "t": 63.60387444496155,
+      "msg": "static tracks 1 (nearest 2.69 m), dynamic 0, align q 0.22"
+    },
+    {
+      "t": 63.63732647895813,
+      "msg": "obstacle idx 95-97: pass right offset -0.72 m, obstacle clearance 0.132 m (plan 0.135 m), wall clearance 0.050 m, feasible=False [rollout], speed cap 0.49"
+    },
+    {
+      "t": 65.65018606185913,
+      "msg": "static tracks 1 (nearest 1.35 m), dynamic 0, align q 0.55"
+    },
+    {
+      "t": 66.23039269447327,
+      "msg": "REJOIN: lateral error -0.358 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 67.71123313903809,
+      "msg": "static tracks 1 (nearest 0.84 m), dynamic 0, align q 0.24"
+    },
+    {
+      "t": 69.14816617965698,
+      "msg": "REJOIN: back on the path at -0.146 m after 2.9 s"
+    },
+    {
+      "t": 69.75932502746582,
+      "msg": "static tracks 1 (nearest 0.31 m), dynamic 0, align q 0.14"
+    },
+    {
+      "t": 71.11175465583801,
+      "msg": "REJOIN: lateral error 0.629 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 71.6820969581604,
+      "msg": "dynamic track 39 (unknown): clearance 0.328 m at t+0.25 s -> slow"
+    },
+    {
+      "t": 71.8790271282196,
+      "msg": "static tracks 5 (nearest 0.63 m), dynamic 1, align q 0.29"
+    },
+    {
+      "t": 72.21605181694031,
+      "msg": "map -> base_link is 0.55 s old, holding stop"
+    },
+    {
+      "t": 73.27360415458679,
+      "msg": "map -> base_link is 0.58 s old, holding stop"
+    },
+    {
+      "t": 73.60312342643738,
+      "msg": "dynamic track 38 (unknown): clearance -0.168 m at t+2.00 s -> stop"
+    },
+    {
+      "t": 73.99959897994995,
+      "msg": "static tracks 5 (nearest 0.81 m), dynamic 2, align q 0.25"
+    },
+    {
+      "t": 74.4968638420105,
+      "msg": "map -> base_link is 0.50 s old, holding stop"
+    },
+    {
+      "t": 74.74194002151489,
+      "msg": "dynamic track 38 (obstacle-sized): clearance 0.167 m at t+2.00 s -> stop"
+    },
+    {
+      "t": 75.28077554702759,
+      "msg": "STUCK: no progress for 3.0 s and 3 recovery attempts already used, not reversing again"
+    },
+    {
+      "t": 75.81816911697388,
+      "msg": "dynamic track 38 (obstacle-sized): clearance 0.275 m at t+1.75 s -> follow"
+    },
+    {
+      "t": 75.92364239692688,
+      "msg": "map -> base_link is 0.60 s old, holding stop"
+    },
+    {
+      "t": 76.03670811653137,
+      "msg": "static tracks 5 (nearest 0.84 m), dynamic 1, align q 0.24"
+    },
+    {
+      "t": 77.01336884498596,
+      "msg": "dynamic track 38 (obstacle-sized): clearance 0.324 m at t+2.00 s -> slow"
+    },
+    {
+      "t": 77.11886620521545,
+      "msg": "map -> base_link is 0.52 s old, holding stop"
+    },
+    {
+      "t": 77.98651385307312,
+      "msg": "dynamic track 38 (obstacle-sized): clearance 0.277 m at t+1.75 s -> slow"
+    },
+    {
+      "t": 78.08270955085754,
+      "msg": "static tracks 5 (nearest 0.71 m), dynamic 1, align q 0.15"
+    },
+    {
+      "t": 80.13592410087585,
+      "msg": "static tracks 6 (nearest 0.68 m), dynamic 0, align q 0.15"
+    },
+    {
+      "t": 80.3371901512146,
+      "msg": "STUCK: no progress for 3.1 s and 3 recovery attempts already used, not reversing again"
+    },
+    {
+      "t": 81.1297881603241,
+      "msg": "map -> base_link is 0.55 s old, holding stop"
+    },
+    {
+      "t": 82.26349830627441,
+      "msg": "static tracks 6 (nearest 0.71 m), dynamic 0, align q 0.16"
+    },
+    {
+      "t": 82.41732263565063,
+      "msg": "map -> base_link is 0.60 s old, holding stop"
+    },
+    {
+      "t": 83.68634533882141,
+      "msg": "map -> base_link is 0.62 s old, holding stop"
+    },
+    {
+      "t": 84.42187643051147,
+      "msg": "static tracks 6 (nearest 0.78 m), dynamic 0, align q 0.16"
+    },
+    {
+      "t": 84.96559238433838,
+      "msg": "map -> base_link is 0.64 s old, holding stop"
+    },
+    {
+      "t": 85.47814130783081,
+      "msg": "STUCK: no progress for 3.0 s and 3 recovery attempts already used, not reversing again"
+    },
+    {
+      "t": 86.46536040306091,
+      "msg": "map -> base_link is 0.60 s old, holding stop"
+    },
+    {
+      "t": 86.66325998306274,
+      "msg": "static tracks 6 (nearest 0.79 m), dynamic 0, align q 0.12"
+    },
+    {
+      "t": 87.749431848526,
+      "msg": "map -> base_link is 0.62 s old, holding stop"
+    },
+    {
+      "t": 88.6957836151123,
+      "msg": "static tracks 6 (nearest 0.79 m), dynamic 0, align q 0.13"
+    },
+    {
+      "t": 88.83654260635376,
+      "msg": "map -> base_link is 0.57 s old, holding stop"
+    },
+    {
+      "t": 90.48563241958618,
+      "msg": "STUCK: no progress for 3.1 s and 3 recovery attempts already used, not reversing again"
+    },
+    {
+      "t": 90.7093460559845,
+      "msg": "static tracks 6 (nearest 0.79 m), dynamic 0, align q 0.12"
+    },
+    {
+      "t": 91.20220375061035,
+      "msg": "map -> base_link is 0.69 s old, holding stop"
+    },
+    {
+      "t": 92.80439043045044,
+      "msg": "map -> base_link is 0.61 s old, holding stop"
+    },
+    {
+      "t": 92.93703556060791,
+      "msg": "static tracks 6 (nearest 0.79 m), dynamic 0, align q 0.13"
+    },
+    {
+      "t": 93.95931220054626,
+      "msg": "map -> base_link is 0.55 s old, holding stop"
+    },
+    {
+      "t": 94.99115109443665,
+      "msg": "static tracks 6 (nearest 0.79 m), dynamic 0, align q 0.12"
+    },
+    {
+      "t": 95.65373015403748,
+      "msg": "STUCK: no progress for 3.0 s and 3 recovery attempts already used, not reversing again"
+    },
+    {
+      "t": 95.83169269561768,
+      "msg": "map -> base_link is 0.53 s old, holding stop"
+    },
+    {
+      "t": 97.03430247306824,
+      "msg": "static tracks 3 (nearest 0.80 m), dynamic 0, align q 0.12"
+    },
+    {
+      "t": 99.08242630958557,
+      "msg": "static tracks 3 (nearest 0.80 m), dynamic 0, align q 0.11"
+    },
+    {
+      "t": 100.7663779258728,
+      "msg": "STUCK: no progress for 3.0 s and 3 recovery attempts already used, not reversing again"
+    },
+    {
+      "t": 101.13396644592285,
+      "msg": "static tracks 3 (nearest 0.80 m), dynamic 0, align q 0.11"
+    },
+    {
+      "t": 103.18280124664307,
+      "msg": "static tracks 2 (nearest 0.80 m), dynamic 0, align q 0.12"
+    },
+    {
+      "t": 105.22876334190369,
+      "msg": "static tracks 2 (nearest 0.80 m), dynamic 0, align q 0.12"
+    },
+    {
+      "t": 105.89677023887634,
+      "msg": "STUCK: no progress for 3.0 s and 3 recovery attempts already used, not reversing again"
+    },
+    {
+      "t": 107.28147912025452,
+      "msg": "static tracks 2 (nearest 0.80 m), dynamic 0, align q 0.13"
+    },
+    {
+      "t": 109.327716588974,
+      "msg": "static tracks 2 (nearest 0.80 m), dynamic 0, align q 0.12"
+    },
+    {
+      "t": 110.950843334198,
+      "msg": "STUCK: no progress for 3.0 s and 3 recovery attempts already used, not reversing again"
+    },
+    {
+      "t": 111.37861013412476,
+      "msg": "static tracks 2 (nearest 0.80 m), dynamic 0, align q 0.11"
+    },
+    {
+      "t": 113.42777180671692,
+      "msg": "static tracks 2 (nearest 0.80 m), dynamic 0, align q 0.12"
+    },
+    {
+      "t": 115.47715282440186,
+      "msg": "static tracks 2 (nearest 0.80 m), dynamic 0, align q 0.12"
+    },
+    {
+      "t": 116.01251339912415,
+      "msg": "STUCK: no progress for 3.1 s and 3 recovery attempts already used, not reversing again"
+    },
+    {
+      "t": 117.52667808532715,
+      "msg": "static tracks 2 (nearest 0.79 m), dynamic 0, align q 0.12"
+    },
+    {
+      "t": 119.57491898536682,
+      "msg": "static tracks 2 (nearest 0.80 m), dynamic 0, align q 0.13"
+    },
+    {
+      "t": 121.0591471195221,
+      "msg": "STUCK: no progress for 3.1 s and 3 recovery attempts already used, not reversing again"
+    },
+    {
+      "t": 121.61397647857666,
+      "msg": "static tracks 2 (nearest 0.80 m), dynamic 0, align q 0.13"
+    },
+    {
+      "t": 123.67078232765198,
+      "msg": "static tracks 2 (nearest 0.80 m), dynamic 0, align q 0.12"
+    },
+    {
+      "t": 125.713130235672,
+      "msg": "static tracks 2 (nearest 0.80 m), dynamic 0, align q 0.13"
+    },
+    {
+      "t": 126.06039786338806,
+      "msg": "STUCK: no progress for 3.1 s and 3 recovery attempts already used, not reversing again"
+    },
+    {
+      "t": 127.76597261428833,
+      "msg": "static tracks 2 (nearest 0.80 m), dynamic 0, align q 0.13"
+    },
+    {
+      "t": 129.81484961509705,
+      "msg": "static tracks 2 (nearest 0.80 m), dynamic 0, align q 0.11"
+    },
+    {
+      "t": 131.12759160995483,
+      "msg": "STUCK: no progress for 3.1 s and 3 recovery attempts already used, not reversing again"
+    },
+    {
+      "t": 131.86714839935303,
+      "msg": "static tracks 2 (nearest 0.79 m), dynamic 0, align q 0.13"
+    },
+    {
+      "t": 133.9190742969513,
+      "msg": "static tracks 2 (nearest 0.80 m), dynamic 0, align q 0.13"
+    },
+    {
+      "t": 135.96517634391785,
+      "msg": "static tracks 2 (nearest 0.79 m), dynamic 0, align q 0.13"
+    },
+    {
+      "t": 136.16481184959412,
+      "msg": "STUCK: no progress for 3.1 s and 3 recovery attempts already used, not reversing again"
+    },
+    {
+      "t": 138.01626920700073,
+      "msg": "static tracks 2 (nearest 0.80 m), dynamic 0, align q 0.12"
+    },
+    {
+      "t": 140.05895280838013,
+      "msg": "static tracks 2 (nearest 0.80 m), dynamic 0, align q 0.12"
+    },
+    {
+      "t": 141.26489210128784,
+      "msg": "STUCK: no progress for 3.1 s and 3 recovery attempts already used, not reversing again"
+    },
+    {
+      "t": 142.11322569847107,
+      "msg": "static tracks 2 (nearest 0.80 m), dynamic 0, align q 0.12"
+    },
+    {
+      "t": 144.16332030296326,
+      "msg": "static tracks 2 (nearest 0.80 m), dynamic 0, align q 0.12"
+    },
+    {
+      "t": 146.209707736969,
+      "msg": "static tracks 2 (nearest 0.79 m), dynamic 0, align q 0.12"
+    },
+    {
+      "t": 146.27191162109375,
+      "msg": "STUCK: no progress for 3.1 s and 3 recovery attempts already used, not reversing again"
+    },
+    {
+      "t": 148.2609875202179,
+      "msg": "static tracks 2 (nearest 0.80 m), dynamic 0, align q 0.13"
+    },
+    {
+      "t": 150.3045756816864,
+      "msg": "static tracks 2 (nearest 0.80 m), dynamic 0, align q 0.13"
+    },
+    {
+      "t": 151.27371525764465,
+      "msg": "stalled: no movement for 60 s"
+    }
+  ],
+  "samples": 1402
+}

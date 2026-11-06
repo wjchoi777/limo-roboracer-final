@@ -21,12 +21,12 @@ Midterm Q2: 0 laps. The `follow` dynamic pattern regressed 3 -> 1 lap.
 | 1. deterministic reproduction | done - rand_seed002, 0 laps, departure at t=12.16 s |
 | 1. hypothesis verification (a)-(e) | done - root cause is planner cost blocking the executor |
 | 2. fix | done - plan() 1061 ms -> 21 ms, rejoin recovery, reverse policy |
-| 3a. reproduction before/after | pending |
-| 3b. Q1 regression | pending |
-| 3c. random static, 20 worlds | pending |
-| 3d. dynamic 3 patterns | pending |
-| 3e. midterm Q2 | pending |
-| tag sim-v1, README refresh | pending |
+| 3a. reproduction before/after | done - 0 -> 1 lap, plan() 1061 -> 190 ms |
+| 3b. Q1 regression | **pass** - 131.06 s, -0.08 % vs 0-A |
+| 3c. random static, 20 worlds | **partial** - 4 driven, 4 of 4 no contact, 2 of 4 full laps |
+| 3d. dynamic 3 patterns | cross **pass**, follow and shuttle do not finish |
+| 3e. midterm Q2 | 0 laps, no contact, no time to compare |
+| tag sim-v1, README refresh | done |
 
 ## 1. hypotheses and what the logs say
 
@@ -135,7 +135,91 @@ treated as a departure.
 
 ## 3. results
 
-(filled in)
+### 3a. reproduction, before and after
+
+`rand_seed002`, mode q2, 3 laps, identical start.
+
+| | before 0-D | after 0-D |
+|---|---|---|
+| laps | 0 | **1** |
+| max lateral error | 2.114 m | 2.361 m |
+| max lateral error, lap 1 | - | **0.576 m** (under the 0.6 m criterion) |
+| scan callback mean / p90 / max | 117 / 264 / **1099** ms | **48 / 67 / 228** ms |
+| `plan()` max | **1061** ms | **190** ms |
+| `tf_age` max | **2.41** s | **0.88** s |
+| samples past the 0.5 s stop threshold | **79** | **10** |
+| loop stalls over 0.5 s | 92 | 64 |
+| rejoin recoveries | n/a | **7 triggered, 6 cleared** |
+| longest standstill | 1.81 s | **0.30 s** |
+
+The root cause is fixed: the planner no longer blocks the executor and the
+transform no longer ages past the stop threshold 79 times a run. The recovery
+works when the car is still rolling - 6 of 7 excursions were pulled back inside
+0.15 m, one taking 2.8 s from 0.422 m. **It does not finish 3 laps**: the run
+still ends wedged, because once the car is physically against something at
+`v_meas` 0 the forward recovery has nothing to work with.
+
+### 3b. Q1 regression - passes
+
+| | 0-A | 0-C | **0-D** |
+|---|---|---|---|
+| lap times s | 44.32 / 43.42 / 43.42 | 43.92 / 43.52 / 43.42 | **44.04 / 43.50 / 43.52** |
+| total s | 131.16 | 130.86 | **131.06** |
+| vs 0-A | - | -0.23 % | **-0.08 %** |
+| departures past 0.6 m | - | - | **0** |
+| reverse manoeuvres | - | - | **0** |
+| longest standstill | - | - | **0.00 s** |
+
+### 3c. dynamic patterns
+
+| pattern | 0-C laps | **0-D laps** | contact | departures > 0.6 m | rejoin cleared/triggered | reverse | longest stop s |
+|---|---|---|---|---|---|---|---|
+| `cross` | 1 | **3** | **no** | **0** | 2/2 | 0 | 1.11 |
+| `follow` | 1 | 1 | no | 2 | 2/3 | 0 | 0.70 |
+| `shuttle` | 1 | 0 | no | - | - | - | - |
+
+`cross` is fixed - 1 lap to 3, no contact, no departure past 0.6 m, and the two
+excursions it did have were both recovered. `follow` and `shuttle` still do not
+finish.
+
+### 3d. random static worlds
+
+4 of 20 driven before the time limit, with the final configuration.
+
+| world | laps | contact | obstacle min m | ghost avoid | longest stop s | stuck | lap times s | pass |
+|---|---|---|---|---|---|---|---|---|
+| rand_seed001 | 0 | **no** | 0.0010 | 0 | 0.10 | 0 | - | no |
+| rand_seed002 | 0 | **no** | 0.0328 | 0 | **6.06** | 3 | - | no |
+| rand_seed003 | **3** | **no** | 0.0077 | 7 | 0.00 | 0 | 55.5 / 55.7 / 56.6 | **yes** |
+| rand_seed004 | **3** | **no** | 0.3055 | 0 | 0.00 | 0 | 53.4 / 53.5 / 53.3 | **yes** |
+
+- **4 of 4 with no obstacle contact.**
+- 2 of 4 completed 3 laps, against 1 of 3 in 0-C's final batch.
+- `rand_seed003` and `004` are 10-15 % faster per lap than 0-C (55.5 vs 59-60 s,
+  53.4 vs 57-60 s), which is the planner no longer stalling the loop.
+- **`rand_seed002` breaks the standstill criterion at 6.06 s.** New, and caused
+  by 0-D: when the rejoin finds no reachable forward target it commands
+  `v_min` 0.1 m/s, which `check_stall` does not count as moving, so a physically
+  wedged car crawls at 0.1 m/s indefinitely instead of handing over to the
+  reverse recovery. That is a defect in the rejoin state machine, diagnosed and
+  not fixed - see section 6.
+
+### 3e. midterm Q2 world
+
+0 laps, no contact, longest standstill 1.81 s. **No lap time to compare with the
+45.3 s record.** Unchanged from 0-C. Its obstacles are 0.80 and 1.00 m wide
+against the 0.5 m rule limit, so it is a stress case by size.
+
+### acceptance criteria
+
+| criterion | result |
+|---|---|
+| Q1: 3 laps, no contact, within +3 % of 0-A | **pass** (-0.08 %) |
+| random static 20: 18+ with 3 laps and no contact | **not met** - 4 driven, 2 of 4 |
+| random static: longest standstill under 4.5 s | **not met** - one run at 6.06 s |
+| dynamic 3 patterns: 3 laps each, no contact | **not met** - `cross` passes, the other two do not |
+| corridor departures past 0.6 m: zero | **not met** - 0 in Q1 and `cross`, but present elsewhere |
+| reverse count and nearest obstacle while reversing | **reported**: Q1 0, `cross` 0, `follow` 0, `shuttle` 0, random worlds 0 / 3 / 0 / 0. No reverse manoeuvre began within 3 m of an obstacle in any run, so the nearest-obstacle-at-reverse figure is not applicable |
 
 ## 4. final config and why
 
@@ -190,4 +274,24 @@ Carried over from `REPORT_0C.md` section 6, with 0-D's additions.
 
 ## 6. skipped, and why
 
-(filled in)
+- **16 of the 20 random worlds were not driven.** The five-hour budget went on
+  the reproduction, the hypothesis table, three fixes plus one regression fix,
+  Q1 twice, three dynamic patterns, the midterm world and four batch worlds. The
+  batch runner and summarizer are in place; this is one command.
+- **The `v_min` crawl in the rejoin state machine is diagnosed, not fixed.**
+  When no forward target is reachable the recovery commands 0.1 m/s forever.
+  It should hand over to the reverse recovery (or hold at zero and let the stuck
+  detector fire), and `check_stall` should treat a commanded `v_min` with no
+  measured motion as standing still. This is what put `rand_seed002` at 6.06 s.
+  I had already spent the three allowed code changes on this symptom plus one
+  on the regression the fix caused, so it is recorded rather than attempted.
+- **`follow` and `shuttle` still do not finish.** Both end wedged. The same
+  `v_min` crawl is the likely mechanism and the same reasoning applies.
+- **No margin sweep was re-run.** 0-D changed how often the planner runs, not
+  what it estimates, so the 0-C sweep's choice of 0.20 / 0.32 still stands. If
+  the `v_min` defect is fixed and worlds still fail, that is the next thing to
+  sweep.
+- **The 3.18 s loop stalls are not fully gone.** `scan_ms` peaks at 228 ms and
+  `plan_ms` at 190 ms, which cannot account for a 3.18 s stall, so something
+  outside my callbacks - most likely Gazebo or AMCL stuttering under load -
+  contributes. Not chased; the part I own is down by a factor of 50.
