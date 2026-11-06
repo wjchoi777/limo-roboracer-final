@@ -107,6 +107,11 @@ In another shell:
 python3 real/race/race_node_real.py --mode q1 --map-name track_real --laps 3
 ```
 
+Modes come from `race.modes` in the config. `q1` and `q3` are 1.0 m/s, `q2` is
+0.8 m/s with a lower lateral-acceleration limit, and **`race`** copies `q1` with
+`allow_reverse: false` - use it for the final, where reversing on a live circuit
+is not acceptable. `q1` to `q3` allow the reverse recovery.
+
 Then type `go` and press Enter. While running: `e` toggles the software
 emergency stop, `q` ends the run. `/race/estop` (std_msgs/Bool) does the same
 thing from another node.
@@ -121,19 +126,58 @@ lower lateral-acceleration limit, `q3` same as q1.
 
 Each run writes `race_raw.csv`, `race_node_real.json` and `race_node_real.md`
 with lap times, per-lap maximum lateral error and, in the simulator, the
-localization error against ground truth.
+localization error against ground truth. The summary also carries the scan and
+planner callback cost, the rejoin recovery count, how many times the lateral
+error went past 0.6 m, and every reverse manoeuvre with the clearance behind the
+car at the time.
+
+If the car is pushed off the racing line it recovers forwards first: past 0.35 m
+of lateral error it drops to 0.3 m/s, shortens its lookahead, ignores the
+avoidance offset and aims at the nearest path point ahead whose footprint is
+clear and that it can reach inside its turning limit. Reverse (0.5 m at
+0.2 m/s, along ground it has already driven) is only used when no forward target
+is reachable, and only in modes where `allow_reverse` is true.
 
 ## Simulator
 
+One simulator at a time, enforced by a lock. Never start Gazebo by hand while a
+batch is running - `run_sim.sh` takes `real/race/tools/sim_lock.sh` and releases
+it from a shell trap, and the batch and sweep runners go through the same
+harness.
+
 ```bash
-ros2 launch limo_car roboracer_sim.launch.py rviz:=false gui:=false
+bash real/race/tools/sim_lock.sh status            # free / held / stale
+
+# one run: restarts the simulator, brings up AMCL, optionally drives a mover
+WORLD=$PWD/real/race/sim_worlds/generated/rand_seed001.world \
+  bash real/race/tools/run_sim.sh myrun --mode q2 --laps 3 --stall-timeout 60
+
+# the whole generated set, tabulated
+python3 real/race/sim_worlds/batch_run.py --mode q2 --laps 3 --tag-prefix b1
+python3 real/race/sim_worlds/summarize.py --prefix b1
+
+# config candidates compared on a subset
+python3 real/race/sim_worlds/sweep.py --worlds <w1> <w2> --candidates B_wide E_wide_mild
+```
+
+Building the map in the simulator, if you need to redo it:
+
+```bash
 python3 complete/race_node.py                      # one slow lap to drive the mapping
 python3 real/race/mapping_real.py --sim --map-name sim_track --duration 120
-python3 real/race/localization/launch_amcl.py --sim --map-name sim_track --hold
-python3 real/race/race_node_real.py --sim --mode q1 --map-name sim_track --laps 3 --yes
-python3 real/race/tools/sim_obstacle_check.py --csv <logdir>/race_raw.csv \
-    --world worlds_q2/test_c_2obs_str_exit.world
 ```
+
+Measuring how close the car came to an obstacle, from Gazebo ground truth:
+
+```bash
+python3 real/race/tools/sim_obstacle_check.py --csv <logdir>/race_raw.csv \
+    --world <world> --map-name sim_track --body-length 0.19 --body-width 0.31
+```
+
+The body size differs between the simulator and the real car: Gazebo's collision
+box is 0.19 x 0.31 m, the real LIMO PRO is 0.322 x 0.220 m. `--sim` uses
+`body.sim_*` from the config automatically; the check tool needs it on the
+command line.
 
 In Gazebo `/cmd_vel` still goes through the course's `ackermann_twist_adapter`,
 unchanged. Driving `complete/race_node.py` to generate the mapping lap is a
