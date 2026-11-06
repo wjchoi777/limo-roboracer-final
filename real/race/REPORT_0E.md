@@ -169,11 +169,75 @@ The timer period is now sampled on entry.
 
 ## 4. results
 
+### 4a. Q1 regression
+
+| | 0-A | 0-D | **0-E (slowdown 1)** |
+|---|---|---|---|
+| lap times s | 44.32 / 43.42 / 43.42 | 44.04 / 43.50 / 43.52 | **43.92 / 43.62 / 43.52** |
+| total s | 131.16 | 131.06 | **131.05** |
+| vs 0-A | - | -0.08 % | **-0.08 %** |
+| departures past 0.6 m | - | 0 | **0** |
+| longest standstill | - | 0.00 s | **0.10 s** |
+| timer period max / tf age max | - | - | **0.138 s / 0.056 s** |
+
+**Passes**: 3 laps, no contact, 0.08 % faster than 0-A.
+
+At slowdown 5 the clean track was not re-run; the slowdown-5 evidence is the
+obstacle world in section 1b, which completed 3 laps.
+
+### 4b. dynamic patterns
+
+| pattern | 0-D laps | **0-E laps** | departures > 0.6 m | max lateral m | rejoin cleared/triggered | handovers | reverses | longest stop s | timer max s | tf age max s |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `cross` | 3 | **2** | 4 | 2.57 | 7/11 | 40 | 3 | 42.73 | 0.140 | 0.340 |
+| `follow` | 1 | **3** | 0 | 0.65 | 15/15 | 0 | 0 | 0.10 | 0.139 | 0.328 |
+| `shuttle` | 0 | **2** | 2 | 3.70 | 4/6 | 32 | 3 | 14.41 | 0.148 | 0.328 |
+
+**`follow` is a clean pass**: 3 laps, no contact, **zero departures past 0.6 m**,
+every one of its 15 recoveries cleared, no reverse needed, longest standstill
+0.10 s. It was 1 lap in 0-D.
+
+`cross` fell from 3 laps to 2 and `shuttle` rose from 0 to 2. Both still wedge,
+both still hit the handover path (40 handovers and 3 reverses on `cross`), and
+`cross`'s 42.73 s standstill is the honest measurement of a car that is stuck -
+0-D would have reported a fraction of that. Across all three the control timer
+holds 0.139-0.140 s and `tf_age` 0.328-0.340 s, so the loop is behaving even
+while the driving is not.
+
+### 4c. random static worlds
+
 (filled in)
 
 ## 5. to check on the real robot
 
-(filled in)
+Carried over from `REPORT_0D.md` section 5, with 0-E's additions.
+
+1. **The control rate is the first thing to measure.** In simulation the timer
+   period floors at 0.100 s because `/clock` is 10 Hz; on the robot there is no
+   `/clock` and `race.control.rate_hz` (30) is what you get, so the simulator has
+   **not** exercised the real rate. Read `tick_dt_max`, `tick_dt_p99` and
+   `tick_late` from the first run summary.
+2. **`--plan-slowdown` is the pre-flight test for the Orin.** Run one obstacle
+   lap at slowdown 5 on the robot's own map before trusting it: that is what
+   showed `tf_age` holding at 0.116 s with `plan()` at 2476 ms. If `tf_age` or
+   `plan_age_max` climb, the levers are `plan.budget_ms`, `plan.coarse_step_m`
+   and `rollout.rollout_candidates`.
+3. **`--threads 4` assumes four usable cores.** The Orin Nano has six, but Gazebo
+   is not competing for them on the robot while AMCL, Cartographer and the
+   driver are. If the control timer is late on the robot, try `--threads 6`
+   before touching the planner.
+4. **Python's GIL limits what threads can buy.** The planner is numpy-heavy but
+   not entirely; a long pure-Python stretch holds the GIL and the control thread
+   waits. The structure makes control independent of *waiting on* the planner,
+   not of the interpreter. If the Jetson cannot hold the loop even with a bounded
+   planner, the next step is a separate process, not more threads.
+5. **AMCL stalls for seconds under load** - 3.2 s between `/amcl_pose` messages
+   on this host while the real-time factor held at 0.94. On the robot AMCL has
+   less competition, but watch `amcl_ms` in the CSV; the plan-age gate and the
+   transform-age gate are what keep that from becoming a departure.
+6. **The standstill number is now honest and larger.** Anything that reports a
+   long standstill in simulation was already standing still in 0-D; do not read
+   0-E's bigger numbers as a regression.
 
 ## 6. skipped, and why
 
