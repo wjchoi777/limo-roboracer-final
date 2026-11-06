@@ -88,6 +88,7 @@ class RaceNodeReal(Node):
         self.ocfg = rc.get('obstacles', {})
         self.sck = rc.get('selfcheck', {})
         mode = rc.get('modes', {}).get(args.mode, {})
+        self.allow_reverse = bool(mode.get('allow_reverse', True))
 
         self.body_half = float(cfg.get('body', {}).get('half_width_plan_m', 0.155))
         self.speed_max = float(mode.get('speed_max', cfg.get('limits', {}).get('speed_max_mps', 1.0)))
@@ -190,6 +191,22 @@ class RaceNodeReal(Node):
             self.planner.attach_checker(self.checker)
         ac = o2.get('avoid_control', {})
         self.ld_min = float(ctl.get('lookahead_min_m', 0.12))
+        rj = o2.get('rejoin', {})
+        self.proj_back = int(rj.get('project_back_idx', 6))
+        self.proj_fwd = int(rj.get('project_forward_idx', 46))
+        self.rejoin_trigger = float(rj.get('trigger_lat_err_m', 0.35))
+        self.rejoin_clear = float(rj.get('clear_lat_err_m', 0.15))
+        self.rejoin_speed = float(rj.get('speed_mps', 0.3))
+        self.rejoin_ld = float(rj.get('lookahead_m', 0.22))
+        self.rejoin_search_m = float(rj.get('search_ahead_m', 3.0))
+        self.rejoin_horizon = float(rj.get('rollout_horizon_s', 2.5))
+        self.rejoin_margin = float(rj.get('footprint_clear_m', 0.03))
+        self.rejoin_state = 'off'
+        self.rejoin_events = []
+        self.rejoin_target = None
+        self.reverse_events = []
+        self.depart_events = []
+        self.max_lat_err_seen = 0.0
         self.av_ld_min = float(ac.get('lookahead_min_m', self.ld_min))
         self.av_ld_base = float(ac.get('lookahead_base_m', self.ld_base))
         self.av_ld_gain = float(ac.get('lookahead_gain', self.ld_gain))
@@ -701,9 +718,8 @@ class RaceNodeReal(Node):
         if globally:
             d = np.hypot(self.path_xy[:, 0] - pose[0], self.path_xy[:, 1] - pose[1])
             return int(np.argmin(d))
-        window = 40
-        lo = self.nearest_idx - window
-        idxs = (np.arange(lo, lo + 2 * window) % self.n_path)
+        lo = self.nearest_idx - self.proj_back
+        idxs = (np.arange(lo, lo + self.proj_back + self.proj_fwd) % self.n_path)
         d = np.hypot(self.path_xy[idxs, 0] - pose[0], self.path_xy[idxs, 1] - pose[1])
         return int(idxs[int(np.argmin(d))])
 
@@ -844,6 +860,7 @@ class RaceNodeReal(Node):
         self.last_prog_idx = idx
 
         if self.stuck_tick(now, pose):
+            self.lat_i = 0.0
             self.record(pose, age, 0.0, 0.0, self.kappa_prev, self.stuck_v_cmd)
             return
 
@@ -851,12 +868,14 @@ class RaceNodeReal(Node):
         lat_err = float((pose[0] - self.path_xy[idx, 0]) * nrm[0] +
                         (pose[1] - self.path_xy[idx, 1]) * nrm[1])
         head_err = rl.wrap(pose[2] - float(self.path_heading[idx]))
+        rejoin = self.rejoin_tick(now, pose, lat_err)
         self.lat_abs.append(abs(lat_err))
         self.lap_lat_abs.append(abs(lat_err))
 
         dt = 1.0 / self.rate_hz if self.last_ctl is None else max(1e-3, now - self.last_ctl)
         self.last_ctl = now
 
+        rejoining = self.rejoin_state != 'off'
         avoid_now = bool(self.avoiding) or self.dyn.get('action', 'none') != 'none'
         ld_base = self.av_ld_base if avoid_now else self.ld_base
         ld_gain = self.av_ld_gain if avoid_now else self.ld_gain
@@ -869,9 +888,14 @@ class RaceNodeReal(Node):
             v_ref = min(v_ref, max(float(dyn_cap_pre), self.v_min))
         v_ref = max(min(v_ref, self.speed_max), max(abs(self.v_meas), self.v_min))
         lookahead = max(ld_min, ld_base + ld_gain * v_ref)
+        if rejoining:
+            lookahead = self.rejoin_ld
         tgt = self.target_index(idx, lookahead)
-        tx = self.path_xy[tgt, 0] + self.path_normals[tgt, 0] * self.offset_full[tgt]
-        ty = self.path_xy[tgt, 1] + self.path_normals[tgt, 1] * self.offset_full[tgt]
+        if rejoining and rejoin and rejoin.get('reachable'):
+            tgt = int(rejoin['idx'])
+        off_tgt = 0.0 if rejoining else float(self.offset_full[tgt])
+        tx = self.path_xy[tgt, 0] + self.path_normals[tgt, 0] * off_tgt
+        ty = self.path_xy[tgt, 1] + self.path_normals[tgt, 1] * off_tgt
         if self.field.clearance_at(tx, ty) < 0.5 * self.body_half:
             tx = float(self.path_xy[tgt, 0])
             ty = float(self.path_xy[tgt, 1])
@@ -913,8 +937,15 @@ class RaceNodeReal(Node):
         if age > self.tf_slow:
             v_cmd *= self.tf_slow_factor
             slowed = True
+        if rejoining:
+            v_cmd = min(v_cmd, self.rejoin_speed)
+            if rejoin is not None and not rejoin.get('reachable'):
+                v_cmd = min(v_cmd, self.v_min)
         v_cmd = max(v_cmd, self.v_min) * self.v_gain
 
+        if avoid_now != getattr(self, '_was_avoiding', False):
+            self.lat_i = 0.0
+            self._was_avoiding = avoid_now
         i_gain = self.av_lat_i_gain if avoid_now else self.lat_i_gain
         i_clamp = self.av_lat_i_clamp if avoid_now else self.lat_i_clamp
         if abs(v_cmd) > 1e-3 and not self.estop:
@@ -935,13 +966,81 @@ class RaceNodeReal(Node):
         out.linear.x = float(v_cmd)
         out.angular.z = float(kappa * v_cmd)
         self.cmd_pub.publish(out)
-        self.state = 'slow_tf' if slowed else 'run'
+        if rejoining:
+            self.state = 'rejoin'
+        else:
+            self.state = 'slow_tf' if slowed else 'run'
         self.record(pose, age, lat_err, head_err, kappa, v_cmd, kappa_pp)
         self.check_stall(now, v_cmd)
+
+    def rejoin_pick_target(self, pose, lat_err):
+        n_ahead = max(4, int(round(self.rejoin_search_m / self.planner.mean_ds)))
+        best = None
+        for k in range(1, n_ahead):
+            i = (self.nearest_idx + k) % self.n_path
+            x = float(self.path_xy[i, 0])
+            y = float(self.path_xy[i, 1])
+            yaw = float(self.path_heading[i])
+            fp = ob.footprint(x, y, yaw, self.body_len, self.body_wid, n_side=3)
+            if float(self.field.clearance_pts(fp).min()) < self.rejoin_margin:
+                continue
+            dx, dy = x - pose[0], y - pose[1]
+            along = dx * math.cos(pose[2]) + dy * math.sin(pose[2])
+            if along <= 0.05:
+                continue
+            d = math.hypot(dx, dy)
+            kappa_need = 0.0
+            ly = -dx * math.sin(pose[2]) + dy * math.cos(pose[2])
+            if d > 1e-6:
+                kappa_need = abs(2.0 * ly / (d * d))
+            if kappa_need > self.kappa_max:
+                continue
+            best = (i, d, kappa_need)
+            break
+        return best
+
+    def rejoin_tick(self, now, pose, lat_err):
+        mag = abs(lat_err)
+        self.max_lat_err_seen = max(self.max_lat_err_seen, mag)
+        if self.rejoin_state == 'off':
+            if mag < self.rejoin_trigger:
+                return None
+            self.rejoin_state = 'forward'
+            self.rejoin_since = now
+            self.lat_i = 0.0
+            self.depart_events.append({'t': self.run_time(), 'lat_err': lat_err,
+                                       'idx': self.nearest_idx})
+            self.log('REJOIN: lateral error %.3f m past the %.2f m trigger, forward '
+                     'recovery at %.2f m/s' % (lat_err, self.rejoin_trigger,
+                                               self.rejoin_speed))
+            self.rejoin_events.append({'t': self.run_time(), 'event': 'forward_start',
+                                       'lat_err': lat_err})
+        if mag < self.rejoin_clear:
+            self.log('REJOIN: back on the path at %.3f m after %.1f s'
+                     % (lat_err, now - self.rejoin_since))
+            self.rejoin_events.append({'t': self.run_time(), 'event': 'cleared',
+                                       'lat_err': lat_err,
+                                       'held_s': now - self.rejoin_since})
+            self.rejoin_state = 'off'
+            self.rejoin_target = None
+            self.lat_i = 0.0
+            return None
+        tgt = self.rejoin_pick_target(pose, lat_err)
+        self.rejoin_target = None if tgt is None else tgt[0]
+        if tgt is None:
+            return {'reachable': False}
+        i, d, kn = tgt
+        return {'reachable': True, 'idx': i, 'dist': d, 'kappa': kn}
 
     def stuck_tick(self, now, pose):
         self.stuck_v_cmd = 0.0
         if not self.stuck_enable:
+            return False
+        if not self.allow_reverse:
+            if now - getattr(self, '_norev_log', 0.0) > 5.0:
+                self._norev_log = now
+                self.log('no progress but allow_reverse is false for mode %s, holding '
+                         'forward recovery only' % self.args.mode)
             return False
         if self.stuck_state == 'reversing':
             moved = abs(self.path_progress_m - self.stuck_from[0])
@@ -1008,7 +1107,12 @@ class RaceNodeReal(Node):
                     getattr(self, 'rear_source', 'map')))
         self.stuck_events.append({'t': self.run_time(), 'event': 'reverse_start',
                                   'held_s': held, 'attempt': self.stuck_attempts,
-                                  'rear_clear_m': rear})
+                                  'rear_clear_m': rear,
+                                  'source': getattr(self, 'rear_source', 'map')})
+        self.reverse_events.append({'t': self.run_time(), 'rear_clear_m': rear,
+                                    'source': getattr(self, 'rear_source', 'map'),
+                                    'obs_clear_at_start': None if not math.isfinite(
+                                        self.obs_clear_now) else self.obs_clear_now})
         return True
 
     def rear_clearance(self, pose):
@@ -1209,7 +1313,7 @@ def load_bundle(session, args):
 
 def main():
     ap = diaglib.base_parser('race on the map with lidar localization, no world file')
-    ap.add_argument('--mode', choices=['q1', 'q2', 'q3'], default='q1')
+    ap.add_argument('--mode', choices=['q1', 'q2', 'q3', 'race'], default='q1')
     ap.add_argument('--map-name', default='track_real')
     ap.add_argument('--map-yaml', default=None)
     ap.add_argument('--path-npz', default=None)
@@ -1304,6 +1408,20 @@ def summarize(session, args, node):
         'max_stop_s': node.max_stop_s,
         'stuck_attempts': node.stuck_attempts,
         'stuck_events': node.stuck_events,
+        'allow_reverse': node.allow_reverse,
+        'reverse_count': len(node.reverse_events),
+        'reverse_events': node.reverse_events,
+        'reverse_min_obs_clear_m': min(
+            [e['obs_clear_at_start'] for e in node.reverse_events
+             if e.get('obs_clear_at_start') is not None], default=None),
+        'rejoin_events': node.rejoin_events,
+        'rejoin_count': sum(1 for e in node.rejoin_events
+                            if e['event'] == 'forward_start'),
+        'rejoin_cleared': sum(1 for e in node.rejoin_events if e['event'] == 'cleared'),
+        'depart_events': node.depart_events,
+        'depart_over_0_6_m': sum(1 for e in node.depart_events
+                                 if abs(e['lat_err']) > 0.6),
+        'max_lat_err_seen': node.max_lat_err_seen,
         'ghost_avoid_events': node.ghost_avoid_events,
         'plan_vs_rollout_gap': {
             'n': len(node.plan_clear_gap),
@@ -1425,6 +1543,14 @@ def write_md(session, r):
              % (r.get('tracks_seen'), r.get('ghost_avoid_events')))
     L.append('- longest standstill %s s, stuck recovery attempts %s'
              % (f(r.get('max_stop_s'), 2), r.get('stuck_attempts')))
+    L.append('- rejoin recoveries: %s triggered, %s cleared; departures past 0.6 m: %s'
+             % (r.get('rejoin_count'), r.get('rejoin_cleared'),
+                r.get('depart_over_0_6_m')))
+    L.append('- reverse: allowed %s, %s manoeuvres, nearest obstacle at a reverse start %s m'
+             % (r.get('allow_reverse'), r.get('reverse_count'),
+                f(r.get('reverse_min_obs_clear_m'), 3)))
+    L.append('- scan callback max %s ms, plan() max %s ms'
+             % (f(r.get('scan_ms_max'), 1), f(r.get('plan_ms_max'), 1)))
     if r.get('stuck_events'):
         for e in r['stuck_events']:
             L.append('  - %7.2f s  %s' % (e['t'], e))

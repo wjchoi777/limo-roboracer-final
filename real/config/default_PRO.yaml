@@ -118,12 +118,19 @@ race:
     q1:
       speed_max: 1.0
       a_lat_max: 1.4
+      allow_reverse: true
     q2:
       speed_max: 0.8
       a_lat_max: 1.2
+      allow_reverse: true
     q3:
       speed_max: 1.0
       a_lat_max: 1.4
+      allow_reverse: true
+    race:
+      speed_max: 1.0
+      a_lat_max: 1.4
+      allow_reverse: false
   obstacles:
     enable: true
     range_m: 4.0
@@ -211,6 +218,10 @@ race:
       speed_clear_ref_m: 0.34
       check_stride: 2
       rollout_candidates: 4
+      coarse_step_m: 0.12
+      budget_ms: 45.0
+    coarse_step_m: 0.12
+    budget_ms: 45.0
     rollout:
       enable: true
       step_s: 0.06
@@ -242,14 +253,24 @@ race:
       enable: true
       progress_eps_m: 0.08
       trigger_s: 3.0
-      reverse_m: 0.4
-      reverse_speed_mps: 0.25
+      reverse_m: 0.5
+      reverse_speed_mps: 0.2
       reverse_kappa: 1.2
       rear_clear_min_m: 0.35
       max_attempts: 3
       hard_stop_limit_s: 4.5
       trail_step_m: 0.05
       trail_points: 120
+    rejoin:
+      project_back_idx: 6
+      project_forward_idx: 46
+      trigger_lat_err_m: 0.35
+      clear_lat_err_m: 0.15
+      speed_mps: 0.3
+      lookahead_m: 0.22
+      search_ahead_m: 3.0
+      rollout_horizon_s: 2.5
+      footprint_clear_m: 0.03
   selfcheck:
     scan_min_hz: 5.0
     odom_min_hz: 10.0

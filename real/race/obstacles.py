@@ -2,6 +2,7 @@
 import math
 import os
 import sys
+import time
 
 import numpy as np
 
@@ -395,6 +396,8 @@ class AvoidPlanner:
         self.pad_m = float(c.get('segment_pad_m', 0.35))
         self.commit_eps = float(c.get('commit_eps_m', 0.06))
         self.rollout_candidates = int(c.get('rollout_candidates', 4))
+        self.coarse_step = float(c.get('coarse_step_m', 0.12))
+        self.budget_s = float(c.get('budget_ms', 45.0)) / 1000.0
         self.checker = None
         self.last_rollout = None
         self.length = float(body['length'])
@@ -413,22 +416,36 @@ class AvoidPlanner:
             return None
         return j[near], np.asarray(obs_pts)[near]
 
+    def _body_local(self, n_side=3):
+        if getattr(self, '_blocal', None) is not None:
+            return self._blocal
+        hx, hy = 0.5 * self.length, 0.5 * self.width
+        pts = []
+        for a in np.linspace(-hx, hx, n_side):
+            pts += [(a, -hy), (a, hy)]
+        for b in np.linspace(-hy, hy, n_side):
+            pts += [(-hx, b), (hx, b)]
+        self._blocal = np.array(pts)
+        return self._blocal
+
     def _clear_for_offset(self, idxs, offset_profile, obs_pts):
+        k = np.arange(0, len(idxs), self.check_stride)
+        i = idxs[k]
+        o = np.asarray(offset_profile)[k]
+        cx = self.path_xy[i, 0] + self.normals[i, 0] * o
+        cy = self.path_xy[i, 1] + self.normals[i, 1] * o
+        yaw = np.asarray(self.heading)[i]
+        b = self._body_local()
+        c, sn = np.cos(yaw)[:, None], np.sin(yaw)[:, None]
+        fx = cx[:, None] + c * b[None, :, 0] - sn * b[None, :, 1]
+        fy = cy[:, None] + sn * b[None, :, 0] + c * b[None, :, 1]
+        flat = np.stack([fx.ravel(), fy.ravel()], axis=1)
+        worst_wall = float(self.field.clearance_pts(flat).min())
         worst_obs = float('inf')
-        worst_wall = float('inf')
-        for k in range(0, len(idxs), self.check_stride):
-            i = idxs[k]
-            o = offset_profile[k]
-            x = self.path_xy[i, 0] + self.normals[i, 0] * o
-            y = self.path_xy[i, 1] + self.normals[i, 1] * o
-            fp = footprint(x, y, float(self.heading[i]), self.length, self.width)
-            wall = float(self.field.clearance_pts(fp).min())
-            if wall < worst_wall:
-                worst_wall = wall
-            if len(obs_pts):
-                do = footprint_obstacle_distance(fp, obs_pts)
-                if do < worst_obs:
-                    worst_obs = do
+        if len(obs_pts):
+            op = np.asarray(obs_pts)
+            d2 = ((flat[:, None, :] - op[None, :, :]) ** 2).sum(axis=2)
+            worst_obs = float(np.sqrt(d2.min()))
         return worst_obs, worst_wall
 
     def _profile(self, n_idx, ja, jb, value, ramp_in_pts, ramp_out_pts):
@@ -442,6 +459,24 @@ class AvoidPlanner:
         if ramp_out_pts > 0:
             w[mo] = 0.5 + 0.5 * np.cos(np.pi * (k[mo] - jb) / ramp_out_pts)
         return w * value
+
+    def _coarse_fine(self, mag_limit, idxs, ja, jb, ramp_in_pts, ramp_out_pts, pts):
+        coarse = np.arange(0.0, mag_limit + 1e-9, self.coarse_step)
+        if len(coarse) == 0 or coarse[-1] < mag_limit - 1e-9:
+            coarse = np.append(coarse, mag_limit)
+        best_m, best_score = None, None
+        for m in coarse:
+            prof = self._profile(len(idxs), ja, jb, m, ramp_in_pts, ramp_out_pts)
+            do, dw = self._clear_for_offset(idxs, prof, pts)
+            sc = (min(do, self.obs_clear_want), min(dw, self.wall_clear_min))
+            if best_score is None or sc > best_score:
+                best_score, best_m = sc, m
+        if best_m is None:
+            return coarse
+        lo = max(0.0, best_m - self.coarse_step)
+        hi = min(mag_limit, best_m + self.coarse_step)
+        fine = np.arange(lo, hi + 1e-9, self.offset_step)
+        return np.unique(np.concatenate([np.array([best_m]), fine]))
 
     def attach_checker(self, checker):
         self.checker = checker
@@ -496,14 +531,16 @@ class AvoidPlanner:
                 prev_sign = 1.0 if prev > 0 else -1.0
             best = None
             per_side = {}
+            t_budget = time.time() + self.budget_s
             for sign, name, limit in ((1.0, 'left', hi_off), (-1.0, 'right', lo_off)):
                 mag_limit = abs(limit)
                 if mag_limit < 1e-6:
                     continue
-                mags = np.arange(0.0, mag_limit + 1e-9, self.offset_step)
-                if len(mags) == 0 or mags[-1] < mag_limit - 1e-9:
-                    mags = np.append(mags, mag_limit)
+                mags = self._coarse_fine(mag_limit, idxs, ja, jb, ramp_in_pts,
+                                         ramp_out_pts, pts)
                 for m in mags:
+                    if time.time() > t_budget:
+                        break
                     value = sign * m
                     prof = self._profile(len(idxs), ja, jb, value, ramp_in_pts, ramp_out_pts)
                     do, dw = self._clear_for_offset(idxs, prof, pts)
