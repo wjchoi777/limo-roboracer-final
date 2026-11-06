@@ -43,7 +43,8 @@ CSV_COLS = ['t', 'lap', 'mode', 'state', 'map_x', 'map_y', 'map_yaw', 'tf_age',
             'gt_x', 'gt_y', 'gt_yaw', 'loc_err_m', 'loc_err_yaw',
             'align_dx', 'align_dy', 'align_dyaw', 'align_q', 'yaw_sigma',
             'detect_range', 'n_tracks', 'n_static', 'n_dynamic', 'obs_clear',
-            'wall_clear', 'dyn_action', 'dyn_clear', 'stuck_state', 'progress_m']
+            'wall_clear', 'dyn_action', 'dyn_clear', 'stuck_state', 'progress_m',
+            'scan_ms', 'plan_ms', 'loop_dt', 'idx_jump']
 
 
 class Keyboard(threading.Thread):
@@ -222,6 +223,12 @@ class RaceNodeReal(Node):
         self.dyn_stop_since = None
         self.obs_clear_now = float('inf')
         self.wall_clear_now = float('inf')
+        self.scan_ms = 0.0
+        self.plan_ms = 0.0
+        self.scan_ms_max = 0.0
+        self.plan_ms_max = 0.0
+        self.loop_dt = 0.0
+        self.idx_jump = 0
         self.n_tracks = 0
         self.n_static = 0
         self.n_dynamic = 0
@@ -390,6 +397,7 @@ class RaceNodeReal(Node):
                  % (frame, self.lidar_x, self.lidar_y))
 
     def on_scan(self, msg):
+        _t_scan0 = time.time()
         self.scan = msg
         self.scan_count += 1
         if self.scan_t0 is None:
@@ -487,9 +495,12 @@ class RaceNodeReal(Node):
                                                   max(t.size[0], self.obs_cell),
                                                   max(t.size[1], self.obs_cell), n=5))
         plan_obs = np.vstack([obs] + dyn_pts) if dyn_pts else obs
+        _t_plan0 = time.time()
         idxs, off, cap, info = self.planner.plan(
             self.nearest_idx, n_ahead, 5, plan_obs, self.offset_full, self.speed_max,
             pose=pose, v=max(abs(self.v_meas), 0.2), kappa0=self.kappa_prev)
+        self.plan_ms = 1000.0 * (time.time() - _t_plan0)
+        self.plan_ms_max = max(self.plan_ms_max, self.plan_ms)
         self.offset_full[:] = 0.0
         self.offset_full[idxs] = off
         self.speed_cap_full[:] = self.speed_max
@@ -529,6 +540,8 @@ class RaceNodeReal(Node):
             self.dyn = {'action': 'none', 'min_clear': float('inf'), 'speed_cap': None,
                         'track_id': None, 'kind': None, 'conflict': False, 'follow': False}
         self.publish_local(idxs, off, obs)
+        self.scan_ms = 1000.0 * (time.time() - _t_scan0)
+        self.scan_ms_max = max(self.scan_ms_max, self.scan_ms)
 
     def publish_path(self):
         msg = Path()
@@ -796,6 +809,8 @@ class RaceNodeReal(Node):
         d = (idx - self.nearest_idx) % self.n_path
         if d > self.n_path // 2:
             d -= self.n_path
+        self.idx_jump = int(d)
+        self.loop_dt = 0.0 if self.last_ctl is None else (now - self.last_ctl)
         self.progress += d
         self.nearest_idx = idx
         if self.progress >= self.n_path:
@@ -1132,6 +1147,10 @@ class RaceNodeReal(Node):
             else round(float(self.dyn['min_clear']), 4),
             'stuck_state': self.stuck_state,
             'progress_m': round(float(self.path_progress_m), 3),
+            'scan_ms': round(float(self.scan_ms), 2),
+            'plan_ms': round(float(self.plan_ms), 2),
+            'loop_dt': round(float(self.loop_dt), 4),
+            'idx_jump': self.idx_jump,
         })
 
 
@@ -1292,6 +1311,8 @@ def summarize(session, args, node):
             'max': max(node.plan_clear_gap) if node.plan_clear_gap else None,
         },
         'rollout_enabled': node.rollout_enable,
+        'scan_ms_max': node.scan_ms_max,
+        'plan_ms_max': node.plan_ms_max,
         'align': {
             'frames': len(node.align_log),
             'applied_frac': (sum(1 for a in node.align_log if a['applied'])
