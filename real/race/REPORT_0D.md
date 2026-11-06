@@ -20,7 +20,7 @@ Midterm Q2: 0 laps. The `follow` dynamic pattern regressed 3 -> 1 lap.
 |---|---|
 | 1. deterministic reproduction | done - rand_seed002, 0 laps, departure at t=12.16 s |
 | 1. hypothesis verification (a)-(e) | done - root cause is planner cost blocking the executor |
-| 2. fix | pending |
+| 2. fix | done - plan() 1061 ms -> 21 ms, rejoin recovery, reverse policy |
 | 3a. reproduction before/after | pending |
 | 3b. Q1 regression | pending |
 | 3c. random static, 20 worlds | pending |
@@ -72,7 +72,66 @@ there are no clusters, no rollouts and no plan, so Q1 shows `dt` max 0.135 s and
 
 ## 2. the fix
 
-(filled in)
+Three changes against the one confirmed cause, plus the safety nets the task
+allows regardless of cause.
+
+### 2.1 bound the planner (the root cause)
+
+- `_clear_for_offset` built one `footprint()` per path point per candidate offset
+  in a python loop and did one field lookup per footprint. It is now a single
+  batched array: all footprint points for the whole window in one
+  `clearance_pts` call and one vectorised obstacle distance.
+- The offset search was 0.04 m steps across the whole feasible range, about 23
+  candidates per side. It is now coarse at `coarse_step_m` 0.12 m, then refined
+  at 0.04 m in a +-0.12 m band around the coarse best.
+- Each obstacle segment has a `budget_ms` of 45 ms; past it the sweep stops and
+  returns the best found so far.
+
+Measured on the same geometry, 6 consecutive calls: **`plan()` 1061 ms -> 21 ms**.
+In the reproduction run the whole scan callback goes from mean 117 / p90 264 /
+max 1099 ms to **mean 48 / p90 67 / max 228 ms**, and `tf_age` max from 2.41 s to
+**0.88 s** with samples past the 0.5 s stop threshold falling from 79 to 10.
+
+### 2.2 safety nets
+
+- **Projection** is forward-biased: `project_back_idx` 6 and
+  `project_forward_idx` 46 instead of a symmetric +-40, so a loop stall cannot
+  reproject the car onto an earlier part of the lap. The lap boundary is still
+  handled by the modulo, which was already correct.
+- **The lateral integrator** resets on every avoidance transition (entering and
+  leaving) and while reversing, and keeps its clamp. The hypothesis table showed
+  windup was not the cause of this departure, but `|lat_i|` does reach its 0.180
+  clamp elsewhere in the run, so the path was real.
+
+### 2.3 rejoin recovery, forward first
+
+Past `rejoin.trigger_lat_err_m` (0.35 m) the node enters a `rejoin` state and:
+
+- caps speed at `rejoin.speed_mps` 0.3,
+- shortens the lookahead to `rejoin.lookahead_m` 0.22,
+- **ignores the avoidance offset** and aims at the global path,
+- scans up to `search_ahead_m` 3.0 m ahead for the nearest path point whose
+  **footprint is clear** by `footprint_clear_m` and that is reachable without
+  exceeding the curvature clamp, and uses that as the pure-pursuit target,
+- clears at `clear_lat_err_m` 0.15 m.
+
+Reverse is now the fallback only, and only when forward is unreachable: 0.5 m at
+0.2 m/s along the driven trail, with a per-mode gate.
+
+### 2.4 reverse policy per mode
+
+`modes.<m>.allow_reverse` is true for `q1`, `q2`, `q3`. A new **`race`** profile
+copies `q1` with `allow_reverse: false`, for the final where reversing on a live
+circuit is not acceptable. `--mode race` is accepted by the node.
+
+### 2.5 one more change, for a regression the fix caused
+
+The spawn sits 0.423 m from the global path, past the 0.35 m trigger, so every
+run opened with a recovery at 0.3 m/s: Q1 lap 1 went 43.92 -> 48.73 s, a 3.6 %
+regression on the total against a 3 % allowance, while laps 2 and 3 were
+unchanged. The recovery now **arms** only after the lateral error has first
+dropped below the clear threshold, so the initial join to the path is not
+treated as a departure.
 
 ## 3. results
 
