@@ -22,11 +22,14 @@ import rclpy.executors
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, QoSDurabilityPolicy, QoSHistoryPolicy, QoSReliabilityPolicy
 from geometry_msgs.msg import Twist, PoseStamped, Point
+from rosgraph_msgs.msg import Clock
 from nav_msgs.msg import Odometry, Path
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool
 from visualization_msgs.msg import Marker
 from tf2_msgs.msg import TFMessage
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
+from rclpy.executors import MultiThreadedExecutor
 from tf2_ros import Buffer, TransformListener, LookupException, ConnectivityException, ExtrapolationException
 
 MAPS_DIR = os.path.join(HERE, 'maps')
@@ -203,17 +206,49 @@ class RaceNodeReal(Node):
         self.rejoin_margin = float(rj.get('footprint_clear_m', 0.03))
         self.rejoin_state = 'off'
         self.rejoin_armed = False
+        self.rejoin_block_s = float(rj.get('block_handover_s', 1.5))
+        self.rejoin_handovers = 0
+        self.force_stuck = False
         self.rejoin_events = []
         self.rejoin_target = None
         self.reverse_events = []
         self.depart_events = []
         self.max_lat_err_seen = 0.0
+        mo = o2.get('motion', {})
+        self.motion_window = float(mo.get('window_s', 1.0))
+        self.motion_eps = float(mo.get('min_move_m', 0.04))
+        self.motion_speed_eps = float(mo.get('min_speed_mps', 0.03))
+        self.motion_hist = []
+        self.moved_window_m = -1.0
+        self.rejoin_blocked_since = None
         self.av_ld_min = float(ac.get('lookahead_min_m', self.ld_min))
         self.av_ld_base = float(ac.get('lookahead_base_m', self.ld_base))
         self.av_ld_gain = float(ac.get('lookahead_gain', self.ld_gain))
         self.av_lat_i_gain = float(ac.get('lat_i_gain', self.lat_i_gain))
         self.av_lat_i_clamp = float(ac.get('lat_i_clamp', self.lat_i_clamp))
         self.plan_clear_gap = []
+        pl = o2.get('plan_age', {})
+        self.plan_slow_after = float(pl.get('slow_after_s', 0.6))
+        self.plan_stop_after = float(pl.get('stop_after_s', 1.5))
+        self.plan_slow_factor = float(pl.get('slow_factor', 0.4))
+        self.plan_stamp = None
+        self.plan_age_now = 0.0
+        self.plan_age_max = 0.0
+        self.plan_slowdown = max(1, int(getattr(args, 'plan_slowdown', 1) or 1))
+        self.ctl_dt_max = 0.0
+        self.ctl_late_count = 0
+        self.tf_age_max = 0.0
+        self.scan_cb_overruns = 0
+        self.rtf = 0.0
+        self.rtf_min = 9.9
+        self.sim_t = None
+        self.sim_wall = None
+        self.amcl_ms = 0.0
+        self.amcl_ms_max = 0.0
+        self.amcl_last_wall = None
+        if session.sim:
+            self.create_subscription(Clock, '/clock', self.on_clock, SENSOR,
+                                     callback_group=self.cb_sensor)
         self.dynguard = ob.DynamicGuard(
             bundle, o2.get('dynamic', {}),
             {'length': self.body_len, 'width': self.body_wid})
@@ -277,17 +312,25 @@ class RaceNodeReal(Node):
         self.stop_run_start = None
         self.max_stop_s = 0.0
 
+        self.cb_control = MutuallyExclusiveCallbackGroup()
+        self.cb_sensor = MutuallyExclusiveCallbackGroup()
+        self.cb_plan = MutuallyExclusiveCallbackGroup()
+        self.plan_lock = threading.Lock()
+        self.state_lock = threading.Lock()
         self.buf = Buffer()
-        self.listener = TransformListener(self.buf, self)
+        self.listener = TransformListener(self.buf, self, spin_thread=False)
         self.cmd_pub = self.create_publisher(Twist, topics.get('cmd_vel', '/cmd_vel'), 10)
         self.path_pub = self.create_publisher(Path, '/race_path', LATCHED)
         self.local_pub = self.create_publisher(Path, '/local_path', 10)
         self.obs_pub = self.create_publisher(Marker, '/obstacles', 10)
-        self.create_subscription(LaserScan, topics.get('scan', '/scan'), self.on_scan, SENSOR)
+        self.create_subscription(LaserScan, topics.get('scan', '/scan'), self.on_scan, SENSOR,
+                                 callback_group=self.cb_plan)
         self.create_subscription(Bool, '/race/estop', self.on_estop, 10)
         self.odom_topic = bundle['odom_topic']
-        self.create_subscription(Odometry, self.odom_topic, self.on_odom, SENSOR)
-        self.create_subscription(TFMessage, '/tf', self.on_tf, SENSOR)
+        self.create_subscription(Odometry, self.odom_topic, self.on_odom, SENSOR,
+                                 callback_group=self.cb_sensor)
+        self.create_subscription(TFMessage, '/tf', self.on_tf, SENSOR,
+                                 callback_group=self.cb_sensor)
 
         self.status_type = None
         self.status = None
@@ -347,7 +390,8 @@ class RaceNodeReal(Node):
         self.kb = Keyboard(args.yes)
         self.kb.start()
         self.publish_path()
-        self.timer = self.create_timer(1.0 / self.rate_hz, self.control_step)
+        self.timer = self.create_timer(1.0 / self.rate_hz, self.control_step,
+                                       callback_group=self.cb_control)
 
     def log(self, msg):
         print(msg, flush=True)
@@ -355,6 +399,19 @@ class RaceNodeReal(Node):
 
     def run_time(self):
         return 0.0 if self.start_time is None else time.time() - self.start_time
+
+    def on_clock(self, msg):
+        t = msg.clock.sec + msg.clock.nanosec * 1e-9
+        w = time.time()
+        if self.sim_t is None:
+            self.sim_t, self.sim_wall = t, w
+        elif w > self.sim_wall + 0.5:
+            dt_sim = t - self.sim_t
+            dt_wall = w - self.sim_wall
+            if dt_wall > 0:
+                self.rtf = dt_sim / dt_wall
+                self.rtf_min = min(self.rtf_min, self.rtf)
+            self.sim_t, self.sim_wall = t, w
 
     def on_odom(self, msg):
         self.odom = msg
@@ -519,10 +576,15 @@ class RaceNodeReal(Node):
             pose=pose, v=max(abs(self.v_meas), 0.2), kappa0=self.kappa_prev)
         self.plan_ms = 1000.0 * (time.time() - _t_plan0)
         self.plan_ms_max = max(self.plan_ms_max, self.plan_ms)
-        self.offset_full[:] = 0.0
-        self.offset_full[idxs] = off
-        self.speed_cap_full[:] = self.speed_max
-        self.speed_cap_full[idxs] = np.minimum(cap, self.speed_max)
+        if self.plan_slowdown > 1:
+            time.sleep(0.001 * self.plan_ms * (self.plan_slowdown - 1))
+            self.plan_ms *= self.plan_slowdown
+            self.plan_ms_max = max(self.plan_ms_max, self.plan_ms)
+        with self.plan_lock:
+            self.offset_full[:] = 0.0
+            self.offset_full[idxs] = off
+            self.speed_cap_full[:] = self.speed_max
+            self.speed_cap_full[idxs] = np.minimum(cap, self.speed_max)
         self.plan_info = info
         self.obs_clear_now = min([i['obs_clear'] for i in info], default=float('inf'))
         for i in info:
@@ -560,6 +622,10 @@ class RaceNodeReal(Node):
         self.publish_local(idxs, off, obs)
         self.scan_ms = 1000.0 * (time.time() - _t_scan0)
         self.scan_ms_max = max(self.scan_ms_max, self.scan_ms)
+        if self.scan_ms > 1000.0 / max(self.scan_hz(), 1.0):
+            self.scan_cb_overruns += 1
+        with self.plan_lock:
+            self.plan_stamp = time.time()
 
     def publish_path(self):
         msg = Path()
@@ -714,6 +780,11 @@ class RaceNodeReal(Node):
     def _on_amcl(self, msg):
         c = msg.pose.covariance
         self._amcl_cov = (float(c[0]), float(c[7]), float(c[35]))
+        w = time.time()
+        if self.amcl_last_wall is not None:
+            self.amcl_ms = 1000.0 * (w - self.amcl_last_wall)
+            self.amcl_ms_max = max(self.amcl_ms_max, self.amcl_ms)
+        self.amcl_last_wall = w
 
     def find_nearest(self, pose, globally=False):
         if globally:
@@ -754,6 +825,8 @@ class RaceNodeReal(Node):
         pose, age = self.map_pose()
         self.pose = pose
         now = time.time()
+        if age is not None:
+            self.tf_age_max = max(self.tf_age_max, age)
 
         if not self.initialized:
             if pose is None:
@@ -828,6 +901,10 @@ class RaceNodeReal(Node):
             d -= self.n_path
         self.idx_jump = int(d)
         self.loop_dt = 0.0 if self.last_ctl is None else (now - self.last_ctl)
+        if self.loop_dt > 0:
+            self.ctl_dt_max = max(self.ctl_dt_max, self.loop_dt)
+            if self.loop_dt > 2.0 / max(self.rate_hz, 1.0):
+                self.ctl_late_count += 1
         self.progress += d
         self.nearest_idx = idx
         if self.progress >= self.n_path:
@@ -938,6 +1015,19 @@ class RaceNodeReal(Node):
         if age > self.tf_slow:
             v_cmd *= self.tf_slow_factor
             slowed = True
+        self.plan_age_now = 0.0 if self.plan_stamp is None else (now - self.plan_stamp)
+        self.plan_age_max = max(self.plan_age_max, self.plan_age_now)
+        plan_stale = False
+        if self.plan_stamp is not None and self.plan_age_now > self.plan_stop_after:
+            v_cmd = 0.0
+            plan_stale = True
+            if now - getattr(self, '_plan_log', 0.0) > 1.0:
+                self._plan_log = now
+                self.log('plan is %.2f s old, past the %.2f s stop threshold, holding'
+                         % (self.plan_age_now, self.plan_stop_after))
+        elif self.plan_stamp is not None and self.plan_age_now > self.plan_slow_after:
+            v_cmd *= self.plan_slow_factor
+            plan_stale = True
         if rejoining:
             v_cmd = min(v_cmd, self.rejoin_speed)
             if rejoin is not None and not rejoin.get('reachable'):
@@ -969,6 +1059,8 @@ class RaceNodeReal(Node):
         self.cmd_pub.publish(out)
         if rejoining:
             self.state = 'rejoin'
+        elif plan_stale:
+            self.state = 'plan_stale'
         else:
             self.state = 'slow_tf' if slowed else 'run'
         self.record(pose, age, lat_err, head_err, kappa, v_cmd, kappa_pp)
@@ -1033,6 +1125,31 @@ class RaceNodeReal(Node):
             return None
         tgt = self.rejoin_pick_target(pose, lat_err)
         self.rejoin_target = None if tgt is None else tgt[0]
+        moved = self.moved_window_m
+        blocked = (tgt is None) or (moved >= 0.0 and moved <= self.motion_eps)
+        if blocked:
+            if self.rejoin_blocked_since is None:
+                self.rejoin_blocked_since = now
+        else:
+            self.rejoin_blocked_since = None
+        if self.rejoin_blocked_since is not None and \
+                now - self.rejoin_blocked_since > self.rejoin_block_s:
+            if self.allow_reverse:
+                self.log('REJOIN: forward recovery blocked for %.1f s (%s), handing over '
+                         'to the reverse recovery'
+                         % (now - self.rejoin_blocked_since,
+                            'no reachable target' if tgt is None else 'no measured motion'))
+                self.rejoin_events.append({'t': self.run_time(),
+                                           'event': 'handover_to_reverse',
+                                           'lat_err': lat_err})
+                self.rejoin_blocked_since = None
+                self.rejoin_handovers += 1
+                self.force_stuck = True
+            elif now - getattr(self, '_norev_warn', 0.0) > 5.0:
+                self._norev_warn = now
+                self.log('REJOIN: forward recovery blocked for %.1f s and allow_reverse is '
+                         'false for mode %s, holding'
+                         % (now - self.rejoin_blocked_since, self.args.mode))
         if tgt is None:
             return {'reachable': False}
         i, d, kn = tgt
@@ -1080,11 +1197,14 @@ class RaceNodeReal(Node):
                 oldest = e
             else:
                 break
-        if oldest is None:
+        forced = self.force_stuck
+        if oldest is None and not forced:
             return False
-        held = now - oldest[0]
-        if math.hypot(pose[0] - oldest[1], pose[1] - oldest[2]) > self.stuck_eps:
+        held = self.stuck_trigger if oldest is None else (now - oldest[0])
+        if not forced and oldest is not None and \
+                math.hypot(pose[0] - oldest[1], pose[1] - oldest[2]) > self.stuck_eps:
             return False
+        self.force_stuck = False
         if self.stuck_attempts >= self.stuck_max:
             if now - getattr(self, '_stuck_warn', 0.0) > 5.0:
                 self._stuck_warn = now
@@ -1102,6 +1222,9 @@ class RaceNodeReal(Node):
             return False
         self.stuck_attempts += 1
         self.pose_hist = []
+        self.motion_hist = []
+        self.rejoin_state = 'off'
+        self.rejoin_blocked_since = None
         self.stuck_dir = -1.0 if self.obstacle_side(pose) > 0 else 1.0
         self.stuck_state = 'reversing'
         self.stuck_since = now
@@ -1177,8 +1300,25 @@ class RaceNodeReal(Node):
             self._settle_t0 = now
         return (now - self._settle_t0) < float(self.sck.get('settle_s', 3.0))
 
+    def measured_motion(self, now):
+        p = self.pose
+        if p is None:
+            return 0.0
+        self.motion_hist.append((now, p[0], p[1]))
+        while len(self.motion_hist) > 2 and self.motion_hist[0][0] < now - self.motion_window:
+            self.motion_hist.pop(0)
+        if len(self.motion_hist) < 2 or (now - self.motion_hist[0][0]) < 0.3:
+            return None
+        o = self.motion_hist[0]
+        return math.hypot(p[0] - o[1], p[1] - o[2])
+
     def check_stall(self, now, v_cmd):
-        moving = abs(self.v_meas) > 0.03 or v_cmd > self.v_min * 1.01
+        moved = self.measured_motion(now)
+        if moved is None:
+            moving = abs(self.v_meas) > self.motion_speed_eps
+        else:
+            moving = (moved > self.motion_eps) or (abs(self.v_meas) > self.motion_speed_eps)
+        self.moved_window_m = -1.0 if moved is None else moved
         if moving:
             if self.stop_run_start is not None:
                 self.max_stop_s = max(self.max_stop_s, now - self.stop_run_start)
@@ -1259,6 +1399,9 @@ class RaceNodeReal(Node):
             'progress_m': round(float(self.path_progress_m), 3),
             'scan_ms': round(float(self.scan_ms), 2),
             'plan_ms': round(float(self.plan_ms), 2),
+            'plan_age': round(float(self.plan_age_now), 4),
+            'rtf': round(float(self.rtf), 3),
+            'amcl_ms': round(float(self.amcl_ms), 1),
             'loop_dt': round(float(self.loop_dt), 4),
             'idx_jump': self.idx_jump,
         })
@@ -1332,6 +1475,10 @@ def main():
     ap.add_argument('--odom-topic', default=None, help='odometry topic for the measured speed')
     ap.add_argument('--gt-topic', default='/odom',
                     help='sim only: ground-truth pose topic for the localization error log')
+    ap.add_argument('--plan-slowdown', type=int, default=1,
+                    help='multiply the planner cost by N to imitate a slower CPU')
+    ap.add_argument('--threads', type=int, default=4,
+                    help='executor threads (control, sensors and planning run separately)')
     args = ap.parse_args()
     if args.timeout is None:
         args.timeout = 900.0
@@ -1361,9 +1508,16 @@ def main():
     bundle['odom_topic'] = odom_topic
 
     node = RaceNodeReal(session, args, bundle)
+    print('executor: %d threads, control timer %.0f Hz on its own callback group, '
+          'scan and planner on another; plan slowdown x%d'
+          % (max(2, args.threads), node.rate_hz, node.plan_slowdown))
+    executor = MultiThreadedExecutor(num_threads=max(2, args.threads))
+    executor.add_node(node)
+    spinner = threading.Thread(target=executor.spin, daemon=True)
+    spinner.start()
     try:
-        while rclpy.ok() and not node.finished:
-            rclpy.spin_once(node, timeout_sec=0.05)
+        while spinner.is_alive() and not node.finished:
+            time.sleep(0.05)
             if session.expired():
                 node.exit_reason = 'overall timeout %.0f s' % session.timeout
                 node.log(node.exit_reason)
@@ -1377,8 +1531,11 @@ def main():
         try:
             for _ in range(10):
                 node.halt()
-                rclpy.spin_once(node, timeout_sec=0.005)
                 time.sleep(0.01)
+        except Exception:
+            pass
+        try:
+            executor.shutdown(timeout_sec=2.0)
         except Exception:
             pass
         report = summarize(session, args, node)
@@ -1424,6 +1581,7 @@ def summarize(session, args, node):
         'rejoin_count': sum(1 for e in node.rejoin_events
                             if e['event'] == 'forward_start'),
         'rejoin_cleared': sum(1 for e in node.rejoin_events if e['event'] == 'cleared'),
+        'rejoin_handovers': node.rejoin_handovers,
         'depart_events': node.depart_events,
         'depart_over_0_6_m': sum(1 for e in node.depart_events
                                  if abs(e['lat_err']) > 0.6),
@@ -1435,6 +1593,15 @@ def summarize(session, args, node):
             'max': max(node.plan_clear_gap) if node.plan_clear_gap else None,
         },
         'rollout_enabled': node.rollout_enable,
+        'plan_slowdown': node.plan_slowdown,
+        'threads': max(2, args.threads),
+        'ctl_dt_max': node.ctl_dt_max,
+        'ctl_late_count': node.ctl_late_count,
+        'plan_age_max': node.plan_age_max,
+        'tf_age_max': node.tf_age_max,
+        'scan_cb_overruns': node.scan_cb_overruns,
+        'rtf_min': None if node.rtf_min > 9.0 else node.rtf_min,
+        'amcl_interval_ms_max': node.amcl_ms_max,
         'scan_ms_max': node.scan_ms_max,
         'plan_ms_max': node.plan_ms_max,
         'align': {
@@ -1549,14 +1716,24 @@ def write_md(session, r):
              % (r.get('tracks_seen'), r.get('ghost_avoid_events')))
     L.append('- longest standstill %s s, stuck recovery attempts %s'
              % (f(r.get('max_stop_s'), 2), r.get('stuck_attempts')))
-    L.append('- rejoin recoveries: %s triggered, %s cleared; departures past 0.6 m: %s'
+    L.append('- rejoin recoveries: %s triggered, %s cleared, %s handed over to reverse; '
+             'departures past 0.6 m: %s'
              % (r.get('rejoin_count'), r.get('rejoin_cleared'),
-                r.get('depart_over_0_6_m')))
+                r.get('rejoin_handovers'), r.get('depart_over_0_6_m')))
     L.append('- reverse: allowed %s, %s manoeuvres, nearest obstacle at a reverse start %s m'
              % (r.get('allow_reverse'), r.get('reverse_count'),
                 f(r.get('reverse_min_obs_clear_m'), 3)))
-    L.append('- scan callback max %s ms, plan() max %s ms'
-             % (f(r.get('scan_ms_max'), 1), f(r.get('plan_ms_max'), 1)))
+    L.append('- scan callback max %s ms, plan() max %s ms, plan slowdown x%s'
+             % (f(r.get('scan_ms_max'), 1), f(r.get('plan_ms_max'), 1),
+                r.get('plan_slowdown')))
+    L.append('- control loop: max period %s s, %s cycles over twice the target; '
+             'plan age max %s s; tf age max %s s'
+             % (f(r.get('ctl_dt_max'), 3), r.get('ctl_late_count'),
+                f(r.get('plan_age_max'), 3), f(r.get('tf_age_max'), 3)))
+    L.append('- simulator: worst real-time factor %s, slowest /amcl_pose interval %s ms, '
+             'scan callback overruns %s'
+             % (f(r.get('rtf_min'), 3), f(r.get('amcl_interval_ms_max'), 0),
+                r.get('scan_cb_overruns')))
     if r.get('stuck_events'):
         for e in r['stuck_events']:
             L.append('  - %7.2f s  %s' % (e['t'], e))
