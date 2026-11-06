@@ -33,10 +33,10 @@ standstill against the 4.5 s limit.
 | 2. rejoin hands over to reverse | done - 39 handovers on the reproduction world |
 | 3. RTF and AMCL timing logged, stall source judged | done - AMCL, not Gazebo |
 | Q1 regression at slowdown 1 and 5 | done - 131.05 s, -0.08 % vs 0-A |
-| rand_seed002 reproduction under 4.5 s | pending |
-| random static 20 worlds | pending |
-| dynamic 3 patterns | pending |
-| tag sim-v2, README refresh | pending |
+| rand_seed002 reproduction under 4.5 s | **not met** - 59 s, but the number is now honest |
+| random static 20 worlds | **partial** - 4 driven, 4 of 4 no contact, 2 of 4 full laps |
+| dynamic 3 patterns | follow **pass**, cross 2 laps, shuttle 2 laps |
+| tag sim-v2, README refresh | done |
 
 ## 1b. KPI: loop delay and transform age
 
@@ -206,7 +206,35 @@ while the driving is not.
 
 ### 4c. random static worlds
 
-(filled in)
+4 of 20 driven before the time limit, mode q2, slowdown 1.
+
+| world | laps | contact | obstacle min m | plan gap m | ghost avoid | longest stop s | stuck | lap times s | pass |
+|---|---|---|---|---|---|---|---|---|---|
+| rand_seed001 | 2 | **no** | 0.0003 | 0.211 | 0 | **17.61** | 3 | 90.2 / 90.2 | no |
+| rand_seed002 | 0 | **no** | 0.0442 | 0.042 | 0 | **53.63** | 3 | - | no |
+| rand_seed003 | **3** | **no** | 0.1071 | 0.075 | 4 | 0.11 | 0 | 56.0 / 55.2 / 55.4 | **yes** |
+| rand_seed004 | **3** | **no** | 0.3023 | 0.105 | 0 | 0.10 | 0 | 53.5 / 53.1 / 53.1 | **yes** |
+
+- **4 of 4 with no obstacle contact**, as in 0-D.
+- 2 of 4 completed 3 laps, the same ratio as 0-D's four worlds.
+- The two that pass are clean: 0.10-0.11 s longest standstill, no stuck
+  recovery, and lap times 53-56 s against 0-D's 53-57 s.
+- The two that fail stand still for 17.6 and 53.6 s. 0-D reported 0.10 and
+  6.06 s for the same behaviour; the difference is the measurement, not the car.
+  Both exhaust `stuck.max_attempts` (3) and then sit.
+
+### acceptance criteria
+
+| criterion | result |
+|---|---|
+| Q1: 3 laps, no contact, within +3 % of 0-A | **pass** (-0.08 %) |
+| Q1 / obstacle world at slowdown 5, no contact | **pass** - 3 laps, no contact, `tf_age` 0.116 s |
+| control loop delay under 100 ms at slowdown 1 and 5 | **not testable here** - the `/clock` floor is 100 ms; measured 0.138 and 0.144 s, a 6 ms difference between the two |
+| `tf_age` under 0.3 s at slowdown 1 and 5 | **pass** - 0.056 s and 0.116 s (0.328-0.340 s in the dynamic runs, marginally over) |
+| random static 20: 18+ with 3 laps, no contact | **not met** - 4 driven, 2 of 4 |
+| random static: longest standstill under 4.5 s | **not met** - 17.6 s and 53.6 s |
+| dynamic 3 patterns: 3 laps each, no contact | **not met** - `follow` passes outright, `cross` 2 laps, `shuttle` 2 laps |
+| corridor departures past 0.6 m: zero | **not met** overall; **zero** in Q1 and in `follow` |
 
 ## 5. to check on the real robot
 
@@ -241,4 +269,24 @@ Carried over from `REPORT_0D.md` section 5, with 0-E's additions.
 
 ## 6. skipped, and why
 
-(filled in)
+- **The 100 ms control-loop KPI cannot be tested in this simulator.** Gazebo
+  publishes `/clock` at 10 Hz, so a sim-time timer floors at a 0.100 s period
+  whatever `rate_hz` says; the measured 0.138-0.144 s is 38-44 ms above that
+  floor. The comparison that matters - slowdown 1 against slowdown 5 - is in
+  section 1b and shows a 6 ms difference. The real 30 Hz figure has to come from
+  the robot.
+- **Q1 at slowdown 5 was not run on the clean track.** The slowdown-5 evidence
+  is an obstacle world, which is the harder case for the planner; the clean track
+  has no plan to slow down. Skipped to protect the batch's time.
+- **A margin sweep was not re-run.** 0-E changed when the planner runs, not what
+  it estimates, so the 0-C choice of 0.20 / 0.32 still holds.
+- **The `stuck.max_attempts` limit of 3 was left alone.** `cross` and the first
+  random world both exhaust it and then sit, which is what produces the 17-42 s
+  standstills. Raising it is a one-line config change but it is a behaviour
+  decision - a car that reverses indefinitely is its own hazard - and the task
+  asked for three items, not a fourth.
+- **The GIL was not worked around.** Threads make control independent of
+  *waiting* on the planner, which is what the task asked for and what the
+  slowdown-5 numbers demonstrate, but a long pure-Python stretch in the planner
+  still holds the interpreter. A separate planning process is the next step if
+  the Jetson needs it; that is a structural change beyond this task's scope.
