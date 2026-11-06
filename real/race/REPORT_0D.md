@@ -18,8 +18,8 @@ Midterm Q2: 0 laps. The `follow` dynamic pattern regressed 3 -> 1 lap.
 
 | step | state |
 |---|---|
-| 1. deterministic reproduction | pending |
-| 1. hypothesis verification (a)-(e) | pending |
+| 1. deterministic reproduction | done - rand_seed002, 0 laps, departure at t=12.16 s |
+| 1. hypothesis verification (a)-(e) | done - root cause is planner cost blocking the executor |
 | 2. fix | pending |
 | 3a. reproduction before/after | pending |
 | 3b. Q1 regression | pending |
@@ -30,7 +30,45 @@ Midterm Q2: 0 laps. The `follow` dynamic pattern regressed 3 -> 1 lap.
 
 ## 1. hypotheses and what the logs say
 
-(filled in)
+### reproduction
+
+`rand_seed002` (the world that failed as `cc_01`/`cb_01`), mode q2, 3 laps, run
+through `run_sim.sh` which restarts the simulator so the car always starts on its
+spawn. It reproduces: **0 laps, departure past 0.6 m of lateral error at
+t = 12.16 s**, lateral error peaking at 2.114 m. Four diagnostic columns were
+added to the CSV first - `scan_ms`, `plan_ms`, `loop_dt`, `idx_jump` - and no
+behaviour was changed before the table below existed.
+
+### the table
+
+| hypothesis | measurement | verdict |
+|---|---|---|
+| (a) lateral integrator windup | `|lat_i|` reaches the 0.180 clamp somewhere in the run, but in the 40 samples before departure its maximum is **0.026** of a 0.18 clamp, contributing under 0.03 1/m of curvature | **not the cause.** Windup exists and is worth clamping/resetting, but it is not what pushes the car out |
+| (b) nearest-point jump | 9 jumps over 8 indices, 5 over 20; **10 indices** in the departure window. Projection distance stays small, no jump to an adjacent corridor | **consequence, not cause.** The jumps line up one-for-one with loop stalls: the car coasts while the loop is blocked, so the next projection is legitimately 0.5 m further on |
+| (c) local -> global rejoin discontinuity | `|kappa_pp|` reaches **2.87** in the departure window with **4 samples clamped** at the 2.0 limit | **contributing.** The commanded curvature saturates exactly at the rejoin, so the car cannot follow the step, but the step itself comes from (root) |
+| (d) guard / creep / restart | `rand_seed002` has no dynamic obstacle; `n_dynamic` is 0 throughout and `dyn_action` is `none` | **not applicable to this failure** |
+| (e) reverse recovery | fires only after the departure has already happened | **not a cause.** It is the symptom's last stage |
+| **(root) planner cost blocking the executor** | scan callback **mean 117 ms, p90 264 ms, max 1099 ms** against a **128 ms** scan period; `plan()` alone peaks at **1061 ms**; control loop `dt` median 0.102 s but **max 3.46 s with 92 stalls over 0.5 s**; `tf_age` peaks at **2.41 s** with **79 samples past the 0.5 s stop threshold** | **confirmed root cause** |
+
+### the chain
+
+1. `plan()` costs up to 1.06 s inside `on_scan`. The scan callback averages 117 ms
+   against a 128 ms scan period, so it is at the edge even nominally and blows
+   past it whenever several obstacle groups need several rollouts.
+2. `on_scan` runs on the single-threaded executor, so while it works nothing
+   services the TF subscription or the control timer. `tf_age` climbs to 2.41 s.
+3. Past `tf.stop_after_s` (0.5 s) the node correctly publishes zero and holds -
+   but the car is still rolling, and the last command is still being executed by
+   the driver, so it coasts 0.5 m or more.
+4. When the loop runs again the projection has moved 10 indices and the offset
+   profile has been replanned, so the lookahead target steps sideways.
+5. Pure pursuit demands 2.87 1/m, the clamp allows 2.0, the car cannot follow,
+   and the lateral error runs away to 1.5-2.1 m.
+6. The reverse recovery then has 0.4 m of authority against a 2 m excursion.
+
+The timing was never the suspect in 0-C because Q1 hides it: with no obstacles
+there are no clusters, no rollouts and no plan, so Q1 shows `dt` max 0.135 s and
+`tf_age` max 0.044 s. Every obstacle run shows stalls.
 
 ## 2. the fix
 
