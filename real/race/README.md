@@ -112,6 +112,23 @@ Modes come from `race.modes` in the config. `q1` and `q3` are 1.0 m/s, `q2` is
 `allow_reverse: false` - use it for the final, where reversing on a live circuit
 is not acceptable. `q1` to `q3` allow the reverse recovery.
 
+The node runs a multi-threaded executor: the control timer, the sensor
+subscriptions and the scan-plus-planner each have their own callback group, so a
+slow plan cannot stop the car being steered. Control always uses the last
+completed plan and checks its age - past `race.obs2.plan_age.slow_after_s` it
+scales speed down, past `stop_after_s` it holds. Useful flags:
+
+```bash
+--plan-slowdown 5    # multiply planner cost to imitate a slower CPU before trusting the Jetson
+--threads 4          # executor width
+```
+
+Read `tick_dt_max`, `tf_age_max` and `plan_age_max` from the run summary on the
+first real lap. If the timer period runs well past `1/rate_hz` or `tf_age`
+climbs past 0.3 s, the Jetson is not keeping up: lower
+`race.obs2.plan.budget_ms`, raise `plan.coarse_step_m`, or drop
+`rollout.rollout_candidates`.
+
 Then type `go` and press Enter. While running: `e` toggles the software
 emergency stop, `q` ends the run. `/race/estop` (std_msgs/Bool) does the same
 thing from another node.
@@ -134,9 +151,17 @@ car at the time.
 If the car is pushed off the racing line it recovers forwards first: past 0.35 m
 of lateral error it drops to 0.3 m/s, shortens its lookahead, ignores the
 avoidance offset and aims at the nearest path point ahead whose footprint is
-clear and that it can reach inside its turning limit. Reverse (0.5 m at
-0.2 m/s, along ground it has already driven) is only used when no forward target
-is reachable, and only in modes where `allow_reverse` is true.
+clear and that it can reach inside its turning limit. If that target is
+unreachable, or the car is commanded forward but the **map pose does not
+actually move**, it hands over to the reverse recovery after
+`race.obs2.rejoin.block_handover_s` - 0.5 m at 0.2 m/s along ground it has
+already driven - and only in modes where `allow_reverse` is true. In `race` mode
+it warns and holds instead.
+
+Standing still is judged from measured movement, not from the commanded speed:
+the car counts as moving only if the map pose has covered
+`race.obs2.motion.min_move_m` within `motion.window_s`, or odometry reads above
+`motion.min_speed_mps`.
 
 ## Simulator
 
