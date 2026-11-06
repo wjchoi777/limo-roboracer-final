@@ -82,6 +82,11 @@ class RaceNodeReal(Node):
             self.set_parameters([rclpy.parameter.Parameter('use_sim_time', value=True)])
         self.session = session
         self.args = args
+        self.cb_control = MutuallyExclusiveCallbackGroup()
+        self.cb_sensor = MutuallyExclusiveCallbackGroup()
+        self.cb_plan = MutuallyExclusiveCallbackGroup()
+        self.plan_lock = threading.Lock()
+        self.state_lock = threading.Lock()
         cfg = session.cfg
         self.cfg = cfg
         topics = cfg.get('topics', {})
@@ -220,6 +225,11 @@ class RaceNodeReal(Node):
         self.motion_speed_eps = float(mo.get('min_speed_mps', 0.03))
         self.motion_hist = []
         self.moved_window_m = -1.0
+        self.tick_prev = None
+        self.tick_dt = 0.0
+        self.tick_dt_max = 0.0
+        self.tick_late = 0
+        self.tick_hist = []
         self.rejoin_blocked_since = None
         self.av_ld_min = float(ac.get('lookahead_min_m', self.ld_min))
         self.av_ld_base = float(ac.get('lookahead_base_m', self.ld_base))
@@ -312,11 +322,6 @@ class RaceNodeReal(Node):
         self.stop_run_start = None
         self.max_stop_s = 0.0
 
-        self.cb_control = MutuallyExclusiveCallbackGroup()
-        self.cb_sensor = MutuallyExclusiveCallbackGroup()
-        self.cb_plan = MutuallyExclusiveCallbackGroup()
-        self.plan_lock = threading.Lock()
-        self.state_lock = threading.Lock()
         self.buf = Buffer()
         self.listener = TransformListener(self.buf, self, spin_thread=False)
         self.cmd_pub = self.create_publisher(Twist, topics.get('cmd_vel', '/cmd_vel'), 10)
@@ -818,6 +823,16 @@ class RaceNodeReal(Node):
                 self.finished = True
 
     def control_step(self):
+        _tick = time.time()
+        if self.tick_prev is not None:
+            self.tick_dt = _tick - self.tick_prev
+            self.tick_dt_max = max(self.tick_dt_max, self.tick_dt)
+            if self.tick_dt > 2.0 / max(self.rate_hz, 1.0):
+                self.tick_late += 1
+            self.tick_hist.append(self.tick_dt)
+            if len(self.tick_hist) > 20000:
+                self.tick_hist.pop(0)
+        self.tick_prev = _tick
         self.handle_keys()
         if self.finished:
             self.halt()
@@ -1597,6 +1612,11 @@ def summarize(session, args, node):
         'threads': max(2, args.threads),
         'ctl_dt_max': node.ctl_dt_max,
         'ctl_late_count': node.ctl_late_count,
+        'tick_dt_max': node.tick_dt_max,
+        'tick_late': node.tick_late,
+        'tick_dt_p99': (sorted(node.tick_hist)[int(0.99 * (len(node.tick_hist) - 1))]
+                        if node.tick_hist else None),
+        'tick_count': len(node.tick_hist),
         'plan_age_max': node.plan_age_max,
         'tf_age_max': node.tf_age_max,
         'scan_cb_overruns': node.scan_cb_overruns,
@@ -1726,9 +1746,10 @@ def write_md(session, r):
     L.append('- scan callback max %s ms, plan() max %s ms, plan slowdown x%s'
              % (f(r.get('scan_ms_max'), 1), f(r.get('plan_ms_max'), 1),
                 r.get('plan_slowdown')))
-    L.append('- control loop: max period %s s, %s cycles over twice the target; '
+    L.append('- control timer: max period %s s, p99 %s s, %s of %s ticks late; '
              'plan age max %s s; tf age max %s s'
-             % (f(r.get('ctl_dt_max'), 3), r.get('ctl_late_count'),
+             % (f(r.get('tick_dt_max'), 3), f(r.get('tick_dt_p99'), 3),
+                r.get('tick_late'), r.get('tick_count'),
                 f(r.get('plan_age_max'), 3), f(r.get('tf_age_max'), 3)))
     L.append('- simulator: worst real-time factor %s, slowest /amcl_pose interval %s ms, '
              'scan callback overruns %s'
