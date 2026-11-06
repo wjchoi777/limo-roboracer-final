@@ -202,6 +202,7 @@ class RaceNodeReal(Node):
         self.rejoin_horizon = float(rj.get('rollout_horizon_s', 2.5))
         self.rejoin_margin = float(rj.get('footprint_clear_m', 0.03))
         self.rejoin_state = 'off'
+        self.rejoin_armed = False
         self.rejoin_events = []
         self.rejoin_target = None
         self.reverse_events = []
@@ -1002,6 +1003,11 @@ class RaceNodeReal(Node):
     def rejoin_tick(self, now, pose, lat_err):
         mag = abs(lat_err)
         self.max_lat_err_seen = max(self.max_lat_err_seen, mag)
+        if not self.rejoin_armed:
+            if mag < self.rejoin_clear:
+                self.rejoin_armed = True
+                self.log('rejoin recovery armed: first join at %.3f m' % lat_err)
+            return None
         if self.rejoin_state == 'off':
             if mag < self.rejoin_trigger:
                 return None
