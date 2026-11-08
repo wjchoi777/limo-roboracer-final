@@ -370,7 +370,97 @@ the supervisor reporting a standstill before it has any evidence of one.
 
 ## 4. random static results
 
-(filled in)
+All twenty rule-compliant generated worlds, `--mode q2 --laps 3`, stall timeout
+60 s, run as one batch with nothing else on the machine (85 minutes).
+
+| seed | laps | longest stop s | exit | loc err mean m | plan() max ms | reverses / cycles |
+|---|---|---|---|---|---|---|
+| 001 | 0 | 59.89 | stalled: no movement for 60 s | 2.216 | 610 | 7 / 2 |
+| 002 | 2 | 59.93 | stalled: no movement for 60 s | 2.236 | 534 | 6 / 1 |
+| 003 **PASS** | 3 | 0.10 | completed 3 laps | 0.051 | 181 | 0 / 0 |
+| 004 **PASS** | 3 | 0.10 | completed 3 laps | 0.049 | 95 | 0 / 0 |
+| 005 **PASS** | 3 | 0.10 | completed 3 laps | 0.051 | 111 | 0 / 0 |
+| 006 | 0 | 59.92 | stalled: no movement for 60 s | 2.255 | 475 | 6 / 1 |
+| 007 **PASS** | 3 | 0.10 | completed 3 laps | 0.051 | 368 | 1 / 0 |
+| 008 | 1 | 59.92 | stalled: no movement for 60 s | 0.212 | 465 | 7 / 2 |
+| 009 | 1 | 60.72 | stalled: no movement for 60 s | 3.322 | 522 | 8 / 2 |
+| 010 | 1 | 59.91 | stalled: no movement for 60 s | 0.086 | 643 | 6 / 1 |
+| 011 | 0 | 59.92 | stalled: no movement for 60 s | 0.355 | 572 | 7 / 2 |
+| 012 | 0 | 60.02 | stalled: no movement for 60 s | 1.643 | 352 | 2 / 0 |
+| 013 | 0 | 59.92 | stalled: no movement for 60 s | 0.146 | 544 | 6 / 1 |
+| 014 | 0 | 59.92 | stalled: no movement for 60 s | 1.315 | 655 | 6 / 1 |
+| 015 **PASS** | 3 | 0.10 | completed 3 laps | 0.048 | 76 | 0 / 0 |
+| 016 | 0 | 59.93 | stalled: no movement for 60 s | 0.937 | 633 | 3 / 0 |
+| 017 **PASS** | 3 | 0.12 | completed 3 laps | 0.057 | 181 | 0 / 0 |
+| 018 | 1 | 59.92 | stalled: no movement for 60 s | 0.068 | 631 | 6 / 1 |
+| 019 | 0 | 59.92 | stalled: no movement for 60 s | 0.110 | 648 | 6 / 1 |
+| 020 | 0 | 59.92 | stalled: no movement for 60 s | 1.376 | 815 | 7 / 2 |
+
+**6 of 20 pass. The acceptance target was 18, so this fails it, and by a wide
+margin.**
+
+
+| seed | stage0 tried/ok | stage1 tried/ok | stage2 tried/ok | fallback | closest body clearance per stage |
+|---|---|---|---|---|---|
+| 001 | 773 / 596 | 113 / 4 | 40 / 8 | 165 | stage1 0.2151 m, stage2 0.0007 m, stage3 0.0005 m |
+| 002 | 570 / 483 | 63 / 0 | 19 / 2 | 85 | stage2 0.0927 m, stage3 0.0009 m |
+| 003 | 172 / 171 | 1 / 0 | 0 / 0 | 1 | stage3 0.2205 m |
+| 004 | 95 / 95 | 0 / 0 | 0 / 0 | 0 | - |
+| 005 | 402 / 402 | 0 / 0 | 0 / 0 | 0 | - |
+| 006 | 488 / 376 | 83 / 0 | 55 / 11 | 101 | stage2 0.0059 m, stage3 0.0004 m |
+| 007 | 244 / 132 | 105 / 0 | 81 / 65 | 47 | stage2 0.0477 m, stage3 0.0075 m |
+| 008 | 851 / 370 | 337 / 0 | 206 / 8 | 473 | stage2 0.0028 m, stage3 0.0005 m |
+| 009 | 350 / 294 | 33 / 0 | 17 / 2 | 54 | stage2 0.0986 m, stage3 0.0014 m |
+| 010 | 1337 / 442 | 787 / 2 | 378 / 123 | 770 | stage1 0.4097 m, stage2 0.0005 m, stage3 0.0001 m |
+| 011 | 645 / 33 | 544 / 0 | 476 / 406 | 206 | stage2 0.0014 m, stage3 0.0002 m |
+| 012 | 605 / 418 | 167 / 0 | 77 / 1 | 186 | stage2 0.0085 m, stage3 0.0006 m |
+| 013 | 655 / 332 | 215 / 1 | 132 / 2 | 320 | stage1 0.1552 m, stage2 0.0041 m, stage3 0.0003 m |
+| 014 | 384 / 273 | 74 / 0 | 28 / 1 | 110 | stage2 2.7023 m, stage3 0.0008 m |
+| 015 | 99 / 99 | 0 / 0 | 0 / 0 | 0 | - |
+| 016 | 393 / 79 | 282 / 1 | 146 / 3 | 310 | stage1 0.0084 m, stage2 1.2084 m, stage3 0.0002 m |
+| 017 | 511 / 464 | 47 / 0 | 44 / 39 | 8 | stage2 0.0058 m, stage3 0.2332 m |
+| 018 | 676 / 465 | 160 / 0 | 67 / 11 | 200 | stage2 0.0045 m, stage3 0.0006 m |
+| 019 | 534 / 202 | 243 / 1 | 33 / 4 | 327 | stage1 0.0115 m, stage2 0.0172 m, stage3 0.0002 m |
+| 020 | 492 / 49 | 218 / 0 | 37 / 9 | 434 | stage2 0.0087 m, stage3 0.0003 m |
+
+totals across the batch: {'stage0': 5775, 'stage1': 9, 'stage2': 695, 'stage3': 3797, 'tried0': 10276, 'tried1': 3472, 'tried2': 1836}
+
+
+The relaxation usage statistics requested in the acceptance criteria are the
+columns above, and they say something sharper than a pass count. Two things:
+
+**Wall-margin relaxation is all but useless: 3472 attempts across the batch
+produced 9 successes.** The asymmetry it was built on is sound - a wall touch
+keeps the lap, an obstacle touch voids it - but in practice when no nominal
+offset exists, shaving the wall margin from 0.05 m to 0.02 m almost never creates
+one. The 0.03 m it frees is simply too small to matter. Obstacle relaxation does
+the real work, 695 successes from 1836 attempts.
+
+**The stage-2 successes are not real.** Look at the closest body clearance column
+on any failing world: stage 2 is credited with a success and the body then passes
+within 0.0005 to 0.009 m of an obstacle, against the 0.06 m floor that stage is
+supposed to guarantee. On `rand_seed011` stage 2 "succeeded" 406 times and the
+car still completed no laps. The six worlds that pass are exactly the six where
+relaxation barely engaged at all (stages 1 and 2 attempted 0-1 times): **the
+worlds that needed the ladder are the worlds that failed.**
+
+The cause is in `plan()`, in the rollout grading. When no candidate met the
+stage's thresholds on the executed trajectory, the code took the best one anyway:
+
+```
+elif graded:
+    checked = max(graded, key=...)
+    checked['feasible'] = False
+```
+
+It flags the plan infeasible and then drives it. So a stage-2 plan was adopted on
+the strength of its *planned* path clearance while its *executed* clearance was
+near zero, which is how a car with a margin ladder still noses into a box. The
+`plan_vs_rollout_gap` of 0.38 m mean and 0.68 m max is the same fact stated
+another way.
+
+This is the second cause named at the end of section 3a, now confirmed across
+twenty worlds rather than one. Section 4a is the fix.
 
 ## 5. Q1 and reproduction results
 
