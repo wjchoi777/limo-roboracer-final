@@ -224,6 +224,7 @@ race:
       obs_clear_floor_m: 0.06
       relax_steps: 3
       relaxed_speed_min_mps: 0.2
+      relax_budget_ms: 30.0
     coarse_step_m: 0.12
     budget_ms: 45.0
     rollout:

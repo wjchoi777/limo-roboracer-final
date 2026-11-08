@@ -400,6 +400,7 @@ class AvoidPlanner:
         self.obs_clear_floor = float(c.get('obs_clear_floor_m', 0.06))
         self.relax_steps = int(c.get('relax_steps', 3))
         self.relaxed_speed_min = float(c.get('relaxed_speed_min_mps', 0.2))
+        self.relax_budget_s = float(c.get('relax_budget_ms', 30.0)) / 1000.0
         self.relax_stats = {}
         self.coarse_step = float(c.get('coarse_step_m', 0.12))
         self.budget_s = float(c.get('budget_ms', 45.0)) / 1000.0
@@ -585,9 +586,11 @@ class AvoidPlanner:
         groups = np.split(np.arange(len(j)), cuts)
         ramp_in_pts = max(2, int(round(self.ramp_in_m / self.mean_ds)))
         ramp_out_pts = max(2, int(round(self.ramp_out_m / self.mean_ds)))
-        for g in groups:
-            if len(g) == 0:
-                continue
+        plan_deadline = time.time() + self.budget_s
+        relax_deadline = plan_deadline + self.relax_budget_s
+        live = [g for g in groups if len(g) > 0]
+        n_live = max(1, len(live))
+        for gi, g in enumerate(live):
             ja, jb = int(j[g].min()), int(j[g].max())
             ja = max(ja, 1)
             jb = min(jb, len(idxs) - 2)
@@ -606,15 +609,25 @@ class AvoidPlanner:
             need_obs = self.obs_clear_min
             need_wall = self.wall_clear_min
             relax_stage = 0
-            t_budget = time.time() + self.budget_s
-            for (n_o, n_w, stg) in self.relax_ladder():
+            seg_share = max(0.0, plan_deadline - time.time()) / max(1, n_live - gi)
+            t_budget = time.time() + seg_share
+            ladder = self.relax_ladder()
+            for si, (n_o, n_w, stg) in enumerate(ladder):
                 need_obs, need_wall, relax_stage = n_o, n_w, stg
+                if si == 0:
+                    stage_budget = t_budget
+                else:
+                    left = max(0.0, relax_deadline - time.time())
+                    stage_budget = time.time() + left / max(
+                        1, (n_live - gi) * (len(ladder) - si))
+                key = 'tried%d' % stg
+                self.relax_stats[key] = self.relax_stats.get(key, 0) + 1
                 best, per_side = self._search_stage(
                     idxs, ja, jb, ramp_in_pts, ramp_out_pts, pts,
-                    hi_off, lo_off, prev_sign, need_obs, need_wall, t_budget)
+                    hi_off, lo_off, prev_sign, need_obs, need_wall, stage_budget)
                 if best is not None:
                     break
-                if time.time() > t_budget:
+                if time.time() > relax_deadline:
                     break
             if best is None:
                 relax_stage = 3
