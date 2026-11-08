@@ -160,14 +160,163 @@ publishing - localization error 1.24 m, which is itself enough to wedge a car.
 The control loop held regardless (timer 0.148 s, which is 0.048 s above the
 `/clock` floor), which is 0-E's threading doing its job.
 
-**Judgement: the AMCL candidates were not compared, and the first thing to do
-before comparing them is to re-measure with the budget fixed** - if `/amcl_pose`
-comes back to the 3 s range on its own, the load was the planner, not AMCL's
-settings. The candidates are defined in `sim_worlds/sweep.py`
-(`amcl_B_light`: 90 beams, 200-800 particles, resample every 2;
-`amcl_C_lightest`: 60 beams, 120-500 particles, resample every 3) and the sweep
-now records the slowest `/amcl_pose` interval, the localization error against
-ground truth and the transform age per candidate, so it is one command to run.
+**Judgement: AMCL settings are not the cause, and the lighter candidates are
+rejected.** The isolation experiment in section 3a settles it. `amcl_B_light`
+was run as variant (B) and made localization roughly twenty times worse
+(0.687 m mean against 0.036 m) while the car still failed to complete a lap, so
+there is no version of "lighter AMCL" worth adopting here. The 0-E parameters
+(180 beams, 500-2000 particles, resample every 1) stay exactly as they are, and
+no AMCL parameter was changed anywhere in 0-F.
+
+The 60 s `/amcl_pose` gap quoted above was two separate artefacts stacked on top
+of each other. The planner budget defect inflated it, and - the larger part - a
+long `/amcl_pose` interval is mostly **not** a starvation signal at all: AMCL only
+republishes when the filter updates, so a car standing still produces a long gap
+by definition. Measuring the actual movement inside the worst gap is what shows
+this: 0.016 m in 25.6 s on variant (A). The gap was the symptom of the standstill,
+not its cause.
+
+The candidates remain defined in `sim_worlds/sweep.py` and the sweep now records
+the slowest `/amcl_pose` interval, the error against ground truth and the
+transform age per candidate, but on this evidence running the full sweep is not
+worth the simulator time.
+
+## 3a. cause isolation on rand_seed001
+
+Five config-only variants, one run each, same world, nothing else running.
+Substitution to note: **(B) as specified was a no-op.** No AMCL parameter was
+changed in 0-F (`git diff sim-v2 -- real/config/` shows none), so "revert AMCL to
+0-E" would have been identical to (A). (B) was run as `amcl_B_light` instead -
+90 beams, 200-800 particles, resample every 2 - so that the AMCL variable
+actually varies.
+
+| variant | laps | longest stop | loc err mean / max | longest `/amcl_pose` gap | moved in that gap | plan() p90 / max | relax stages reached |
+|---|---|---|---|---|---|---|---|
+| (A) 0-F as-is | 0 | 59.93 s | **0.036 / 0.200 m** | 25611 ms | **0.016 m** | 279 / 457 ms | stage0 429, fallback 239 |
+| (B) lighter AMCL | 0 | 59.95 s | 0.687 / 1.574 m | 3359 ms | 0.073 m | 277 / 636 ms | stage0 567, fallback 149 |
+| (C) 8 ms plan budget | 1 | 59.93 s | 0.932 / 3.365 m | 3409 ms | 0.173 m | 88 / 227 ms | stage0 35, fallback 703 |
+| (D) B + C | 0 | 59.92 s | 1.703 / 4.241 m | 5365 ms | 0.002 m | 130 / 234 ms | stage0 39, fallback 532 |
+| (E) relaxation off | 1 | 59.94 s | 2.557 / 11.853 m | 3300 ms | 0.089 m | 65 / 266 ms | stage0 240, fallback 55 |
+
+CPU, mean / max per process, sampled every 2 s from `/proc/<pid>/stat`:
+
+| variant | gzserver | amcl | race_node_real |
+|---|---|---|---|
+| (A) | 18 / 34 % | 5 / 14 % | **114 / 131 %** |
+| (B) | 18 / 44 % | 6 / 14 % | 111 / 132 % |
+| (C) | 19 / 32 % | 6 / 17 % | 106 / 127 % |
+| (D) | 19 / 26 % | 6 / 16 % | 105 / 130 % |
+| (E) | 18 / 26 % | 5 / 16 % | 104 / 128 % |
+
+AMCL never exceeds 17 % of a core. The race node sits above one full core in
+every variant. Whatever the cost is, it is not AMCL's.
+
+### wheel odometry against ground truth: structurally unmeasurable here
+
+The request was to compare wheel odometry with the Gazebo true value to see
+whether the wheels spin while the body is pinned. **That difference cannot be
+measured in this simulator.** `libgazebo_ros_ackermann_drive.so` is loaded with
+no `odometry_source` tag, so it defaults to world-derived odometry: `/odom` is
+computed from the model's true pose, and `--gt-topic` reads the same `/odom`.
+They are one signal, so the difference is zero by construction
+(mean `|v_meas|` 0.769 against mean `d(gt)/dt` 0.783, the gap being only the
+finite-difference window). Wheel slip is unobservable in sim.
+
+This matters for the real robot, and section 6 carries it: the standstill
+detector now requires measured pose movement **and** odometry speed, and in sim
+the odometry term is trustworthy because it is the true value. On the real robot
+it is not - wheels can spin while the body is pinned, which would make the
+odometry term report motion and suppress the stuck detector exactly when it is
+needed. That is the one place where the sim cannot stand in for the robot.
+
+### state at the moment the error grows
+
+Recorded at each run's worst localization error: nearest wall and obstacle
+distance, valid beam fraction, beams at or below `range_min`, relaxation stage.
+
+| variant | at | loc err | body-to-wall | obstacle clr | valid beams | beams <= range_min | nearest valid | stage | state |
+|---|---|---|---|---|---|---|---|---|---|
+| (A) | 3.3 s | 0.200 m | 0.650 m | n/a | 1.000 | 0 | 0.827 m | 0 | run |
+| (B) | 132.9 s | 1.574 m | 0.000 m | 0.010 m | 0.988 | 9 | 0.202 m | 0 | rejoin |
+| (C) | 181.0 s | 3.365 m | 0.250 m | 1.232 m | 0.928 | 1 | 0.202 m | 3 | rejoin |
+| (D) | 113.6 s | 4.241 m | 0.000 m | 1.078 m | 0.918 | 10 | 0.200 m | 3 | rejoin |
+| (E) | 124.7 s | 11.853 m | 0.000 m | n/a | 0.940 | 1 | 0.201 m | 0 | rejoin |
+
+**The near-range dropout hypothesis does not survive this.** Three things rule
+it out. The valid beam fraction never falls below 0.918 and beams at or below
+`range_min` never exceed 10 of 720, so there is no dropout to speak of even at the
+worst moment. Variant (A), the one with relaxation fully enabled, has the *best*
+localization of the five (0.036 m mean) and its body never came within 0.18 m of
+a wall in 1439 samples - relaxation never put it against a wall at all. And
+(E), with relaxation off entirely and 0-E's fixed margins, has the *worst* error
+of all five (11.85 m) and still ends up with the body touching a wall
+(0.000 m). Wall contact co-occurs with large error, but it happens just as
+readily with relaxation disabled, so the causality runs error -> contact, not
+relaxation -> contact.
+
+**The long `/amcl_pose` gap is a symptom, not a cause.** AMCL only republishes
+when the filter updates, so a stationary car produces a long interval by
+definition. Measuring the movement inside the worst gap is what settles it:
+0.016 m in 25.6 s on (A), 0.002 m in 5.4 s on (D). The car was parked. Item 3 of
+the task was chasing an artefact of the standstill it was meant to explain.
+
+### the cause, and how it was confirmed
+
+| hypothesis | verdict | evidence |
+|---|---|---|
+| AMCL settings | **ruled out** | (B) made error 19x worse and still failed; AMCL CPU <= 17 % |
+| planner CPU load | **not sufficient** | (C) and (D) cut `plan()` to a third and still failed |
+| margin relaxation | **ruled out** | (E) with relaxation off failed worst of the five |
+| localization collapse | **downstream** | (A) finished with 0.036 m mean error and still failed |
+
+What every variant shares is in the logs, and it is unambiguous: **all 37
+fallback events across A, B, C and D report the untouched nominal margins,
+`obstacle 0.200 m, wall 0.050 m`.** If a relaxed stage had been attempted the
+fallback would report the relaxed figures. So the relaxation ladder - the
+headline of item 1 - had never executed a single relaxed stage. The reason is
+that the time budget was created *inside* the segment loop and stage 0 consumed
+the whole of it, so `if time.time() > t_budget: break` fired before stage 1 was
+ever tried. The same defect inflated `plan()` to 457-636 ms, because a
+per-segment budget multiplies by the segment count rather than bounding the
+call.
+
+### the fix, and what it did and did not achieve
+
+`plan()` now shares one deadline across its segments, and the relaxed stages
+draw on a separate `relax_budget_ms` (30 ms) so that they can never take time
+from stage 0. One intermediate attempt is worth recording because it failed:
+splitting the existing budget evenly across stages starved stage 0, dropping its
+success rate from 64 % to 19 %, so the relaxed stages must be given additional
+time rather than a share of stage 0's.
+
+`relax_stats` now counts attempted stages as well as successful ones. That
+distinction matters and I had initially misread it: a zero stage-1 count means
+relaxation never *succeeded*, not that it never ran.
+
+| run | stage0 tried / ok | stage1 tried / ok | stage2 tried / ok | fallback | `plan()` max |
+|---|---|---|---|---|---|
+| (A) before the fix | - / 429 | never attempted | never attempted | 239 | 457 ms |
+| after the budget fix | 651 / 441 | 329 / **0** | still never attempted | 210 | 377 ms |
+| `relax_steps: 1` | 218 / 193 | 23 / 0 | **6 / 2** | 23 | 267 ms |
+
+Stage 0's success rate is preserved (68 % against the original 64 %) and the
+ladder now works: with `relax_steps` at 3 the three wall-margin entries consumed
+the whole relax budget and the obstacle stage was never reached, so the default
+is now 1 step per stage, at which the obstacle stage produced **the first relaxed
+plans that have ever passed the rollout check**. That is a parameter chosen on a
+mechanism plus two measured settings on one world, which is thinner evidence
+than a sweep, and it is stated as such.
+
+**What the fix did not do is make rand_seed001 pass.** It still completes 0 laps
+with a 60 s standstill. Relaxation succeeded twice in 218 plans, so margin
+relaxation was never going to rescue this world - the pocket it wedges in is not
+a margin problem. There is a **second, distinct cause** which this experiment
+localised but did not fix: the planned offset satisfies the margin while the
+executed trajectory does not follow it, `plan_vs_rollout_gap` averaging 0.38 m
+and reaching 0.68 m, and the fallback plans graze obstacles at
+8.6e-5 to 2.4e-3 m. The car plans a path it cannot drive, noses into an
+obstacle, stalls, reverses, and re-enters the same pocket. Isolating that is the
+next piece of work and it is not attempted here.
 
 ## 4. random static results
 
