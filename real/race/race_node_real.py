@@ -237,6 +237,7 @@ class RaceNodeReal(Node):
         self.av_lat_i_gain = float(ac.get('lat_i_gain', self.lat_i_gain))
         self.av_lat_i_clamp = float(ac.get('lat_i_clamp', self.lat_i_clamp))
         self.plan_clear_gap = []
+        self.relax_min_obs_clear = {}
         pl = o2.get('plan_age', {})
         self.plan_slow_after = float(pl.get('slow_after_s', 0.6))
         self.plan_stop_after = float(pl.get('stop_after_s', 1.5))
@@ -305,6 +306,9 @@ class RaceNodeReal(Node):
         self.stuck_rev_k = float(st.get('reverse_kappa', 1.2))
         self.stuck_rear_min = float(st.get('rear_clear_min_m', 0.35))
         self.stuck_max = int(st.get('max_attempts', 3))
+        self.reverse_budget_m = float(st.get('reverse_budget_m', 1.5))
+        self.reverse_used_m = 0.0
+        self.cycle_count = 0
         self.stuck_hard_limit = float(st.get('hard_stop_limit_s', 4.5))
         self.stuck_state = 'idle'
         self.pose_hist = []
@@ -595,6 +599,12 @@ class RaceNodeReal(Node):
         for i in info:
             if i.get('rollout'):
                 self.plan_clear_gap.append(i['plan_obs_clear'] - i['obs_clear'])
+            st = int(i.get('relax_stage', 0))
+            if st > 0:
+                cur = self.relax_min_obs_clear.get('stage%d' % st)
+                v = float(i['obs_clear'])
+                if cur is None or v < cur:
+                    self.relax_min_obs_clear['stage%d' % st] = v
         self.wall_clear_now = min([i['wall_clear'] for i in info], default=float('inf'))
         active = bool(np.any(np.abs(off) > 0.02))
         if active and not self.avoiding:
@@ -607,6 +617,9 @@ class RaceNodeReal(Node):
                             i['wall_clear'], i['feasible'],
                             ' (side held)' if i.get('held') else '',
                             ' [rollout]' if i.get('rollout') else '', i['speed_cap']))
+                if i.get('relax_stage', 0) > 0:
+                    self.log('  margins relaxed to stage %d: obstacle %.3f m, wall %.3f m'
+                             % (i['relax_stage'], i['need_obs'], i['need_wall']))
             if not statics:
                 self.ghost_avoid_events += 1
         if not active and self.avoiding:
@@ -1190,7 +1203,10 @@ class RaceNodeReal(Node):
                 self.pose_hist = []
                 self.kappa_prev = 0.0
                 self.lat_i = 0.0
-                self.log('reverse finished after %.2f m, re-planning and restarting' % back)
+                self.reverse_used_m += back
+                self.log('reverse finished after %.2f m, re-planning and restarting '
+                         '(%.2f m of the %.2f m budget used)'
+                         % (back, self.reverse_used_m, self.reverse_budget_m))
                 self.stuck_events.append({'t': self.run_time(), 'event': 'reverse_done',
                                           'distance_m': back,
                                           'attempt': self.stuck_attempts})
@@ -1220,12 +1236,24 @@ class RaceNodeReal(Node):
                 math.hypot(pose[0] - oldest[1], pose[1] - oldest[2]) > self.stuck_eps:
             return False
         self.force_stuck = False
-        if self.stuck_attempts >= self.stuck_max:
+        if self.reverse_used_m >= self.reverse_budget_m:
             if now - getattr(self, '_stuck_warn', 0.0) > 5.0:
                 self._stuck_warn = now
-                self.log('STUCK: no progress for %.1f s and %d recovery attempts already '
-                         'used, not reversing again' % (held, self.stuck_attempts))
+                self.log('STUCK: no progress for %.1f s but the %.2f m reverse budget is '
+                         'spent (%.2f m used), forward recovery only'
+                         % (held, self.reverse_budget_m, self.reverse_used_m))
             return False
+        if self.stuck_attempts >= self.stuck_max:
+            self.cycle_count += 1
+            self.stuck_attempts = 0
+            self.rejoin_armed = True
+            self.rejoin_state = 'off'
+            self.rejoin_blocked_since = None
+            self.log('STUCK: %d attempts used, starting recovery cycle %d (replan with '
+                     'relaxed margins, forward retry, then reverse; %.2f m of the %.2f m '
+                     'reverse budget used)'
+                     % (self.stuck_max, self.cycle_count, self.reverse_used_m,
+                        self.reverse_budget_m))
         rear = self.rear_clearance(pose)
         if rear < self.stuck_rear_min:
             if now - getattr(self, '_stuck_warn', 0.0) > 5.0:
@@ -1588,6 +1616,9 @@ def summarize(session, args, node):
         'stuck_events': node.stuck_events,
         'allow_reverse': node.allow_reverse,
         'reverse_count': len(node.reverse_events),
+        'reverse_used_m': node.reverse_used_m,
+        'reverse_budget_m': node.reverse_budget_m,
+        'recovery_cycles': node.cycle_count,
         'reverse_events': node.reverse_events,
         'reverse_min_obs_clear_m': min(
             [e['obs_clear_at_start'] for e in node.reverse_events
@@ -1608,6 +1639,8 @@ def summarize(session, args, node):
             'max': max(node.plan_clear_gap) if node.plan_clear_gap else None,
         },
         'rollout_enabled': node.rollout_enable,
+        'relax_stats': dict(node.planner.relax_stats),
+        'relax_min_obs_clear': node.relax_min_obs_clear,
         'plan_slowdown': node.plan_slowdown,
         'threads': max(2, args.threads),
         'ctl_dt_max': node.ctl_dt_max,
@@ -1740,9 +1773,21 @@ def write_md(session, r):
              'departures past 0.6 m: %s'
              % (r.get('rejoin_count'), r.get('rejoin_cleared'),
                 r.get('rejoin_handovers'), r.get('depart_over_0_6_m')))
-    L.append('- reverse: allowed %s, %s manoeuvres, nearest obstacle at a reverse start %s m'
+    L.append('- reverse: allowed %s, %s manoeuvres, %s m of the %s m budget used, '
+             '%s recovery cycles, nearest obstacle at a reverse start %s m'
              % (r.get('allow_reverse'), r.get('reverse_count'),
-                f(r.get('reverse_min_obs_clear_m'), 3)))
+                f(r.get('reverse_used_m'), 2), f(r.get('reverse_budget_m'), 2),
+                r.get('recovery_cycles'), f(r.get('reverse_min_obs_clear_m'), 3)))
+    rs = r.get('relax_stats') or {}
+    if rs:
+        L.append('- margin relaxation used: %s'
+                 % ', '.join('%s x%d' % (k, v) for k, v in sorted(rs.items())))
+        mc = r.get('relax_min_obs_clear') or {}
+        if mc:
+            L.append('  - closest obstacle clearance while relaxed: %s'
+                     % ', '.join('%s %s m' % (k, f(v, 4)) for k, v in sorted(mc.items())))
+    else:
+        L.append('- margin relaxation never needed (every segment solved at stage 0)')
     L.append('- scan callback max %s ms, plan() max %s ms, plan slowdown x%s'
              % (f(r.get('scan_ms_max'), 1), f(r.get('plan_ms_max'), 1),
                 r.get('plan_slowdown')))

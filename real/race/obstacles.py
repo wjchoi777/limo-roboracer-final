@@ -396,6 +396,11 @@ class AvoidPlanner:
         self.pad_m = float(c.get('segment_pad_m', 0.35))
         self.commit_eps = float(c.get('commit_eps_m', 0.06))
         self.rollout_candidates = int(c.get('rollout_candidates', 4))
+        self.wall_clear_floor = float(c.get('wall_clear_floor_m', 0.02))
+        self.obs_clear_floor = float(c.get('obs_clear_floor_m', 0.06))
+        self.relax_steps = int(c.get('relax_steps', 3))
+        self.relaxed_speed_min = float(c.get('relaxed_speed_min_mps', 0.2))
+        self.relax_stats = {}
         self.coarse_step = float(c.get('coarse_step_m', 0.12))
         self.budget_s = float(c.get('budget_ms', 45.0)) / 1000.0
         self.checker = None
@@ -478,6 +483,74 @@ class AvoidPlanner:
         fine = np.arange(lo, hi + 1e-9, self.offset_step)
         return np.unique(np.concatenate([np.array([best_m]), fine]))
 
+    def relax_ladder(self):
+        out = [(self.obs_clear_min, self.wall_clear_min, 0)]
+        n = max(1, self.relax_steps)
+        for k in range(1, n + 1):
+            w = self.wall_clear_min + (self.wall_clear_floor - self.wall_clear_min) * k / n
+            out.append((self.obs_clear_min, w, 1))
+        for k in range(1, n + 1):
+            o = self.obs_clear_min + (self.obs_clear_floor - self.obs_clear_min) * k / n
+            out.append((o, self.wall_clear_floor, 2))
+        return out
+
+    def _search_stage(self, idxs, ja, jb, ramp_in_pts, ramp_out_pts, pts,
+                      hi_off, lo_off, prev_sign, need_obs, need_wall):
+        best = None
+        per_side = {}
+        t_budget = time.time() + self.budget_s
+        for sign, name, limit in ((1.0, 'left', hi_off), (-1.0, 'right', lo_off)):
+            mag_limit = abs(limit)
+            if mag_limit < 1e-6:
+                continue
+            mags = self._coarse_fine(mag_limit, idxs, ja, jb, ramp_in_pts,
+                                     ramp_out_pts, pts)
+            for m in mags:
+                if time.time() > t_budget:
+                    break
+                value = sign * m
+                prof = self._profile(len(idxs), ja, jb, value, ramp_in_pts, ramp_out_pts)
+                do, dw = self._clear_for_offset(idxs, prof, pts)
+                if do >= need_obs and dw >= need_wall:
+                    score = (min(do, self.obs_clear_want), -abs(m))
+                    cand = {'side': name, 'offset': value, 'obs_clear': do,
+                            'wall_clear': dw, 'profile': prof, 'score': score,
+                            'feasible': True}
+                    if name not in per_side or score > per_side[name]['score']:
+                        per_side[name] = cand
+                    if best is None or score > best['score']:
+                        best = cand
+                    if do >= self.obs_clear_want:
+                        break
+        if prev_sign != 0.0 and best is not None:
+            keep = per_side.get('left' if prev_sign > 0 else 'right')
+            if keep is not None and keep['obs_clear'] >= need_obs:
+                if keep['side'] != best['side']:
+                    keep = dict(keep)
+                    keep['held'] = True
+                best = keep
+        return best, per_side
+
+    def _fallback_stage(self, idxs, ja, jb, ramp_in_pts, ramp_out_pts, pts,
+                        hi_off, lo_off, need_wall):
+        fallback = None
+        for sign, name, limit in ((1.0, 'left', hi_off), (-1.0, 'right', lo_off)):
+            mag_limit = abs(limit)
+            mags = np.arange(0.0, mag_limit + 1e-9, self.offset_step)
+            if len(mags) == 0:
+                mags = np.array([0.0])
+            for m in mags:
+                value = sign * m
+                prof = self._profile(len(idxs), ja, jb, value, ramp_in_pts, ramp_out_pts)
+                do, dw = self._clear_for_offset(idxs, prof, pts)
+                score = (do + min(dw, need_wall), -abs(m))
+                cand = {'side': name, 'offset': value, 'obs_clear': do,
+                        'wall_clear': dw, 'profile': prof, 'score': score,
+                        'feasible': False}
+                if fallback is None or score > fallback['score']:
+                    fallback = cand
+        return fallback
+
     def attach_checker(self, checker):
         self.checker = checker
 
@@ -531,57 +604,25 @@ class AvoidPlanner:
                 prev_sign = 1.0 if prev > 0 else -1.0
             best = None
             per_side = {}
-            t_budget = time.time() + self.budget_s
-            for sign, name, limit in ((1.0, 'left', hi_off), (-1.0, 'right', lo_off)):
-                mag_limit = abs(limit)
-                if mag_limit < 1e-6:
-                    continue
-                mags = self._coarse_fine(mag_limit, idxs, ja, jb, ramp_in_pts,
-                                         ramp_out_pts, pts)
-                for m in mags:
-                    if time.time() > t_budget:
-                        break
-                    value = sign * m
-                    prof = self._profile(len(idxs), ja, jb, value, ramp_in_pts, ramp_out_pts)
-                    do, dw = self._clear_for_offset(idxs, prof, pts)
-                    if do >= self.obs_clear_min and dw >= self.wall_clear_min:
-                        score = (min(do, self.obs_clear_want), -abs(m))
-                        cand = {'side': name, 'offset': value, 'obs_clear': do,
-                                'wall_clear': dw, 'profile': prof, 'score': score,
-                                'feasible': True}
-                        if name not in per_side or score > per_side[name]['score']:
-                            per_side[name] = cand
-                        if best is None or score > best['score']:
-                            best = cand
-                        if do >= self.obs_clear_want:
-                            break
-            if prev_sign != 0.0 and best is not None:
-                keep = per_side.get('left' if prev_sign > 0 else 'right')
-                if keep is not None and keep['obs_clear'] >= self.obs_clear_min:
-                    if keep['side'] != best['side']:
-                        keep = dict(keep)
-                        keep['held'] = True
-                    best = keep
+            need_obs = self.obs_clear_min
+            need_wall = self.wall_clear_min
+            relax_stage = 0
+            for (n_o, n_w, stg) in self.relax_ladder():
+                need_obs, need_wall, relax_stage = n_o, n_w, stg
+                best, per_side = self._search_stage(
+                    idxs, ja, jb, ramp_in_pts, ramp_out_pts, pts,
+                    hi_off, lo_off, prev_sign, need_obs, need_wall)
+                if best is not None:
+                    break
             if best is None:
-                fallback = None
-                for sign, name, limit in ((1.0, 'left', hi_off), (-1.0, 'right', lo_off)):
-                    mag_limit = abs(limit)
-                    mags = np.arange(0.0, mag_limit + 1e-9, self.offset_step)
-                    if len(mags) == 0:
-                        mags = np.array([0.0])
-                    for m in mags:
-                        value = sign * m
-                        prof = self._profile(len(idxs), ja, jb, value, ramp_in_pts, ramp_out_pts)
-                        do, dw = self._clear_for_offset(idxs, prof, pts)
-                        score = (do + min(dw, self.wall_clear_min), -abs(m))
-                        cand = {'side': name, 'offset': value, 'obs_clear': do,
-                                'wall_clear': dw, 'profile': prof, 'score': score,
-                                'feasible': False}
-                        if fallback is None or score > fallback['score']:
-                            fallback = cand
-                best = fallback
+                relax_stage = 3
+                best = self._fallback_stage(idxs, ja, jb, ramp_in_pts, ramp_out_pts,
+                                            pts, hi_off, lo_off, need_wall)
             if best is None:
                 continue
+            best['relax_stage'] = relax_stage
+            best['need_obs'] = need_obs
+            best['need_wall'] = need_wall
             shortlist = []
             if best is not None:
                 shortlist.append(best)
@@ -607,8 +648,8 @@ class AvoidPlanner:
                     c2['rollout'] = True
                     graded.append(c2)
                 ok = [c for c in graded
-                      if c['obs_clear'] >= self.obs_clear_min
-                      and c['wall_clear'] >= self.wall_clear_min]
+                      if c['obs_clear'] >= need_obs
+                      and c['wall_clear'] >= need_wall]
                 if ok:
                     if prev_sign != 0.0:
                         same = [c for c in ok
@@ -628,7 +669,10 @@ class AvoidPlanner:
             rep = np.abs(prof) > np.abs(off)
             off[rep] = prof[rep]
             frac = min(max(best['obs_clear'] / max(self.speed_clear_ref, 1e-3), 0.0), 1.0)
-            seg_cap = self.speed_min + (speed_max - self.speed_min) * frac
+            floor = self.relaxed_speed_min if relax_stage > 0 else self.speed_min
+            seg_cap = floor + (speed_max - floor) * frac
+            if relax_stage > 0:
+                seg_cap = min(seg_cap, max(floor, self.speed_min * (1.0 - 0.25 * relax_stage)))
             act = np.abs(prof) > 1e-6
             act[ja:jb + 1] = True
             cap[act] = np.minimum(cap[act], seg_cap)
@@ -639,6 +683,9 @@ class AvoidPlanner:
                          'feasible': bool(best['feasible']),
                          'held': bool(best.get('held', False)),
                          'rollout': bool(best.get('rollout', False)),
+                         'relax_stage': int(best.get('relax_stage', 0)),
+                         'need_obs': float(best.get('need_obs', self.obs_clear_min)),
+                         'need_wall': float(best.get('need_wall', self.wall_clear_min)),
                          'plan_obs_clear': float(best.get('plan_obs_clear',
                                                           best['obs_clear'])),
                          'speed_cap': float(seg_cap),

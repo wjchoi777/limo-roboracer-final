@@ -220,6 +220,10 @@ race:
       rollout_candidates: 4
       coarse_step_m: 0.12
       budget_ms: 45.0
+      wall_clear_floor_m: 0.02
+      obs_clear_floor_m: 0.06
+      relax_steps: 3
+      relaxed_speed_min_mps: 0.2
     coarse_step_m: 0.12
     budget_ms: 45.0
     rollout:
@@ -261,6 +265,7 @@ race:
       hard_stop_limit_s: 4.5
       trail_step_m: 0.05
       trail_points: 120
+      reverse_budget_m: 1.5
     rejoin:
       project_back_idx: 6
       project_forward_idx: 46
