@@ -224,8 +224,49 @@ which is exactly why the recovery cycle matters more than the margins here.
 
 ## 6. to check on the real robot
 
-(filled in)
+Carried over from `REPORT_0E.md` section 5, with 0-F's additions.
+
+1. **Can the real car pass a rule-minimum gap?** This is the question 0-F's
+   geometry section exists to answer. At stage 0 the planner demands
+   `0.22 + 0.20 + 0.05 = 0.47 m`, which fits inside the 0.50 m the rules
+   guarantee with 0.03 m to spare - so **yes, but with no margin for
+   localization error.** With the ladder it demands as little as
+   `0.22 + 0.06 + 0.02 = 0.30 m`, which is comfortable. Measure the real car's
+   width before trusting either number: every 0.01 m of extra width comes
+   straight off that 0.03 m.
+2. **The simulator body cannot pass a rule-minimum gap at stage 0** (0.31 + 0.25
+   = 0.56 m against 0.50 m), so any simulator result on a minimum-width gap is
+   testing the ladder, not the nominal margins. Two of the twenty generated
+   worlds sit within 0.02 m of that boundary.
+3. **Localization collapse is now the dominant failure, not control.** On
+   `rand_seede001` the mean localization error reached 3.1-3.7 m with `/amcl_pose`
+   stalling for 40 s. Every recovery mechanism then works off a pose that is
+   metres wrong. On the robot, watch `loc_err` is not available - there is no
+   ground truth - so watch `amcl_ms` and the `/amcl_pose` covariance instead, and
+   treat a multi-second `/amcl_pose` gap as a reason to stop rather than drive.
+4. **The planner is back above its budget.** `plan()` reaches 531-615 ms in
+   obstacle runs against a 45 ms per-segment budget, because the budget is per
+   segment and the rollout phase sits outside it. 0-E's threading keeps the
+   control loop at 0.137-0.148 s regardless, but on the Orin this is the number
+   to watch; it is also the most likely cause of AMCL being starved.
+5. **The reverse budget is 3.0 m of cumulative travel.** On a live circuit that
+   is a lot of backwards motion. `modes.race.allow_reverse` is false, so the
+   final uses forward recovery only - drive one lap in `race` mode before the
+   final to see what that does when the car gets pinned.
 
 ## 7. skipped, and why
 
-(filled in)
+- **The AMCL sweep was not completed.** Section 3 explains: the first run
+  exposed my own 485 ms planner regression and the comparison would have measured
+  that. The candidates and the measurement columns are in place, so it is one
+  command once the planner cost is brought back under its budget.
+- **Dynamic patterns and slowdown 5 were not re-run.** The task put them last
+  and the batch had priority.
+- **The per-segment planner budget was not restructured.** `plan()` at 531 ms
+  against a 45 ms budget is because the budget is per obstacle segment and the
+  rollout phase is outside it entirely. Fixing that properly means moving the
+  budget to the whole `plan()` call and giving the rollout its own share, which
+  is a fourth code change on a symptom that already had three.
+- **No margin sweep.** The relaxation ladder replaces the fixed margin, so the
+  0-C choice of 0.20 / 0.32 is now only the *starting* point of a ladder; sweeping
+  it would be sweeping the wrong parameter.
