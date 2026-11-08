@@ -495,10 +495,9 @@ class AvoidPlanner:
         return out
 
     def _search_stage(self, idxs, ja, jb, ramp_in_pts, ramp_out_pts, pts,
-                      hi_off, lo_off, prev_sign, need_obs, need_wall):
+                      hi_off, lo_off, prev_sign, need_obs, need_wall, t_budget):
         best = None
         per_side = {}
-        t_budget = time.time() + self.budget_s
         for sign, name, limit in ((1.0, 'left', hi_off), (-1.0, 'right', lo_off)):
             mag_limit = abs(limit)
             if mag_limit < 1e-6:
@@ -607,12 +606,15 @@ class AvoidPlanner:
             need_obs = self.obs_clear_min
             need_wall = self.wall_clear_min
             relax_stage = 0
+            t_budget = time.time() + self.budget_s
             for (n_o, n_w, stg) in self.relax_ladder():
                 need_obs, need_wall, relax_stage = n_o, n_w, stg
                 best, per_side = self._search_stage(
                     idxs, ja, jb, ramp_in_pts, ramp_out_pts, pts,
-                    hi_off, lo_off, prev_sign, need_obs, need_wall)
+                    hi_off, lo_off, prev_sign, need_obs, need_wall, t_budget)
                 if best is not None:
+                    break
+                if time.time() > t_budget:
                     break
             if best is None:
                 relax_stage = 3
@@ -623,6 +625,8 @@ class AvoidPlanner:
             best['relax_stage'] = relax_stage
             best['need_obs'] = need_obs
             best['need_wall'] = need_wall
+            key = 'stage%d' % relax_stage
+            self.relax_stats[key] = self.relax_stats.get(key, 0) + 1
             shortlist = []
             if best is not None:
                 shortlist.append(best)

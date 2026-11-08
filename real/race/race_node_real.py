@@ -1232,8 +1232,10 @@ class RaceNodeReal(Node):
         if oldest is None and not forced:
             return False
         held = self.stuck_trigger if oldest is None else (now - oldest[0])
-        if not forced and oldest is not None and \
-                math.hypot(pose[0] - oldest[1], pose[1] - oldest[2]) > self.stuck_eps:
+        pose_moved = (oldest is not None and
+                      math.hypot(pose[0] - oldest[1], pose[1] - oldest[2]) > self.stuck_eps)
+        odom_moving = abs(self.v_meas) > self.motion_speed_eps
+        if not forced and pose_moved and odom_moving:
             return False
         self.force_stuck = False
         if self.reverse_used_m >= self.reverse_budget_m:
@@ -1357,10 +1359,11 @@ class RaceNodeReal(Node):
 
     def check_stall(self, now, v_cmd):
         moved = self.measured_motion(now)
+        odom_moving = abs(self.v_meas) > self.motion_speed_eps
         if moved is None:
-            moving = abs(self.v_meas) > self.motion_speed_eps
+            moving = odom_moving
         else:
-            moving = (moved > self.motion_eps) or (abs(self.v_meas) > self.motion_speed_eps)
+            moving = (moved > self.motion_eps) and odom_moving
         self.moved_window_m = -1.0 if moved is None else moved
         if moving:
             if self.stop_run_start is not None:
