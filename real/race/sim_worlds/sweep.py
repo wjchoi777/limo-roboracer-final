@@ -16,25 +16,18 @@ REPO = os.path.dirname(os.path.dirname(RACE))
 CONFIG_DIR = os.path.join(os.path.dirname(RACE), 'config')
 
 CANDIDATES = {
-    'A_base': {},
-    'B_wide': {
-        'race.obs2.plan.obs_clear_min_m': 0.20,
-        'race.obs2.plan.obs_clear_want_m': 0.32,
-        'race.obs2.plan.speed_clear_ref_m': 0.34,
+    'amcl_A_base': {},
+    'amcl_B_light': {
+        'race.localization.amcl.max_beams': 90,
+        'race.localization.amcl.min_particles': 200,
+        'race.localization.amcl.max_particles': 800,
+        'race.localization.amcl.resample_interval': 2,
     },
-    'D_widest': {
-        'race.obs2.plan.obs_clear_min_m': 0.26,
-        'race.obs2.plan.obs_clear_want_m': 0.40,
-        'race.obs2.plan.speed_clear_ref_m': 0.42,
-    },
-    'E_wide_mild': {
-        'race.obs2.plan.obs_clear_min_m': 0.20,
-        'race.obs2.plan.obs_clear_want_m': 0.32,
-        'race.obs2.plan.speed_clear_ref_m': 0.34,
-        'race.obs2.avoid_control.lookahead_base_m': 0.18,
-        'race.obs2.avoid_control.lookahead_gain': 0.26,
-        'race.obs2.avoid_control.lat_i_gain': 0.11,
-        'race.obs2.avoid_control.lat_i_clamp': 0.18,
+    'amcl_C_lightest': {
+        'race.localization.amcl.max_beams': 60,
+        'race.localization.amcl.min_particles': 120,
+        'race.localization.amcl.max_particles': 500,
+        'race.localization.amcl.resample_interval': 3,
     },
 }
 
@@ -111,12 +104,17 @@ def main():
             row = {'candidate': cand, 'world': os.path.basename(world),
                    'laps': 0, 'contact': 'n/a', 'obs_min_m': None, 'max_stop_s': None,
                    'ghost_avoid': None, 'stuck': None, 'lap_times_s': '',
-                   'exit_reason': 'no result'}
+                   'amcl_max_ms': None, 'loc_err_mean_m': None, 'loc_err_max_m': None,
+                   'tf_age_max': None, 'exit_reason': 'no result'}
             jf = os.path.join(d, 'race_node_real.json')
             if os.path.isfile(jf):
                 with open(jf) as fh:
                     j = json.load(fh)
-                row.update({'laps': j.get('lap_count', 0),
+                row.update({'amcl_max_ms': j.get('amcl_interval_ms_max'),
+                            'loc_err_mean_m': j.get('loc_err_mean_m'),
+                            'loc_err_max_m': j.get('loc_err_max_m'),
+                            'tf_age_max': j.get('tf_age_max'),
+                            'laps': j.get('lap_count', 0),
                             'max_stop_s': j.get('max_stop_s'),
                             'ghost_avoid': j.get('ghost_avoid_events'),
                             'stuck': j.get('stuck_attempts'),
@@ -147,14 +145,17 @@ def main():
                 for rr in rows:
                     w.writerow(rr)
     print('')
-    print('| candidate | world | laps | contact | obstacle min m | max stop s | lap times s |')
-    print('|---|---|---|---|---|---|---|')
+    def fm(v, nd=3):
+        return 'n/a' if v is None else ('%.*f' % (nd, v))
+    print('| candidate | world | laps | contact | obs min m | amcl max ms | '
+          'loc err mean m | loc err max m | tf age max s | max stop s |')
+    print('|---|---|---|---|---|---|---|---|---|---|')
     for r in rows:
-        print('| %s | %s | %s | %s | %s | %s | %s |'
+        print('| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |'
               % (r['candidate'], r['world'], r['laps'], r['contact'],
-                 'n/a' if r['obs_min_m'] is None else '%.4f' % r['obs_min_m'],
-                 'n/a' if r['max_stop_s'] is None else '%.2f' % r['max_stop_s'],
-                 r['lap_times_s'] or '-'))
+                 fm(r['obs_min_m'], 4), fm(r['amcl_max_ms'], 0),
+                 fm(r['loc_err_mean_m'], 4), fm(r['loc_err_max_m'], 4),
+                 fm(r['tf_age_max'], 3), fm(r['max_stop_s'], 2)))
     print('')
     for cand in args.candidates:
         rs = [r for r in rows if r['candidate'] == cand]

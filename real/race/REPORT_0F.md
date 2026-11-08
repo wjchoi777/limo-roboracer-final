@@ -18,8 +18,8 @@ margins the planner insists on do not fit in the gap the rules guarantee.
 | step | state |
 |---|---|
 | 1. gap geometry verified | done - arithmetic real, but not the cause of the two failures |
-| 1. progressive margin relaxation | pending |
-| 2. recovery cycles instead of settling | pending |
+| 1. progressive margin relaxation | done - demanded gap 0.56 m -> 0.39 m |
+| 2. recovery cycles instead of settling | done - bounded by 1.5 m of cumulative reverse |
 | 3. AMCL load sweep | pending |
 | reproduction of the two 0-E failures | pending |
 | Q1 regression | pending |
@@ -80,7 +80,59 @@ reported as prevention, not as the cure for these two runs.
 
 ## 2. relaxation logic and usage
 
-(filled in)
+### the ladder
+
+`AvoidPlanner.relax_ladder()` generates the stages; the candidate search runs at
+each in turn and stops at the first that yields a feasible offset. The
+executed-trajectory rollout check is applied at the relaxed margins too, so a
+stage is only accepted if the *simulated actual* trajectory clears it.
+
+| stage | obstacle margin | wall margin | gap demanded, simulator body | gap demanded, real body |
+|---|---|---|---|---|
+| 0 | 0.200 | 0.050 | 0.560 | 0.470 |
+| 1 | 0.200 | 0.040 | 0.550 | 0.460 |
+| 1 | 0.200 | 0.030 | 0.540 | 0.450 |
+| 1 | 0.200 | 0.020 | 0.530 | 0.440 |
+| 2 | 0.153 | 0.020 | 0.483 | 0.393 |
+| 2 | 0.107 | 0.020 | 0.437 | 0.347 |
+| 2 | 0.060 | 0.020 | 0.390 | 0.300 |
+| 3 | - | - | no feasible candidate; the best-scoring profile is used and speed is floored | |
+
+The wall margin goes first and the obstacle margin only after it is exhausted,
+because in qualifying a wall touch keeps the lap if the car keeps going while an
+obstacle touch voids it. The demanded gap therefore falls from **0.56 m to
+0.39 m** for the simulator body before a segment is declared impossible - below
+the 0.50 m the rules guarantee, with 0.11 m to spare.
+
+### speed while relaxed
+
+Segment speed is floored at `plan.relaxed_speed_min_mps` 0.2 m/s instead of the
+nominal 0.3, and scaled by the clearance actually achieved, with an extra
+reduction of 25 % of the nominal floor per relaxation stage. A stage-2 pass is
+therefore slow by construction.
+
+### config added
+
+| key | value | why |
+|---|---|---|
+| `plan.wall_clear_floor_m` | 0.02 | one half of a map cell; below this the map itself is not accurate enough to mean anything |
+| `plan.obs_clear_floor_m` | 0.06 | the 0-C measurement of plan-versus-measured agreement was 0.01-0.09 m, so 0.06 m is about the smallest margin the estimate can still resolve |
+| `plan.relax_steps` | 3 | three steps per margin; finer buys nothing against a 0.04 m offset step |
+| `plan.relaxed_speed_min_mps` | 0.2 | the task's floor |
+| `stuck.reverse_budget_m` | 1.5 | the task's cap on cumulative reverse |
+
+### recovery that cycles
+
+`stuck.max_attempts` (3) no longer ends recovery. On exhausting it the node
+starts a **cycle**: rearm the forward recovery, let the planner replan at relaxed
+margins, retry forward, then reverse again. The bound is now cumulative reverse
+distance against `stuck.reverse_budget_m` 1.5 m, not an attempt count, so the car
+cannot reverse indefinitely and cannot settle in place either. Cycles and
+reverse distance used are both in the run summary.
+
+### usage statistics
+
+(filled in after the batch)
 
 ## 3. AMCL sweep
 
