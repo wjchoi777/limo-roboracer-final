@@ -20,7 +20,7 @@ margins the planner insists on do not fit in the gap the rules guarantee.
 | 1. gap geometry verified | done - arithmetic real, but not the cause of the two failures |
 | 1. progressive margin relaxation | done - demanded gap 0.56 m -> 0.39 m |
 | 2. recovery cycles instead of settling | done - bounded by 1.5 m of cumulative reverse |
-| 3. AMCL load sweep | pending |
+| 3. AMCL load sweep | **not done** - one run exposed a planner-cost regression; see section 3 |
 | reproduction of the two 0-E failures | pending |
 | Q1 regression | pending |
 | random static 20 worlds | pending |
@@ -136,7 +136,38 @@ reverse distance used are both in the run summary.
 
 ## 3. AMCL sweep
 
-(filled in)
+**Not completed.** The sweep ran one candidate and was stopped, because that one
+run exposed a regression I had just introduced and the comparison would have been
+measuring it rather than AMCL.
+
+What the single `amcl_A_base` run showed, on `rand_seed002`:
+
+| measurement | 0-E | this run |
+|---|---|---|
+| `plan()` max | 128 ms | **485 ms** |
+| scan callback max | 128 ms | 538 ms |
+| control timer max / `tf_age` max | 0.138 / 0.056 s | 0.148 / 0.324 s |
+| worst real-time factor | 0.937 | 0.944 |
+| **slowest `/amcl_pose` interval** | 3265 ms | **60051 ms** |
+| localization error mean / max | 0.05 / 0.15 m | **0.560 / 1.238 m** |
+
+The 485 ms is mine: the relaxation ladder created its own 45 ms budget per stage,
+so a segment falling through to stage 2 could spend seven of them. One budget now
+spans the whole ladder. With the planner that much more expensive the host was
+saturated and AMCL, which is a separate process, went a full minute without
+publishing - localization error 1.24 m, which is itself enough to wedge a car.
+
+The control loop held regardless (timer 0.148 s, which is 0.048 s above the
+`/clock` floor), which is 0-E's threading doing its job.
+
+**Judgement: the AMCL candidates were not compared, and the first thing to do
+before comparing them is to re-measure with the budget fixed** - if `/amcl_pose`
+comes back to the 3 s range on its own, the load was the planner, not AMCL's
+settings. The candidates are defined in `sim_worlds/sweep.py`
+(`amcl_B_light`: 90 beams, 200-800 particles, resample every 2;
+`amcl_C_lightest`: 60 beams, 120-500 particles, resample every 3) and the sweep
+now records the slowest `/amcl_pose` interval, the localization error against
+ground truth and the transform age per candidate, so it is one command to run.
 
 ## 4. random static results
 
