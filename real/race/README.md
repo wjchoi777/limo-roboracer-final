@@ -138,9 +138,6 @@ odometry TF, `motion_mode`, battery, localization covariance and the wall
 clearance at the start pose. It prints every failure and refuses to drive;
 `--force` overrides.
 
-Modes come from `race.modes` in the config: `q1` 1.0 m/s, `q2` 0.8 m/s with a
-lower lateral-acceleration limit, `q3` same as q1.
-
 Each run writes `race_raw.csv`, `race_node_real.json` and `race_node_real.md`
 with lap times, per-lap maximum lateral error and, in the simulator, the
 localization error against ground truth. The summary also carries the scan and
@@ -158,10 +155,55 @@ actually move**, it hands over to the reverse recovery after
 already driven - and only in modes where `allow_reverse` is true. In `race` mode
 it warns and holds instead.
 
-Standing still is judged from measured movement, not from the commanded speed:
-the car counts as moving only if the map pose has covered
-`race.obs2.motion.min_move_m` within `motion.window_s`, or odometry reads above
-`motion.min_speed_mps`.
+Standing still is judged from measured movement, not from the commanded speed.
+The car counts as moving only if the map pose has covered
+`race.obs2.motion.min_move_m` within `motion.window_s` **and** odometry reads
+above `motion.min_speed_mps`. Both are required, not either: localization jitter
+alone can move the map pose further than the threshold while the car sits still,
+which previously defeated the detector and left it wedged for a minute.
+
+Note for the real robot: in the simulator the odometry term is the true value, so
+requiring it is free. On the robot it is not - the wheels can turn while the body
+is pinned, and odometry will then report motion and suppress the stuck detector
+exactly when it is wanted. Watch the first few real recoveries, and if a wedged
+car no longer triggers the reverse recovery, `motion.min_speed_mps` is the knob.
+
+After `stuck.max_attempts` reverses the car does not settle into standing still.
+It cycles: re-plan with relaxed margins, retry forwards, then reverse again,
+bounded by `stuck.reverse_budget_m` of cumulative reverse distance (3.0 m) so the
+cycle cannot run away backwards. Once that budget is spent it keeps trying
+forward recovery only. The 4.5 s standstill supervisor still runs underneath all
+of it. The summary reports `recovery_cycles` and `reverse_used_m`.
+
+### narrow gaps and margin relaxation
+
+When no lateral offset clears both the obstacle margin and the wall margin, the
+planner steps the margins down instead of stopping, in a fixed order, and keeps
+the executed-trajectory check at every step:
+
+| stage | obstacle margin | wall margin |
+|---|---|---|
+| 0 | `obs_clear_min` 0.20 m | `wall_clear_min` 0.05 m |
+| 1 | 0.20 m | down to `wall_clear_floor_m` 0.02 m |
+| 2 | down to `obs_clear_floor_m` 0.06 m | 0.02 m |
+| 3 | geometric fallback, widest offset available |
+
+Wall margin goes first on purpose: in qualifying a wall touch keeps the lap as
+long as the car keeps driving, while touching an obstacle voids it. Speed is
+scaled down whenever a relaxed stage is in use, with `relaxed_speed_min_mps`
+(0.2 m/s) as the floor.
+
+`relax_steps` is the number of entries per stage, and **1 is the right value**.
+At 3 the wall entries consumed the whole relaxation time budget and the obstacle
+stage was never reached at all. The relaxed stages get their own
+`relax_budget_ms` (30 ms) on top of `budget_ms`, rather than a share of it, so
+searching for a relaxed plan never slows the nominal search down. `budget_ms`
+bounds `plan()` as a whole, not each segment within it.
+
+The run summary reports `relax_stats` as `triedN` and `stageN` per stage -
+attempted and succeeded are different numbers, and the attempted count is the one
+that tells you whether a stage is being reached - plus `relax_min_obs_clear`, the
+closest the body actually came at each stage.
 
 ## Simulator
 
