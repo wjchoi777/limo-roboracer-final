@@ -47,7 +47,9 @@ CSV_COLS = ['t', 'lap', 'mode', 'state', 'map_x', 'map_y', 'map_yaw', 'tf_age',
             'align_dx', 'align_dy', 'align_dyaw', 'align_q', 'yaw_sigma',
             'detect_range', 'n_tracks', 'n_static', 'n_dynamic', 'obs_clear',
             'wall_clear', 'dyn_action', 'dyn_clear', 'stuck_state', 'progress_m',
-            'scan_ms', 'plan_ms', 'loop_dt', 'idx_jump']
+            'scan_ms', 'plan_ms', 'loop_dt', 'idx_jump',
+            'plan_age', 'rtf', 'amcl_ms', 'scan_valid_frac', 'scan_below_min',
+            'scan_near_m', 'body_wall_clr', 'relax_stage']
 
 
 class Keyboard(threading.Thread):
@@ -293,6 +295,11 @@ class RaceNodeReal(Node):
         self.plan_ms_max = 0.0
         self.loop_dt = 0.0
         self.idx_jump = 0
+        self.scan_valid_frac = 0.0
+        self.scan_below_min = 0
+        self.scan_near_m = 0.0
+        self.body_wall_clr = 0.0
+        self.relax_stage_now = 0
         self.n_tracks = 0
         self.n_static = 0
         self.n_dynamic = 0
@@ -508,6 +515,11 @@ class RaceNodeReal(Node):
         ang = msg.angle_min + np.arange(len(r)) * msg.angle_increment
         limit = min(msg.range_max, self.cur_detect_range)
         ok = np.isfinite(r) & (r > msg.range_min) & (r < limit)
+        fin = np.isfinite(r)
+        valid_all = fin & (r > msg.range_min) & (r < msg.range_max)
+        self.scan_valid_frac = float(valid_all.mean()) if len(r) else 0.0
+        self.scan_below_min = int((fin & (r <= msg.range_min)).sum())
+        self.scan_near_m = float(r[valid_all].min()) if bool(valid_all.any()) else 0.0
         clusters = []
         if np.any(ok):
             c, sn = math.cos(pose[2]), math.sin(pose[2])
@@ -596,6 +608,7 @@ class RaceNodeReal(Node):
             self.speed_cap_full[idxs] = np.minimum(cap, self.speed_max)
         self.plan_info = info
         self.obs_clear_now = min([i['obs_clear'] for i in info], default=float('inf'))
+        self.relax_stage_now = max([int(i.get('relax_stage', 0)) for i in info], default=0)
         for i in info:
             if i.get('rollout'):
                 self.plan_clear_gap.append(i['plan_obs_clear'] - i['obs_clear'])
@@ -974,6 +987,12 @@ class RaceNodeReal(Node):
         lat_err = float((pose[0] - self.path_xy[idx, 0]) * nrm[0] +
                         (pose[1] - self.path_xy[idx, 1]) * nrm[1])
         head_err = rl.wrap(pose[2] - float(self.path_heading[idx]))
+        try:
+            _fp = ob.footprint(pose[0], pose[1], pose[2], self.body_len, self.body_wid,
+                               n_side=3)
+            self.body_wall_clr = float(self.field.clearance_pts(_fp).min())
+        except Exception:
+            self.body_wall_clr = -1.0
         rejoin = self.rejoin_tick(now, pose, lat_err)
         self.lat_abs.append(abs(lat_err))
         self.lap_lat_abs.append(abs(lat_err))
@@ -1443,6 +1462,14 @@ class RaceNodeReal(Node):
             else round(float(self.dyn['min_clear']), 4),
             'stuck_state': self.stuck_state,
             'progress_m': round(float(self.path_progress_m), 3),
+            'plan_age': round(float(self.plan_age_now), 4),
+            'rtf': round(float(self.rtf), 3),
+            'amcl_ms': round(float(self.amcl_ms), 1),
+            'scan_valid_frac': round(float(self.scan_valid_frac), 4),
+            'scan_below_min': self.scan_below_min,
+            'scan_near_m': round(float(self.scan_near_m), 4),
+            'body_wall_clr': round(float(self.body_wall_clr), 4),
+            'relax_stage': self.relax_stage_now,
             'scan_ms': round(float(self.scan_ms), 2),
             'plan_ms': round(float(self.plan_ms), 2),
             'plan_age': round(float(self.plan_age_now), 4),
