@@ -593,16 +593,25 @@ confirmations is a consequence of being somewhere it should not be.
 
 ### Q1 regression - passes
 
-| | 0-A | 0-E | **0-F** |
-|---|---|---|---|
-| lap times s | 44.32 / 43.42 / 43.42 | 43.92 / 43.62 / 43.52 | **44.02 / 43.62 / 43.61** |
-| total s | 131.16 | 131.05 | **131.25** |
-| vs 0-A | - | -0.08 % | **+0.07 %** |
-| departures past 0.6 m | - | 0 | **0** |
-| reverse manoeuvres | - | 0 | **0** |
-| longest standstill | - | 0.10 s | **0.10 s** |
-| relaxation stages used | - | - | **none** |
-| control timer max / tf age max | - | 0.138 / 0.056 s | **0.137 / 0.060 s** |
+Re-run after the rollout gate, since that change touches the ordinary path too.
+
+| | 0-A | 0-E | 0-F mid | **0-F final** |
+|---|---|---|---|---|
+| lap times s | 44.32 / 43.42 / 43.42 | 43.92 / 43.62 / 43.52 | 44.02 / 43.62 / 43.61 | **44.02 / 43.62 / 43.52** |
+| total s | 131.16 | 131.05 | 131.25 | **131.16** |
+| vs 0-A | - | -0.08 % | +0.07 % | **0.00 %** |
+| `plan()` max | - | - | - | **1.7 ms** |
+| localization error mean | - | - | - | **0.055 m** |
+| departures past 0.6 m | - | 0 | 0 | **0** |
+| reverse manoeuvres | - | 0 | 0 | **0** |
+| longest standstill | - | 0.10 s | 0.10 s | **0.11 s** |
+| relaxation stages used | - | - | none | **none** |
+| control timer max / tf age max | - | 0.138 / 0.056 s | 0.137 / 0.060 s | - |
+
+The clean track has no obstacles, so the ladder and its rollout gate never
+engage (`relax_stats` empty, `plan()` max 1.7 ms) - which is the point of running
+it: **the obstacle work costs the clean lap nothing.** 131.16 s is 0-A's time to
+the centisecond, with zero corridor departures.
 
 The relaxation ladder costs nothing when there is nothing to avoid: `plan()`
 peaks at 1 ms and no stage past 0 is ever entered.
