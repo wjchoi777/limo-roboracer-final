@@ -19,12 +19,40 @@ margins the planner insists on do not fit in the gap the rules guarantee.
 |---|---|
 | 1. gap geometry verified | done - arithmetic real, but not the cause of the two failures |
 | 1. progressive margin relaxation | done - demanded gap 0.56 m -> 0.39 m |
-| 2. recovery cycles instead of settling | done - bounded by 1.5 m of cumulative reverse |
-| 3. AMCL load sweep | **not done** - one run exposed a planner-cost regression; see section 3 |
-| reproduction of the two 0-E failures | **still failing** - the cycle branch was unreachable |
+| 1. rollout check at relaxed margins | done - section 4a, and it removes every bogus relaxed success |
+| 2. recovery cycles instead of settling | done - bounded by 3.0 m of cumulative reverse |
+| 3. AMCL load sweep | **abandoned on evidence** - AMCL is not involved; sections 3 and 3a |
+| reproduction of the two 0-E failures | **still failing** - seed001 0 laps, seed002 2 laps |
 | Q1 regression | **pass** - 131.25 s, +0.07 % vs 0-A, 0 departures |
-| random static 20 worlds | pending |
-| tag sim-v3, README refresh | pending |
+| random static 20 worlds | **done - 6 of 20 against a target of 18**; section 4 |
+| cause isolation, 5 variants | done - section 3a |
+| README refresh | done |
+| tag | **`sim-v3-candidate`**, not `sim-v3` - see the verdict below |
+
+## verdict
+
+**0-F does not meet its acceptance criteria and is not better than `sim-v2`.**
+The random-20 batch gives 6 of 20 against a target of 18. On the four worlds
+`sim-v2` actually drove (seeds 001-004) it scored 2 of 4 and 0-F also scores
+2 of 4, so there is no measured improvement to tag as a release. The tag is
+`sim-v3-candidate`.
+
+What 0-F does deliver is a corrected understanding, and three of the four
+hypotheses it was asked to test came out negative:
+
+- the gap geometry arithmetic is real but caused neither 0-E failure (section 1)
+- AMCL settings and AMCL load are not involved at all (sections 3, 3a)
+- near-range lidar dropout from hugging walls does not happen (section 3a)
+- margin relaxation, once held honestly to the executed trajectory, almost never
+  finds a plan (section 4a)
+
+Two genuine defects were found and fixed: the relaxation ladder had never
+executed a relaxed stage because the time budget was per segment and stage 0 ate
+it, and relaxed candidates were adopted on their planned clearance while their
+executed clearance was near zero. Both are real bugs with measured before and
+after. Neither wins laps, because the cars are not failing for want of margin -
+they enter pockets they cannot drive out of, which is the next piece of work and
+is named in section 4a rather than attempted.
 
 ## 1. gap geometry
 
@@ -673,17 +701,23 @@ Carried over from `REPORT_0E.md` section 5, with 0-F's additions.
 
 ## 7. skipped, and why
 
-- **The AMCL sweep was not completed.** Section 3 explains: the first run
-  exposed my own 485 ms planner regression and the comparison would have measured
-  that. The candidates and the measurement columns are in place, so it is one
-  command once the planner cost is brought back under its budget.
+- **The AMCL sweep was abandoned, on evidence rather than for time.** Section 3a
+  shows AMCL never exceeding 17 % of a core, the lighter candidate making
+  localization 19x worse, and the long `/amcl_pose` interval being the arithmetic
+  consequence of a stopped car. The candidates and measurement columns are in
+  place if anyone wants the numbers, but there is no load problem to sweep for.
 - **Dynamic patterns and slowdown 5 were not re-run.** The task put them last
   and the batch had priority.
-- **The per-segment planner budget was not restructured.** `plan()` at 531 ms
-  against a 45 ms budget is because the budget is per obstacle segment and the
-  rollout phase is outside it entirely. Fixing that properly means moving the
-  budget to the whole `plan()` call and giving the rollout its own share, which
-  is a fourth code change on a symptom that already had three.
+- **The rollout phase is still outside the time budget.** The per-segment budget
+  was restructured - one deadline now spans `plan()` and the relaxed stages have
+  their own `relax_budget_ms` - but the rollout checks themselves are not
+  budgeted, so `plan()` still reaches 267-772 ms against a 45 ms `budget_ms`.
+  0-E's threading keeps the control loop intact regardless, so this costs plan
+  freshness, not steering; `plan_age_max` is the number to watch.
+- **The pocket-escape failure is not fixed.** Sections 4 and 4a establish that
+  the remaining failures are cars entering geometry they cannot drive out of,
+  with the planner correctly reporting no feasible plan. That needs its own
+  isolation and it would have been a third change to a symptom capped at two.
 - **No margin sweep.** The relaxation ladder replaces the fixed margin, so the
   0-C choice of 0.20 / 0.32 is now only the *starting* point of a ladder; sweeping
   it would be sweeping the wrong parameter.
