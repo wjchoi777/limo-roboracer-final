@@ -569,6 +569,44 @@ class AvoidPlanner:
         do, dw = self.checker.clearances(traj, obs_pts)
         return {'obs_clear': do, 'wall_clear': dw, 'traj': traj, 'horizon_s': hz}
 
+    def _rollout_pick(self, shortlist, pose, v, kappa0, idxs, pts, reach,
+                      need_obs, need_wall, prev_sign):
+        graded = []
+        for cand in shortlist:
+            rr = self._rollout_clear(pose, v, kappa0, idxs, cand['profile'], pts,
+                                     reach_m=reach)
+            if rr is None:
+                continue
+            c2 = dict(cand)
+            c2['plan_obs_clear'] = cand['obs_clear']
+            c2['obs_clear'] = rr['obs_clear']
+            c2['wall_clear'] = min(cand['wall_clear'], rr['wall_clear'])
+            c2['rollout'] = True
+            graded.append(c2)
+        ok = [c for c in graded
+              if c['obs_clear'] >= need_obs and c['wall_clear'] >= need_wall]
+        if not ok:
+            return None, graded
+        if prev_sign != 0.0:
+            same = [c for c in ok
+                    if (c['offset'] * prev_sign) >= 0 or abs(c['offset']) < 1e-9]
+            pool = same or ok
+        else:
+            pool = ok
+        return max(pool, key=lambda c: (min(c['obs_clear'], self.obs_clear_want),
+                                        -abs(c['offset']))), graded
+
+    def _shortlist(self, best, per_side):
+        shortlist = []
+        if best is not None:
+            shortlist.append(best)
+        for nm, cand in per_side.items():
+            if cand is not best:
+                shortlist.append(cand)
+        extra = sorted([c for c in per_side.values() if c not in shortlist],
+                       key=lambda c: -c['score'][0])
+        return (shortlist + extra)[:max(1, self.rollout_candidates)]
+
     def plan(self, start_idx, n_ahead, n_back, obs_pts, prev_offset, speed_max,
              pose=None, v=0.0, kappa0=0.0):
         idxs = (start_idx + np.arange(-n_back, n_ahead)) % self.n
@@ -612,6 +650,10 @@ class AvoidPlanner:
             seg_share = max(0.0, plan_deadline - time.time()) / max(1, n_live - gi)
             t_budget = time.time() + seg_share
             ladder = self.relax_ladder()
+            reach = (jb + ramp_out_pts) * self.mean_ds
+            use_rollout = self.checker is not None and pose is not None
+            checked = None
+            near_miss = None
             for si, (n_o, n_w, stg) in enumerate(ladder):
                 need_obs, need_wall, relax_stage = n_o, n_w, stg
                 if si == 0:
@@ -625,14 +667,40 @@ class AvoidPlanner:
                 best, per_side = self._search_stage(
                     idxs, ja, jb, ramp_in_pts, ramp_out_pts, pts,
                     hi_off, lo_off, prev_sign, need_obs, need_wall, stage_budget)
-                if best is not None:
+                if best is not None and not use_rollout:
                     break
+                if best is not None:
+                    checked, graded = self._rollout_pick(
+                        self._shortlist(best, per_side), pose, v, kappa0, idxs, pts,
+                        reach, need_obs, need_wall, prev_sign)
+                    if checked is not None:
+                        break
+                    if graded:
+                        cand = max(graded, key=lambda c: (c['obs_clear'],
+                                                          -abs(c['offset'])))
+                        if near_miss is None or cand['obs_clear'] > near_miss['obs_clear']:
+                            near_miss = dict(cand)
+                            near_miss['feasible'] = False
+                    key = 'rollout_reject%d' % stg
+                    self.relax_stats[key] = self.relax_stats.get(key, 0) + 1
+                    best = None
                 if time.time() > relax_deadline:
                     break
-            if best is None:
+            if checked is None and best is None:
                 relax_stage = 3
                 best = self._fallback_stage(idxs, ja, jb, ramp_in_pts, ramp_out_pts,
                                             pts, hi_off, lo_off, need_wall)
+                if best is not None and use_rollout:
+                    checked, graded = self._rollout_pick(
+                        self._shortlist(best, {}), pose, v, kappa0, idxs, pts,
+                        reach, need_obs, need_wall, prev_sign)
+                    if checked is None:
+                        best = near_miss if near_miss is not None else best
+                        if best is not None:
+                            best = dict(best)
+                            best['feasible'] = False
+            if checked is not None:
+                best = checked
             if best is None:
                 continue
             best['relax_stage'] = relax_stage
@@ -640,48 +708,6 @@ class AvoidPlanner:
             best['need_wall'] = need_wall
             key = 'stage%d' % relax_stage
             self.relax_stats[key] = self.relax_stats.get(key, 0) + 1
-            shortlist = []
-            if best is not None:
-                shortlist.append(best)
-            for nm, cand in per_side.items():
-                if cand is not best:
-                    shortlist.append(cand)
-            extra = sorted([c for c in per_side.values() if c not in shortlist],
-                           key=lambda c: -c['score'][0])
-            shortlist = (shortlist + extra)[:max(1, self.rollout_candidates)]
-            checked = None
-            if self.checker is not None and pose is not None:
-                graded = []
-                reach = (jb + ramp_out_pts) * self.mean_ds
-                for cand in shortlist:
-                    rr = self._rollout_clear(pose, v, kappa0, idxs, cand['profile'], pts,
-                                             reach_m=reach)
-                    if rr is None:
-                        continue
-                    c2 = dict(cand)
-                    c2['plan_obs_clear'] = cand['obs_clear']
-                    c2['obs_clear'] = rr['obs_clear']
-                    c2['wall_clear'] = min(cand['wall_clear'], rr['wall_clear'])
-                    c2['rollout'] = True
-                    graded.append(c2)
-                ok = [c for c in graded
-                      if c['obs_clear'] >= need_obs
-                      and c['wall_clear'] >= need_wall]
-                if ok:
-                    if prev_sign != 0.0:
-                        same = [c for c in ok
-                                if (c['offset'] * prev_sign) >= 0 or abs(c['offset']) < 1e-9]
-                        pool = same or ok
-                    else:
-                        pool = ok
-                    checked = max(pool, key=lambda c: (min(c['obs_clear'], self.obs_clear_want),
-                                                       -abs(c['offset'])))
-                elif graded:
-                    checked = max(graded, key=lambda c: (c['obs_clear'], -abs(c['offset'])))
-                    checked = dict(checked)
-                    checked['feasible'] = False
-            if checked is not None:
-                best = checked
             prof = best['profile']
             rep = np.abs(prof) > np.abs(off)
             off[rep] = prof[rep]
@@ -690,6 +716,10 @@ class AvoidPlanner:
             seg_cap = floor + (speed_max - floor) * frac
             if relax_stage > 0:
                 seg_cap = min(seg_cap, max(floor, self.speed_min * (1.0 - 0.25 * relax_stage)))
+            if not best.get('feasible', True):
+                seg_cap = 0.0
+                self.relax_stats['no_feasible_plan'] = self.relax_stats.get(
+                    'no_feasible_plan', 0) + 1
             act = np.abs(prof) > 1e-6
             act[ja:jb + 1] = True
             cap[act] = np.minimum(cap[act], seg_cap)

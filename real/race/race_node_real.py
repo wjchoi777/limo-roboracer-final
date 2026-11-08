@@ -219,6 +219,9 @@ class RaceNodeReal(Node):
         self.rejoin_events = []
         self.rejoin_target = None
         self.reverse_events = []
+        self.detect_first = []
+        self.detect_confirm = []
+        self.detect_pairs = []
         self.depart_events = []
         self.max_lat_err_seen = 0.0
         mo = o2.get('motion', {})
@@ -553,6 +556,17 @@ class RaceNodeReal(Node):
                                    'points': self.last_align.get('points', 0)})
 
         tracks = self.tracker.step(clusters, now)
+        if pose is not None:
+            for tr in tracks:
+                pp = tr.pos()
+                rng = float(math.hypot(pp[0] - pose[0], pp[1] - pose[1]))
+                if getattr(tr, 'r_first', None) is None:
+                    tr.r_first = rng
+                    self.detect_first.append(rng)
+                if tr.confirmed and getattr(tr, 'r_confirm', None) is None:
+                    tr.r_confirm = rng
+                    self.detect_confirm.append(rng)
+                    self.detect_pairs.append((tr.r_first, rng, float(self.v_meas)))
         confirmed = [t for t in tracks if t.confirmed]
         statics = [t for t in confirmed if t.static]
         dynamics = [t for t in confirmed if not t.static]
@@ -1645,6 +1659,9 @@ def summarize(session, args, node):
         'stuck_attempts': node.stuck_attempts,
         'stuck_events': node.stuck_events,
         'allow_reverse': node.allow_reverse,
+        'detect_first_m': node.detect_first,
+        'detect_confirm_m': node.detect_confirm,
+        'detect_pairs': node.detect_pairs,
         'reverse_count': len(node.reverse_events),
         'reverse_used_m': node.reverse_used_m,
         'reverse_budget_m': node.reverse_budget_m,

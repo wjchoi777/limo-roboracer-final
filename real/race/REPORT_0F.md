@@ -462,6 +462,105 @@ another way.
 This is the second cause named at the end of section 3a, now confirmed across
 twenty worlds rather than one. Section 4a is the fix.
 
+## 4a. rollout check inside the relaxation ladder
+
+The change: a candidate from a relaxed stage is adopted only if its **executed
+trajectory** clears that stage's thresholds, not its planned path. If nothing
+passes at a stage, the ladder moves to the next one; if nothing passes at the
+last stage, the car stops and hands over to recovery. The two defects removed:
+
+- The rollout grading sat *after* the ladder and was applied once, at whatever
+  stage happened to be current. It is now inside the loop and runs at each
+  stage's own thresholds (`_rollout_pick`).
+- When no candidate met the thresholds, `elif graded:` adopted the best one
+  anyway with `feasible = False`. Nothing downstream read that flag, so the plan
+  was driven. An infeasible plan now caps the segment speed at zero, which is the
+  stop-and-recover path.
+
+Re-run of `rand_seed001` and three worlds that failed the batch:
+
+| world | laps before -> after | `plan_vs_rollout_gap` mean / max | closest actual clearance per stage, before | after |
+|---|---|---|---|---|
+| rand_seed001 | 0 -> 0 | -0.020 / 0.708 -> 0.114 / 0.580 | stage1 0.2151, stage2 **0.0007**, stage3 0.0005 | stage1 0.3592, stage2 **0.1164**, stage3 0.0004 |
+| rand_seed008 | **1 -> 0** | -0.024 / 0.356 -> -0.027 / 0.356 | stage2 **0.0028**, stage3 0.0005 | stage3 0.0006 |
+| rand_seed011 | 0 -> 0 | 0.045 / 0.160 -> 0.076 / 0.382 | stage2 **0.0014**, stage3 0.0002 | stage3 0.0002 |
+| rand_seed020 | 0 -> 0 | -0.055 / 0.563 -> 0.138 / 0.752 | stage2 **0.0087**, stage3 0.0003 | stage3 0.0004 |
+
+| world | stage1 tried/ok | stage2 tried/ok | rollout rejects, after | stops with no feasible plan |
+|---|---|---|---|---|
+| rand_seed001 | 113/4 -> 312/1 | 40/8 -> **47/1** | stage0 159, stage1 9, stage2 1 | 405 |
+| rand_seed008 | 337/0 -> 265/0 | 206/8 -> **29/0** | stage0 112, stage1 15, stage2 1 | 366 |
+| rand_seed011 | 544/0 -> 396/0 | 476/**406** -> **130/0** | stage0 102, stage1 2, stage2 45 | 604 |
+| rand_seed020 | 218/0 -> 347/0 | 37/9 -> **85/0** | stage0 120, stage1 1, stage2 3 | 480 |
+
+| world | loc err mean | longest standstill |
+|---|---|---|
+| rand_seed001 | 2.216 -> **0.075 m** | 59.9 -> 59.9 s |
+| rand_seed008 | 0.212 -> 1.250 m | 59.9 -> 59.9 s |
+| rand_seed011 | 0.355 -> **0.129 m** | 59.9 -> 59.9 s |
+| rand_seed020 | 1.376 -> **0.084 m** | 59.9 -> **72.0 s** |
+
+**The check does what it was asked to do, and it does not win laps.** Both halves
+of that need stating.
+
+It works: every bogus relaxed success is gone. `rand_seed011` credited stage 2
+with 406 successes whose body passed within 0.0014 m of an obstacle; it now
+records none. Where a relaxed stage still succeeds, the clearance is real -
+`rand_seed001` stage 2 at 0.1164 m against its 0.06 m floor, stage 1 at 0.3592 m.
+`plan_vs_rollout_gap` turns from negative to positive on three of four worlds,
+meaning the adopted plan is now more conservative than the planned path rather
+than less. Localization error falls sharply where it was bad (2.216 -> 0.075 m on
+seed001, 1.376 -> 0.084 m on seed020), which is further confirmation of section
+3a's finding that the error was downstream of getting wedged.
+
+It does not help: laps are unchanged on three worlds and **`rand_seed008`
+regressed from 1 lap to 0**, and seed020's longest standstill grew from 59.9 s to
+72.0 s. The reason is visible in the last column - 366 to 604 stop events per
+run. Once the relaxed stages are judged honestly, almost nothing passes them, so
+the ladder's answer is "stop" rather than "squeeze through". The previous
+behaviour completed slightly more of a lap by driving plans that grazed obstacles
+at a fraction of a millimetre, which is not a trade worth having on a real car,
+but it is the reason the lap counts do not improve.
+
+**The honest conclusion is that margin relaxation cannot solve these worlds.** It
+was the right hypothesis to test and the measurements do not support it: wall
+relaxation succeeds 9 times in 3472 attempts, and obstacle relaxation, once held
+to its own standard on the executed trajectory, succeeds 1 time in 291 across
+these four worlds. The cars are not failing for want of a few centimetres of
+margin. They are failing because they enter pockets they cannot drive out of, and
+what the ladder adds there is a well-justified stop.
+
+That is where this stops. The symptom has had its two permitted changes.
+
+## 4b. obstacle detection distance
+
+Range from the car when each track is first created, and when it is confirmed and
+so becomes eligible for avoidance (`confirm_hits`, default 3). Instrumentation
+added for this, so the aggregate covers the **four re-run worlds, not all
+twenty** - 215 confirmations.
+
+| world | first seen (n) | median / min first-seen | confirmed (n) | median / min confirm | median range lost |
+|---|---|---|---|---|---|
+| rand_seed001 | 120 | 1.69 / 0.23 m | 62 | 1.55 / 0.43 m | 0.08 m |
+| rand_seed008 | 85 | 1.33 / 0.41 m | 42 | 1.51 / 0.27 m | 0.01 m |
+| rand_seed011 | 126 | 1.76 / 0.07 m | 74 | 1.49 / 0.11 m | 0.06 m |
+| rand_seed020 | 67 | 1.42 / 0.15 m | 37 | 1.31 / 0.29 m | 0.02 m |
+
+Across the four: first seen median 1.61 m (10th percentile 0.54 m), confirmed
+median 1.49 m (10th percentile 0.63 m), range lost between first sight and
+confirmation median 0.04 m and worst 0.72 m. Only **14 of 215 confirmations, 7 %,
+happen closer than 0.50 m.** At 0.3-0.5 m/s specifically, 12 samples, confirmation
+distance median 1.37 m and minimum 0.60 m.
+
+**This qualifies the detection-latency reading of `rand_seed002` in section 1.**
+Confirmation costs 0.04 m of approach in the median case, not the metre that
+"latency" implies, and the car normally confirms an obstacle a metre and a half
+out. seed002's `nearest 0.22 m` was not the tracker being slow in general; it was
+an obstacle that first entered the scan at close range, which is what happens
+when the car is already off the line or reversing in a pocket. Detection timing
+is not a cause worth fixing on this evidence - the 7 % tail of close
+confirmations is a consequence of being somewhere it should not be.
+
 ## 5. Q1 and reproduction results
 
 ### Q1 regression - passes
@@ -551,7 +650,23 @@ Carried over from `REPORT_0E.md` section 5, with 0-F's additions.
    0-E's threading keeps the control loop at 0.137-0.148 s regardless, so this
    costs plan freshness rather than steering, but on the Orin it is the number to
    watch - `plan_age_max` is the one that matters, not `plan_ms_max`.
-5. **The reverse budget is 3.0 m of cumulative travel.** On a live circuit that
+5. **Obstacle confirmation distance at 0.3-0.5 m/s.** In the simulator the car
+   confirms an obstacle at 1.37 m median and 0.60 m worst in that speed band, and
+   confirmation costs only 0.04 m of approach (section 4b). Measure the same thing
+   on the robot before trusting it: drive at 0.3 and at 0.5 m/s past a known box
+   and read `n_static` rising against the logged range. The real lidar has a
+   different near-field, mounting height and noise floor, and `confirm_hits` 3 at
+   a real scan rate is a different amount of time than it is at the simulator's
+   6.4 Hz. If the real confirmation distance comes in under about 0.6 m, the car
+   will be committing to avoid at a range where it cannot, and `confirm_hits` is
+   the knob.
+6. **A spinning wheel is judged as stopped, except in the first
+   `motion.window_s`.** Section 3b has the detail. The conjunction handles the
+   pinned-body case correctly, but `check_stall` falls back to odometry alone
+   before the motion window has filled, so a wheel spinning from a standing start
+   reads as motion for that window. Watch the first recovery of the first real
+   run specifically.
+7. **The reverse budget is 3.0 m of cumulative travel.** On a live circuit that
    is a lot of backwards motion. `modes.race.allow_reverse` is false, so the
    final uses forward recovery only - drive one lap in `race` mode before the
    final to see what that does when the car gets pinned.
