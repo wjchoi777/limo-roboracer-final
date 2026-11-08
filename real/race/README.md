@@ -162,11 +162,13 @@ above `motion.min_speed_mps`. Both are required, not either: localization jitter
 alone can move the map pose further than the threshold while the car sits still,
 which previously defeated the detector and left it wedged for a minute.
 
-Note for the real robot: in the simulator the odometry term is the true value, so
-requiring it is free. On the robot it is not - the wheels can turn while the body
-is pinned, and odometry will then report motion and suppress the stuck detector
-exactly when it is wanted. Watch the first few real recoveries, and if a wedged
-car no longer triggers the reverse recovery, `motion.min_speed_mps` is the knob.
+Requiring both is what makes a spinning wheel count as stuck. If the wheels turn
+while the body is pinned, odometry reads above the threshold but the map pose has
+not moved, so `pose_moved` is false, the conjunction is false, and the car is
+judged stopped - which is the wanted answer. The one gap is before the motion
+window has filled: `check_stall` falls back to odometry alone while
+`measured_motion` has no history yet, so during the first `motion.window_s` of a
+run a spinning wheel does read as motion.
 
 After `stuck.max_attempts` reverses the car does not settle into standing still.
 It cycles: re-plan with relaxed margins, retry forwards, then reverse again,

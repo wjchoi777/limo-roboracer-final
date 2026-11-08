@@ -318,6 +318,56 @@ and reaching 0.68 m, and the fallback plans graze obstacles at
 obstacle, stalls, reverses, and re-enters the same pocket. Isolating that is the
 next piece of work and it is not attempted here.
 
+## 3b. how standstill is judged, and whether a spinning wheel counts
+
+Exactly as the code has it. Two independent signals:
+
+- `pose_moved` - the localized map pose has moved more than `stuck.eps_m` over
+  the `stuck.trigger_s` window, from the `pose_hist` ring
+  (`race_node_real.py:1254`).
+- `odom_moving` - `abs(self.v_meas) > motion.min_speed_mps`, default 0.03 m/s,
+  straight off `/odom` (`race_node_real.py:1256`).
+
+They are combined as a **conjunction on the moving side**, in two places:
+
+```
+stuck_tick:   if not forced and pose_moved and odom_moving: return False
+check_stall:  moving = (moved > motion.min_move_m) and odom_moving
+```
+
+So the car is treated as moving only when **both** signals agree, and as stopped
+when **either** disagrees. 0-E had this as an `or`, which let AMCL jitter alone
+satisfy it - the pose wandered past the threshold while the car sat still, the
+detector never fired, and one run stayed wedged for 58 s.
+
+**A spinning wheel on the real robot is therefore judged as stopped, which is the
+wanted answer.** With the body pinned and the wheels turning, `odom_moving` is
+true but the map pose has not moved, so `pose_moved` is false, the conjunction is
+false, and both the stuck recovery and the standstill supervisor treat it as a
+standstill. No change is needed, and the detector does not need to fall back to
+pose movement alone.
+
+I had this backwards in an earlier draft of the README, which claimed the
+odometry term would report motion and suppress the detector. That would be true
+of a disjunction; the code is a conjunction, and the conjunction is what makes
+both failure modes - jittering pose with stopped wheels, and spinning wheels with
+a stopped body - come out as stopped. The README is corrected.
+
+One real gap, and it is narrow. `check_stall` falls back to odometry alone while
+there is no pose history to measure against:
+
+```
+if moved is None:
+    moving = odom_moving
+```
+
+During the first `motion.window_s` of a run, before the window fills, a spinning
+wheel does read as motion. It cannot mask a standstill for longer than that
+window, and `stuck_tick` has no such fallback - with `oldest is None` it returns
+early rather than trusting odometry - so the reverse recovery is unaffected. It is
+listed in section 6 to watch rather than changed, because changing it would mean
+the supervisor reporting a standstill before it has any evidence of one.
+
 ## 4. random static results
 
 (filled in)
@@ -387,17 +437,30 @@ Carried over from `REPORT_0E.md` section 5, with 0-F's additions.
    = 0.56 m against 0.50 m), so any simulator result on a minimum-width gap is
    testing the ladder, not the nominal margins. Two of the twenty generated
    worlds sit within 0.02 m of that boundary.
-3. **Localization collapse is now the dominant failure, not control.** On
-   `rand_seede001` the mean localization error reached 3.1-3.7 m with `/amcl_pose`
-   stalling for 40 s. Every recovery mechanism then works off a pose that is
-   metres wrong. On the robot, watch `loc_err` is not available - there is no
-   ground truth - so watch `amcl_ms` and the `/amcl_pose` covariance instead, and
-   treat a multi-second `/amcl_pose` gap as a reason to stop rather than drive.
-4. **The planner is back above its budget.** `plan()` reaches 531-615 ms in
-   obstacle runs against a 45 ms per-segment budget, because the budget is per
-   segment and the rollout phase sits outside it. 0-E's threading keeps the
-   control loop at 0.137-0.148 s regardless, but on the Orin this is the number
-   to watch; it is also the most likely cause of AMCL being starved.
+3. **Localization error is a consequence of getting wedged, not the cause of
+   it.** An earlier draft of this section had it the other way round - planner
+   load starving AMCL and collapsing localization - and section 3a disproves
+   that. AMCL never exceeded 17 % of a core in any of the five variants, and the
+   variant with the healthiest localization (0.036 m mean) still failed to
+   complete a lap, while the variant with relaxation disabled had the worst error
+   of all (11.85 m). The error grows *after* the car is stuck and reversing in a
+   pocket, which is also when the body ends up against a wall. A long
+   `/amcl_pose` interval is likewise not a starvation signal: AMCL only
+   republishes when the filter updates, and the worst 25.6 s gap contained
+   0.016 m of movement.
+
+   For the robot this changes what to watch. There is no `loc_err` without ground
+   truth, so watch the `/amcl_pose` covariance, and read a long `/amcl_pose` gap
+   together with the measured speed - a long gap while the car is driving is a
+   real problem, a long gap while it is stopped is arithmetic.
+4. **`plan()` is bounded as a whole now, and the remaining cost is the rollout
+   phase.** The per-segment budget was the defect behind the 457-636 ms figures
+   quoted earlier; one deadline now spans the call and the relaxed stages draw on
+   a separate `relax_budget_ms`. `plan()` max came down to 267-377 ms, which is
+   still above `budget_ms` because the rollout checks sit outside the deadline.
+   0-E's threading keeps the control loop at 0.137-0.148 s regardless, so this
+   costs plan freshness rather than steering, but on the Orin it is the number to
+   watch - `plan_age_max` is the one that matters, not `plan_ms_max`.
 5. **The reverse budget is 3.0 m of cumulative travel.** On a live circuit that
    is a lot of backwards motion. `modes.race.allow_reverse` is false, so the
    final uses forward recovery only - drive one lap in `race` mode before the
