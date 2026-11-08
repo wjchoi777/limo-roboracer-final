@@ -265,7 +265,7 @@ race:
       hard_stop_limit_s: 4.5
       trail_step_m: 0.05
       trail_points: 120
-      reverse_budget_m: 1.5
+      reverse_budget_m: 3.0
     rejoin:
       project_back_idx: 6
       project_forward_idx: 46
