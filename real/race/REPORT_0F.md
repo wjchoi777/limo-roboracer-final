@@ -21,8 +21,8 @@ margins the planner insists on do not fit in the gap the rules guarantee.
 | 1. progressive margin relaxation | done - demanded gap 0.56 m -> 0.39 m |
 | 2. recovery cycles instead of settling | done - bounded by 1.5 m of cumulative reverse |
 | 3. AMCL load sweep | **not done** - one run exposed a planner-cost regression; see section 3 |
-| reproduction of the two 0-E failures | pending |
-| Q1 regression | pending |
+| reproduction of the two 0-E failures | **still failing** - the cycle branch was unreachable |
+| Q1 regression | **pass** - 131.25 s, +0.07 % vs 0-A, 0 departures |
 | random static 20 worlds | pending |
 | tag sim-v3, README refresh | pending |
 
@@ -173,9 +173,54 @@ ground truth and the transform age per candidate, so it is one command to run.
 
 (filled in)
 
-## 5. Q1 and dynamic results
+## 5. Q1 and reproduction results
 
-(filled in)
+### Q1 regression - passes
+
+| | 0-A | 0-E | **0-F** |
+|---|---|---|---|
+| lap times s | 44.32 / 43.42 / 43.42 | 43.92 / 43.62 / 43.52 | **44.02 / 43.62 / 43.61** |
+| total s | 131.16 | 131.05 | **131.25** |
+| vs 0-A | - | -0.08 % | **+0.07 %** |
+| departures past 0.6 m | - | 0 | **0** |
+| reverse manoeuvres | - | 0 | **0** |
+| longest standstill | - | 0.10 s | **0.10 s** |
+| relaxation stages used | - | - | **none** |
+| control timer max / tf age max | - | 0.138 / 0.056 s | **0.137 / 0.060 s** |
+
+The relaxation ladder costs nothing when there is nothing to avoid: `plan()`
+peaks at 1 ms and no stage past 0 is ever entered.
+
+### reproduction of the two 0-E failures - still failing
+
+Both re-run with the relaxation ladder and the cycling recovery in place, before
+the reverse-budget arithmetic was corrected.
+
+| | rand_seed001 | rand_seed002 |
+|---|---|---|
+| laps | 0 | 0 |
+| longest standstill | 59.90 s | 59.90 s |
+| reverse manoeuvres | 3, using 1.50 m of the 1.50 m budget | 3, using 1.53 m |
+| **recovery cycles** | **0** | **0** |
+| relaxation stages | stage0 x140, stage3 x81 | stage0 x707, stage3 x19 |
+| closest clearance while relaxed | - | 0.0025 m at stage 3 |
+| `plan()` max | 615 ms | 254 ms |
+| slowest `/amcl_pose` | 3362 ms | 33416 ms |
+| localization error mean | **3.68 m** | 0.440 m |
+| departures past 0.6 m | 0 | 0 |
+| max lateral error | 2.19 m | 0.55 m |
+
+**Neither is fixed, and the cause of that is arithmetic I got wrong.**
+`stuck.reverse_m` 0.5 x `stuck.max_attempts` 3 is exactly the 1.5 m budget, so
+the first three reverses consumed it and the cycle branch - the whole point of
+item 2 - was unreachable. Both runs show `cycles 0` with the budget fully spent.
+The budget is now 3.0 m, which makes two cycles reachable while still bounding
+total reverse travel.
+
+The relaxation ladder does engage: `rand_seed002` reached stage 3 nineteen times
+with a closest clearance of 0.0025 m, which is the honest reading of a car
+already touching the box - no lateral offset can help once contact has happened,
+which is exactly why the recovery cycle matters more than the margins here.
 
 ## 6. to check on the real robot
 
