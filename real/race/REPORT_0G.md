@@ -69,6 +69,65 @@ with exactly two obstacles were generated into
 `real/race/sim_worlds/generated_q2/` and the batch re-run on them; section 0a has
 the comparison.
 
+## 0a. the same batch on strict 2-obstacle worlds
+
+Twenty fresh worlds generated with `--min-count 2 --max-count 2` into
+`real/race/sim_worlds/generated_q2/`, every one satisfying the size, separation
+and pass-width rules, run with the same command as the 0-F batch
+(`--mode q2 --laps 3`, 60 s stall timeout, nothing else on the machine).
+
+| seed | laps | longest stop s | loc err mean m | reverses | exit |
+|---|---|---|---|---|---|
+| 001 | 0 | 60.93 | 0.043 | 6 | stalled: no movement for 60 s |
+| 002 | 0 | 59.91 | 1.485 | 4 | stalled: no movement for 60 s |
+| 003 **PASS** | 3 | 0.10 | 0.049 | 0 | completed 3 laps |
+| 004 **PASS** | 3 | 0.80 | 0.078 | 7 | completed 3 laps |
+| 005 **PASS** | 3 | 0.10 | 0.053 | 0 | completed 3 laps |
+| 006 **PASS** | 3 | 0.78 | 0.053 | 3 | completed 3 laps |
+| 007 | 0 | 59.92 | 0.877 | 6 | stalled: no movement for 60 s |
+| 008 | 1 | 62.42 | 0.089 | 6 | stalled: no movement for 60 s |
+| 009 **PASS** | 3 | 0.68 | 0.069 | 6 | completed 3 laps |
+| 010 | 0 | 60.03 | 5.615 | 6 | stalled: no movement for 60 s |
+| 011 | 0 | 59.92 | 0.344 | 7 | stalled: no movement for 60 s |
+| 012 | 2 | 59.93 | 0.222 | 7 | stalled: no movement for 60 s |
+| 013 | 0 | 59.92 | 0.373 | 6 | stalled: no movement for 60 s |
+| 014 | 1 | 59.92 | 0.416 | 7 | stalled: no movement for 60 s |
+| 015 **PASS** | 3 | 0.10 | 0.047 | 0 | completed 3 laps |
+| 016 | 1 | 59.92 | 0.061 | 6 | stalled: no movement for 60 s |
+| 017 **PASS** | 3 | 1.90 | 0.071 | 6 | completed 3 laps |
+| 018 | 0 | 59.90 | 0.301 | 6 | stalled: no movement for 60 s |
+| 019 | 0 | 61.13 | 1.125 | 5 | stalled: no movement for 60 s |
+| 020 | 0 | 59.92 | 0.270 | 6 | stalled: no movement for 60 s |
+
+2-obstacle batch: 7 of 20 pass
+
+
+| | mixed 2-4 obstacles | strict 2 obstacles |
+|---|---|---|
+| worlds passing 3 laps with the standstill under 4.5 s | **6 of 20** | **7 of 20** |
+| obstacles placed | 58 | 40 |
+| localization error, passes | 0.051 m | 0.060 m |
+| localization error, failures | 1.163 m | 0.863 m |
+| `kappa_cmd` at the limit, passes | 2 % | 7 % |
+| `kappa_cmd` at the limit, failures | 28 % | 32 % |
+
+**Obstacle count is not the problem.** Removing a third of the obstacles and
+bringing every world to the Q2 rule moves the score by one world, 6 to 7, which
+is well inside the run-to-run variation of a stack that reverses and re-plans.
+The worlds are not identical - the same seeds with a different count draw
+different positions - so this is a comparison of two samples from the same
+generator, not a controlled A/B. The conclusion it supports is the negative one:
+there is no hidden factor of two waiting in the obstacle count, and 0-F's 6 of 20
+was not an artefact of over-populated worlds.
+
+**What the second batch does do is confirm the curvature finding independently.**
+`kappa_cmd` sits at the Ackermann limit for 32 % of samples in the failures
+against 7 % in the passes, reproducing the 28 % against 2 % of the first batch on
+a disjoint set of worlds. That is the one measurement in this report that
+replicates cleanly across both batches, and it is why it heads the candidate
+list. The localization split reproduces too (0.060 m against 0.863 m), consistent
+with 0-F section 3a's finding that the error is downstream.
+
 ## 1. how each failure entered its pocket
 
 Method: the wedge point is the last sample with `|v_meas|` above 0.05 m/s. A
@@ -119,25 +178,35 @@ were asked to be, for most of the run.
 
 Tracks confirmed as static, beyond the number of obstacles the world contains:
 
-| | ghost tracks at the end | localization error |
+| measured at the wedge | ghost tracks | localization error |
 |---|---|---|
-| the 6 passes | **0.0 mean, 0 max** | 0.051 m mean |
-| the 14 failures | **5.2 mean, 9 max** | 1.163 m mean |
+| the 6 passes | 0.0 mean, 0 max | 0.051 m mean |
+| the 14 failures | 5.2 mean, 9 max | 1.163 m mean |
 
-A perfect separation: every passing world ends with no ghosts, every failing
-world carries two to nine, and `rand_seed019` tracks 13 static obstacles in a
-4-obstacle world. That makes the ghost count the single cleanest failure marker
-in the logs.
+**That table overstates the case and I am correcting it rather than leaving it.**
+It compares failures at their wedge against passes at the moment they stopped
+driving, which are not the same kind of instant. Measured consistently as the
+maximum ghost count at any time during the run, the separation is real but far
+from clean:
 
-It is mostly **not** the trigger, though. Comparing ghost onset with the
-sustained departure, **the departure comes first in 11 of 14 worlds**, median 5 s
-earlier. I checked this specifically because the ghost correlation is strong
-enough to be tempting, and the timing does not support reading it as the cause.
+| maximum ghosts during the run | mixed batch | the 2-obstacle batch (section 0a) |
+|---|---|---|
+| passes | 2.5 mean, 14 max (values 0, 0, 0, 0, 1, 14) | 7.3 mean, 17 max |
+| failures | 14.3 mean, 27 max | 13.8 mean, 21 max |
+
+So failures do carry several times more phantom obstacles, but a world can pass
+while accumulating 14 to 17 of them - `rand_seed004` in the 2-obstacle batch
+completed three laps with 17. Ghost count is therefore **not** a reliable failure
+marker, and my first reading of it as a clean discriminator was wrong.
+
+It is also mostly **not** the trigger. Comparing ghost onset with the sustained
+departure, **the departure comes first in 11 of 14 worlds**, median 5 s earlier.
 Alignment quality does not explain the ghosts either - it is *higher* in the
-failures (0.250) than in the passes (0.153). The honest reading is that leaving
-the corridor puts the body close to walls at an angle, wall returns then cluster
-as obstacles, and the phantom obstacles sustain and worsen a failure that had
-already begun.
+failures (0.250) than in the passes (0.153). The reading that survives both
+checks is that leaving the corridor puts the body close to walls at an angle,
+wall returns then cluster as obstacles, and the phantom obstacles worsen a
+failure that had already begun - but they are neither its cause nor a dependable
+sign of it.
 
 ## 2. was forward-only escape geometrically possible
 
@@ -281,15 +350,17 @@ tries forward recovery indefinitely, which cannot work.
 
 ### 4. Suppress ghost obstacles against the known map
 
-Zero ghosts in all six passes, two to nine in all fourteen failures. The walls
-are already in the map, so a cluster coincident with a mapped wall can be
-rejected on that basis.
+Failures carry several times more phantom static tracks than passes (14.3 against
+2.5 mean maximum). The walls are already in the map, so a cluster coincident with
+a mapped wall can be rejected on that basis.
 
-- addresses: the sustaining phase of all 14, and would make the ghost count a
-  usable health signal
-- expected effect: moderate, and lower than its correlation suggests - the
-  departure precedes the ghosts in 11 of 14, so this treats an amplifier, not a
-  trigger. Likely shortens failures rather than preventing them
+- addresses: the sustaining phase of the failures
+- expected effect: **low to moderate, and lower than I first judged.** Two
+  measurements argue against it being important: the departure precedes the
+  ghosts in 11 of 14 worlds, so this treats an amplifier rather than a trigger,
+  and worlds pass while carrying 14 to 17 ghosts, so the phantom tracks are
+  evidently survivable. It would clean up the logs and remove some phantom
+  avoidance; it would not by itself prevent a failure
 - caution: alignment quality is *higher* in the failures than the passes, so the
   obvious gate on alignment quality would be the wrong lever
 
