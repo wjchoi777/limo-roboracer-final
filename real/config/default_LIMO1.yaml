@@ -103,6 +103,8 @@ race:
     lookahead_base: 0.2
     lookahead_gain: 0.3
     lookahead_min_m: 0.12
+    lookahead_floor_enable: false
+    lookahead_floor_m: 0.45
     kappa_max: 2.0
     kappa_rate_limit: 5.0
     lat_i_gain: 0.08
@@ -225,6 +227,10 @@ race:
       relax_steps: 1
       relaxed_speed_min_mps: 0.2
       relax_budget_ms: 30.0
+      kappa_gate_enable: false
+      kappa_gate_max: 2.0
+      apex_kappa: 0.8
+      apex_outer_strict: 0.6
     coarse_step_m: 0.12
     budget_ms: 45.0
     rollout:

@@ -201,6 +201,8 @@ class RaceNodeReal(Node):
             self.planner.attach_checker(self.checker)
         ac = o2.get('avoid_control', {})
         self.ld_min = float(ctl.get('lookahead_min_m', 0.12))
+        self.ld_floor_enable = bool(ctl.get('lookahead_floor_enable', False))
+        self.ld_floor = float(ctl.get('lookahead_floor_m', 0.35))
         rj = o2.get('rejoin', {})
         self.proj_back = int(rj.get('project_back_idx', 6))
         self.proj_fwd = int(rj.get('project_forward_idx', 46))
@@ -1029,6 +1031,9 @@ class RaceNodeReal(Node):
         lookahead = max(ld_min, ld_base + ld_gain * v_ref)
         if rejoining:
             lookahead = self.rejoin_ld
+        if self.ld_floor_enable:
+            lookahead = max(lookahead, self.ld_floor)
+        self.lookahead_now = lookahead
         tgt = self.target_index(idx, lookahead)
         if rejoining and rejoin and rejoin.get('reachable'):
             tgt = int(rejoin['idx'])
@@ -1662,6 +1667,10 @@ def summarize(session, args, node):
         'detect_first_m': node.detect_first,
         'detect_confirm_m': node.detect_confirm,
         'detect_pairs': node.detect_pairs,
+        'kappa_gate_rejects': getattr(node.planner, 'kappa_reject', 0),
+        'kappa_gate_enabled': bool(getattr(node.planner, 'kappa_gate', False)),
+        'lookahead_floor_enabled': bool(node.ld_floor_enable),
+        'lookahead_floor_m': node.ld_floor,
         'reverse_count': len(node.reverse_events),
         'reverse_used_m': node.reverse_used_m,
         'reverse_budget_m': node.reverse_budget_m,

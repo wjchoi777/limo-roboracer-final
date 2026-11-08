@@ -380,6 +380,7 @@ class AvoidPlanner:
         self.left_b = path['left_b']
         self.right_b = path['right_b']
         self.heading = path['path_heading']
+        self.kappa = path['path_kappa']
         self.n = len(self.path_xy)
         self.mean_ds = float(path['path_ds'].sum()) / self.n
         c = cfg or {}
@@ -402,6 +403,11 @@ class AvoidPlanner:
         self.relaxed_speed_min = float(c.get('relaxed_speed_min_mps', 0.2))
         self.relax_budget_s = float(c.get('relax_budget_ms', 30.0)) / 1000.0
         self.relax_stats = {}
+        self.kappa_gate = bool(c.get('kappa_gate_enable', False))
+        self.kappa_gate_max = float(c.get('kappa_gate_max', 2.0))
+        self.apex_kappa = float(c.get('apex_kappa', 0.8))
+        self.apex_outer_strict = float(c.get('apex_outer_strict', 0.6))
+        self.kappa_reject = 0
         self.coarse_step = float(c.get('coarse_step_m', 0.12))
         self.budget_s = float(c.get('budget_ms', 45.0)) / 1000.0
         self.checker = None
@@ -495,8 +501,22 @@ class AvoidPlanner:
             out.append((o, self.wall_clear_floor, 2))
         return out
 
+    def _reachable(self, value, idxs, ja, n_back, ramp_in_pts):
+        if not self.kappa_gate or abs(value) < 1e-6:
+            return True
+        span = min(int(ramp_in_pts), max(1, int(ja) - int(n_back)))
+        s = max(self.mean_ds, span * self.mean_ds)
+        need = 2.0 * abs(value) / (s * s)
+        lo = max(0, int(ja) - int(ramp_in_pts))
+        kp = float(np.mean(self.kappa[idxs[lo:int(ja) + 1]])) if int(ja) > lo else 0.0
+        budget = self.kappa_gate_max - abs(kp)
+        if abs(kp) >= self.apex_kappa and value * kp < 0.0:
+            budget *= self.apex_outer_strict
+        return need <= max(budget, 0.0)
+
     def _search_stage(self, idxs, ja, jb, ramp_in_pts, ramp_out_pts, pts,
-                      hi_off, lo_off, prev_sign, need_obs, need_wall, t_budget):
+                      hi_off, lo_off, prev_sign, need_obs, need_wall, t_budget,
+                      n_back=0):
         best = None
         per_side = {}
         for sign, name, limit in ((1.0, 'left', hi_off), (-1.0, 'right', lo_off)):
@@ -509,6 +529,9 @@ class AvoidPlanner:
                 if time.time() > t_budget:
                     break
                 value = sign * m
+                if not self._reachable(value, idxs, ja, n_back, ramp_in_pts):
+                    self.kappa_reject += 1
+                    continue
                 prof = self._profile(len(idxs), ja, jb, value, ramp_in_pts, ramp_out_pts)
                 do, dw = self._clear_for_offset(idxs, prof, pts)
                 if do >= need_obs and dw >= need_wall:
@@ -666,7 +689,8 @@ class AvoidPlanner:
                 self.relax_stats[key] = self.relax_stats.get(key, 0) + 1
                 best, per_side = self._search_stage(
                     idxs, ja, jb, ramp_in_pts, ramp_out_pts, pts,
-                    hi_off, lo_off, prev_sign, need_obs, need_wall, stage_budget)
+                    hi_off, lo_off, prev_sign, need_obs, need_wall, stage_budget,
+                    n_back)
                 if best is not None and not use_rollout:
                     break
                 if best is not None:
