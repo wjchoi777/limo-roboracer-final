@@ -3,6 +3,7 @@ import csv
 import json
 import math
 import os
+import signal
 import sys
 import threading
 import time
@@ -77,6 +78,57 @@ class Keyboard(threading.Thread):
         return out
 
 
+def resolve_speed(v_plan, v_min, v_gain, stop_reasons):
+    if stop_reasons:
+        return 0.0
+    return max(v_plan, v_min) * v_gain
+
+
+def decide_speed(st):
+    reasons = []
+    v = min(st['v_arc'], st['speed_max'])
+    v = min(v, st['plan_cap'])
+    if st['plan_cap'] <= 1e-6:
+        reasons.append('blocked')
+    if st['dyn_cap'] is not None:
+        v = min(v, st['dyn_cap'])
+    if st['dyn_action'] == 'stop':
+        if st['dyn_held_s'] > st['dyn_stop_hold_s']:
+            v = max(v, st['dyn_creep'])
+            if st['dyn_min_clear'] <= 0.02:
+                reasons.append('dynamic_contact')
+        else:
+            reasons.append('dynamic_stop')
+    if st['tf_age'] > st['tf_slow']:
+        v *= st['tf_slow_factor']
+    if st['tf_age'] > st['tf_stop']:
+        reasons.append('sensor_stale')
+    pa = st['plan_age']
+    if pa is None:
+        reasons.append('no_plan')
+    elif pa > st['plan_stop_after']:
+        reasons.append('plan_stale')
+    elif pa > st['plan_slow_after']:
+        v *= st['plan_slow_factor']
+    if st['scan_age'] is not None and st['scan_age'] > st['scan_stop_after']:
+        reasons.append('scan_stale')
+    if st['rejoining']:
+        v = min(v, st['rejoin_speed'])
+        if not st['rejoin_reachable']:
+            v = min(v, st['v_min'])
+    if st['estop']:
+        reasons.append('estop')
+    if st['halted']:
+        reasons.append('halted')
+    return resolve_speed(v, st['v_min'], st['v_gain'], reasons), reasons
+
+
+def finite_cmd(v, omega):
+    if not (math.isfinite(v) and math.isfinite(omega)):
+        return 0.0, 0.0, False
+    return float(v), float(omega), True
+
+
 class RaceNodeReal(Node):
     def __init__(self, session, args, bundle):
         super().__init__('race_node_real')
@@ -89,6 +141,12 @@ class RaceNodeReal(Node):
         self.cb_plan = MutuallyExclusiveCallbackGroup()
         self.plan_lock = threading.Lock()
         self.state_lock = threading.Lock()
+        self.out_lock = threading.Lock()
+        self.halted = False
+        self.last_cmd = None
+        self.last_scan_t = None
+        self.stop_reasons = []
+        self.nonfinite_blocked = 0
         cfg = session.cfg
         self.cfg = cfg
         topics = cfg.get('topics', {})
@@ -248,6 +306,7 @@ class RaceNodeReal(Node):
         pl = o2.get('plan_age', {})
         self.plan_slow_after = float(pl.get('slow_after_s', 0.6))
         self.plan_stop_after = float(pl.get('stop_after_s', 1.5))
+        self.scan_stop_after = float(pl.get('scan_stop_after_s', 1.0))
         self.plan_slow_factor = float(pl.get('slow_factor', 0.4))
         self.plan_stamp = None
         self.plan_age_now = 0.0
@@ -449,9 +508,16 @@ class RaceNodeReal(Node):
         self.status_count += 1
 
     def on_estop(self, msg):
-        if bool(msg.data) != self.estop:
-            self.estop = bool(msg.data)
-            self.log('estop %s from /race/estop' % ('ENGAGED' if self.estop else 'released'))
+        want = bool(msg.data)
+        if want == self.estop:
+            return
+        self.estop = want
+        if want:
+            self.halt()
+            self.log('estop ENGAGED from /race/estop, zero published')
+        else:
+            self.started = False
+            self.log('estop released from /race/estop, type go then Enter to restart')
 
     def on_tf(self, msg):
         for tr in msg.transforms:
@@ -495,6 +561,7 @@ class RaceNodeReal(Node):
     def on_scan(self, msg):
         _t_scan0 = time.time()
         self.scan = msg
+        self.last_scan_t = _t_scan0
         self.scan_count += 1
         if self.scan_t0 is None:
             self.scan_t0 = time.time()
@@ -719,9 +786,38 @@ class RaceNodeReal(Node):
             mk.points.append(Point(x=float(ox), y=float(oy), z=0.1))
         self.obs_pub.publish(mk)
 
+    def publish_cmd(self, v, kappa, force=False):
+        with self.out_lock:
+            if not force and (self.halted or self.finished or self.estop
+                              or not self.started):
+                v, kappa = 0.0, 0.0
+            omega = kappa * v
+            v, omega, ok = finite_cmd(v, omega)
+            if not ok:
+                self.nonfinite_blocked += 1
+                self.state = 'nonfinite'
+                if time.time() - getattr(self, '_nf_log', 0.0) > 1.0:
+                    self._nf_log = time.time()
+                    self.log('non-finite command blocked, publishing zero')
+            out = Twist()
+            out.linear.x = v
+            out.angular.z = omega
+            self.cmd_pub.publish(out)
+            self.last_cmd = (v, omega)
+            return v
+
+    def request_stop(self, reason):
+        with self.out_lock:
+            self.halted = True
+        self.halt()
+        self.log('stop requested: %s' % reason)
+
     def halt(self, n=1):
         for _ in range(n):
-            self.cmd_pub.publish(Twist())
+            with self.out_lock:
+                out = Twist()
+                self.cmd_pub.publish(out)
+                self.last_cmd = (0.0, 0.0)
 
     def scan_hz(self):
         if self.scan_t0 is None or self.scan_count < 2:
@@ -1053,52 +1149,46 @@ class RaceNodeReal(Node):
         ld2 = local_x * local_x + local_y * local_y
         kappa_pp = 0.0 if ld2 < 1e-6 else 2.0 * local_y / ld2
 
-        v_cmd = min(self.min_speed_over_arc(idx, tgt), self.speed_max)
-        if self.avoiding:
-            v_cmd = min(v_cmd, float(self.speed_cap_full[idx]))
-        dyn_cap = self.dyn.get('speed_cap')
         dyn_action = self.dyn.get('action', 'none')
-        if dyn_cap is not None:
-            v_cmd = min(v_cmd, float(dyn_cap))
         if dyn_action == 'stop':
             if self.dyn_stop_since is None:
                 self.dyn_stop_since = now
-            held = now - self.dyn_stop_since
-            if held > self.dynguard.stop_hold_s:
-                v_cmd = max(v_cmd, self.dynguard.creep_speed)
-                self.state = 'creep'
-                if self.dyn.get('min_clear', 9.9) <= 0.02:
-                    v_cmd = 0.0
-                if now - getattr(self, '_creep_log', 0.0) > 2.0:
-                    self._creep_log = now
-                    self.log('held for %.1f s behind a dynamic obstacle, creeping at '
-                             '%.2f m/s to clear the standstill' % (held, v_cmd))
-            else:
-                v_cmd = 0.0
+            dyn_held = now - self.dyn_stop_since
         else:
             self.dyn_stop_since = None
-        slowed = False
-        if age > self.tf_slow:
-            v_cmd *= self.tf_slow_factor
-            slowed = True
-        self.plan_age_now = 0.0 if self.plan_stamp is None else (now - self.plan_stamp)
-        self.plan_age_max = max(self.plan_age_max, self.plan_age_now)
-        plan_stale = False
-        if self.plan_stamp is not None and self.plan_age_now > self.plan_stop_after:
-            v_cmd = 0.0
-            plan_stale = True
-            if now - getattr(self, '_plan_log', 0.0) > 1.0:
-                self._plan_log = now
-                self.log('plan is %.2f s old, past the %.2f s stop threshold, holding'
-                         % (self.plan_age_now, self.plan_stop_after))
-        elif self.plan_stamp is not None and self.plan_age_now > self.plan_slow_after:
-            v_cmd *= self.plan_slow_factor
-            plan_stale = True
-        if rejoining:
-            v_cmd = min(v_cmd, self.rejoin_speed)
-            if rejoin is not None and not rejoin.get('reachable'):
-                v_cmd = min(v_cmd, self.v_min)
-        v_cmd = max(v_cmd, self.v_min) * self.v_gain
+            dyn_held = 0.0
+        self.plan_age_now = None if self.plan_stamp is None else (now - self.plan_stamp)
+        if self.plan_age_now is not None:
+            self.plan_age_max = max(self.plan_age_max, self.plan_age_now)
+        scan_age = None if self.last_scan_t is None else (now - self.last_scan_t)
+        dyn_cap = self.dyn.get('speed_cap')
+        st = {'v_arc': min(self.min_speed_over_arc(idx, tgt), self.speed_max),
+              'speed_max': self.speed_max,
+              'plan_cap': float(self.speed_cap_full[idx]),
+              'dyn_cap': None if dyn_cap is None else float(dyn_cap),
+              'dyn_action': dyn_action,
+              'dyn_min_clear': float(self.dyn.get('min_clear', 9.9)),
+              'dyn_held_s': dyn_held,
+              'dyn_stop_hold_s': self.dynguard.stop_hold_s,
+              'dyn_creep': self.dynguard.creep_speed,
+              'tf_age': age, 'tf_slow': self.tf_slow, 'tf_stop': self.tf_stop,
+              'tf_slow_factor': self.tf_slow_factor,
+              'plan_age': self.plan_age_now,
+              'plan_stop_after': self.plan_stop_after,
+              'plan_slow_after': self.plan_slow_after,
+              'plan_slow_factor': self.plan_slow_factor,
+              'scan_age': scan_age, 'scan_stop_after': self.scan_stop_after,
+              'rejoining': rejoining, 'rejoin_speed': self.rejoin_speed,
+              'rejoin_reachable': (rejoin is None or bool(rejoin.get('reachable'))),
+              'v_min': self.v_min, 'v_gain': self.v_gain,
+              'estop': bool(self.estop), 'halted': bool(self.halted)}
+        v_cmd, stop_reasons = decide_speed(st)
+        self.stop_reasons = stop_reasons
+        plan_stale = 'plan_stale' in stop_reasons or 'no_plan' in stop_reasons
+        slowed = age > self.tf_slow
+        if stop_reasons and now - getattr(self, '_stop_log', 0.0) > 1.0:
+            self._stop_log = now
+            self.log('holding, stop reasons: %s' % ', '.join(stop_reasons))
 
         if avoid_now != getattr(self, '_was_avoiding', False):
             self.lat_i = 0.0
@@ -1119,10 +1209,7 @@ class RaceNodeReal(Node):
         kappa = max(self.kappa_prev - max_step, min(self.kappa_prev + max_step, kappa))
         self.kappa_prev = kappa
 
-        out = Twist()
-        out.linear.x = float(v_cmd)
-        out.angular.z = float(kappa * v_cmd)
-        self.cmd_pub.publish(out)
+        v_cmd = self.publish_cmd(float(v_cmd), float(kappa))
         if rejoining:
             self.state = 'rejoin'
         elif plan_stale:
@@ -1249,10 +1336,8 @@ class RaceNodeReal(Node):
                                           'distance_m': back,
                                           'attempt': self.stuck_attempts})
                 return False
-            out = Twist()
-            out.linear.x = -self.stuck_rev_v
-            out.angular.z = float(self.stuck_dir * self.stuck_rev_k * self.stuck_rev_v)
-            self.cmd_pub.publish(out)
+            self.publish_cmd(-self.stuck_rev_v,
+                             -self.stuck_dir * self.stuck_rev_k)
             self.state = 'recover'
             self.stuck_v_cmd = -self.stuck_rev_v
             return True
@@ -1577,6 +1662,21 @@ def main():
     session = diaglib.Session(args, 'race_node_real --mode %s' % args.mode)
 
     rclpy.init(signal_handler_options=rclpy.signals.SignalHandlerOptions.NO)
+    _stop_box = {}
+
+    def _on_term(signum, frame):
+        nd = _stop_box.get('node')
+        if nd is not None:
+            nd.exit_reason = 'signal %d' % signum
+            nd.finished = True
+            try:
+                nd.request_stop('signal %d' % signum)
+            except Exception:
+                pass
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, _on_term)
+    signal.signal(signal.SIGINT, _on_term)
     probe = rclpy.create_node('race_node_real_probe')
     if session.sim:
         probe.set_parameters([rclpy.parameter.Parameter('use_sim_time', value=True)])
@@ -1600,6 +1700,7 @@ def main():
     bundle['odom_topic'] = odom_topic
 
     node = RaceNodeReal(session, args, bundle)
+    _stop_box['node'] = node
     print('executor: %d threads, control timer %.0f Hz on its own callback group, '
           'scan and planner on another; plan slowdown x%d'
           % (max(2, args.threads), node.rate_hz, node.plan_slowdown))
@@ -1621,6 +1722,13 @@ def main():
         print('ERROR: %s' % node.exit_reason)
     finally:
         try:
+            node.finished = True
+            with node.out_lock:
+                node.halted = True
+            try:
+                node.timer.cancel()
+            except Exception:
+                pass
             for _ in range(10):
                 node.halt()
                 time.sleep(0.01)
@@ -1628,6 +1736,11 @@ def main():
             pass
         try:
             executor.shutdown(timeout_sec=2.0)
+        except Exception:
+            pass
+        try:
+            node.halt(3)
+            print('last published command: %s' % (node.last_cmd,))
         except Exception:
             pass
         report = summarize(session, args, node)
