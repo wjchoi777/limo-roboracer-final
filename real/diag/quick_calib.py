@@ -25,7 +25,7 @@ def main():
     args.floor = not args.stand
     args.fast = False
 
-    session = diaglib.Session(args, 'quick_calib')
+    session = diaglib.Session(args, 'quick_calib', drives=True)
     cfg = session.cfg
     warn = cfg.get('calib_warn', {})
     lim = cfg.get('limits', {})

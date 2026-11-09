@@ -72,8 +72,8 @@ def load_map(yaml_path):
     free_thresh = float(meta.get('free_thresh', 0.25))
     occ_prob = 1.0 - px / 255.0
     if mode == 'trinary':
-        free_mask = occ_prob < free_thresh
-        occ_mask = occ_prob > occupied_thresh
+        free_mask = px >= 250.0
+        occ_mask = px <= 10.0
     elif mode in ('scale', 'raw'):
         free_mask = occ_prob < free_thresh
         occ_mask = occ_prob > occupied_thresh

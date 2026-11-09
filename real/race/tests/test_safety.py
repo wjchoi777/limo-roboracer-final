@@ -295,6 +295,14 @@ def t_11_map_cell_centres_and_thresholds():
     check('a white cell is free', bool(free.ravel()[0]), True)
     check('a black cell is occupied', bool(occ.ravel()[1]), True)
 
+    with open(img, 'wb') as fh:
+        fh.write(b'P5\n3 1\n255\n' + bytes([254, 205, 0]))
+    free, occ, r, o, ip = rl.load_map(ym)
+    check('known free stays free', bool(free.ravel()[0]), True)
+    check('unknown grey 205 is NOT free', bool(free.ravel()[1]), False)
+    check('unknown grey 205 is not occupied either', bool(occ.ravel()[1]), False)
+    check('occupied stays occupied', bool(occ.ravel()[2]), True)
+
     _y.safe_dump({'image': 'm.pgm', 'resolution': 0.05,
                   'origin': [0.0, 0.0, 0.3], 'negate': 0, 'mode': 'trinary'},
                  open(ym, 'w'))

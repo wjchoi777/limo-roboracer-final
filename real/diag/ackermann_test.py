@@ -576,7 +576,8 @@ def main():
         print('pass --stand (wheels off the ground) or --floor (on the floor)')
         return 2
 
-    session = diaglib.Session(args, 'ackermann_test (%s)' % ('stand' if args.stand else 'floor'))
+    session = diaglib.Session(args, 'ackermann_test (%s)' % ('stand' if args.stand else 'floor'),
+                               drives=True)
     d = session.cfg.get('diag', {})
     if args.max_speed is None:
         args.max_speed = float(d.get('speed_max_fast_mps', 0.5) if args.fast

@@ -689,16 +689,18 @@ class RaceNodeReal(Node):
         return pose, max(0.0, now - stamp)
 
     def laser_pose_at(self, stamp):
-        frame = getattr(self, 'lidar_frame', None)
-        if not frame:
-            return None
         try:
-            tr = self.buf.lookup_transform('map', frame, stamp)
+            tr = self.buf.lookup_transform('map', 'base_link', stamp)
         except (LookupException, ConnectivityException, ExtrapolationException):
             return None
         q = tr.transform.rotation
-        return (float(tr.transform.translation.x), float(tr.transform.translation.y),
-                yaw_from_quat(float(q.x), float(q.y), float(q.z), float(q.w)))
+        bx = float(tr.transform.translation.x)
+        by = float(tr.transform.translation.y)
+        byaw = yaw_from_quat(float(q.x), float(q.y), float(q.z), float(q.w))
+        c, sn = math.cos(byaw), math.sin(byaw)
+        return (bx + c * self.lidar_x - sn * self.lidar_y,
+                by + sn * self.lidar_x + c * self.lidar_y,
+                byaw + self.lidar_yaw)
 
     def resolve_lidar(self):
         if self.scan is None:
@@ -759,8 +761,8 @@ class RaceNodeReal(Node):
             self.scan_tf_missing += 1
             if time.time() - getattr(self, '_ltf_log', 0.0) > 2.0:
                 self._ltf_log = time.time()
-                self.log('no map -> %s transform at the scan stamp, skipping this scan'
-                         % (getattr(self, 'lidar_frame', None) or 'laser'))
+                self.log('no map -> base_link transform at the scan stamp, '
+                         'skipping this scan')
             return
         clusters = []
         if np.any(ok):
@@ -2006,7 +2008,7 @@ def main():
     args = ap.parse_args()
     if args.timeout is None:
         args.timeout = 900.0
-    session = diaglib.Session(args, 'race_node_real --mode %s' % args.mode)
+    session = diaglib.Session(args, 'race_node_real --mode %s' % args.mode, drives=True)
 
     rclpy.init(signal_handler_options=rclpy.signals.SignalHandlerOptions.NO)
     _stop_box = {}

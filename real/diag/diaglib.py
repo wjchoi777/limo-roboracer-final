@@ -128,27 +128,32 @@ def base_parser(description):
 
 
 class Session:
-    def __init__(self, args, description):
+    def __init__(self, args, description, drives=False):
         self.args = args
         self.model, self.model_raw = detect_model(args.model)
         self.host = hostname()
         self.cfg, self.cfg_path = load_config(self.model, args.config)
         self.sim = bool(args.sim)
-        if not self.sim and self.model == 'SIM' and not args.model:
+        if drives and not self.sim and self.model == 'SIM' and not args.model:
             raise SystemExit(
                 'model detection returned SIM on what is not a --sim run: the '
                 'device-tree was unreadable ("%s"). Pass --model PRO or set '
                 'LIMO_MODEL rather than driving on a fallback config.'
                 % self.model_raw)
         ok, problems = validate_safety_keys(self.cfg)
-        if not ok:
+        if not ok and drives:
             print('config %s failed validation:' % self.cfg_path)
             for pr in problems:
                 print('  - %s' % pr)
             if not bool(getattr(args, 'force', False)):
-                raise SystemExit('refusing to run on an invalid config; '
+                raise SystemExit('refusing to drive on an invalid config; '
                                  'pass --force to override')
             print('  --force given, continuing on an invalid config')
+        elif not ok:
+            print('config %s has validation problems (not driving, continuing):'
+                  % self.cfg_path)
+            for pr in problems:
+                print('  - %s' % pr)
         self.auto = bool(args.yes)
         limit = args.timeout
         if limit is None:
