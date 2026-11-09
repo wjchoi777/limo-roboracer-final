@@ -7,6 +7,28 @@ Every script takes `--help`, prints the model, hostname and config it chose on
 the first line, has an overall `--timeout`, and accepts `--yes` wherever it would
 otherwise wait for you. Add `--sim` in Gazebo.
 
+## Recommended tag for the real robot
+
+**`sim-v3-candidate`.** Check it out for any real-robot session:
+
+```bash
+git checkout sim-v3-candidate
+```
+
+It is a candidate rather than `sim-v3` because it does not meet its own
+acceptance target - 7 of 20 rule-compliant random worlds complete three laps,
+against a target of 18 - and it is not measurably better than `sim-v2` on the
+worlds `sim-v2` drove. It is still the tag to use: Q1 is clean at 131.16 s with
+zero corridor departures, and it carries the fixes from 0-F and the measurements
+from 0-G and 0-H that later work depends on. `REPORT_0F.md`, `REPORT_0G.md` and
+`REPORT_0H.md` say what is known to fail and why.
+
+Two experimental settings exist in the config and are **off by default** -
+`race.obs2.plan.kappa_gate_enable` and `race.control.lookahead_floor_enable`.
+0-H measured both and did not adopt either: the better of them gained one world
+in twenty, which is deviation rather than effect, and cost a dynamic pattern
+outright. Leave them off unless you are repeating that measurement.
+
 ## One-time, on the robot
 
 ```bash
