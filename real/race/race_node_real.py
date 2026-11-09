@@ -78,6 +78,35 @@ class Keyboard(threading.Thread):
         return out
 
 
+class PlanSnapshot(object):
+    __slots__ = ('offset', 'cap', 'dyn', 'scan_t', 'pose_t', 'done_t', 'info')
+
+    def __init__(self, offset, cap, dyn, scan_t, pose_t, done_t, info):
+        self.offset = offset
+        self.cap = cap
+        self.dyn = dyn
+        self.scan_t = scan_t
+        self.pose_t = pose_t
+        self.done_t = done_t
+        self.info = info
+
+
+def build_snapshot(n_path, idxs, off, cap, speed_max, dyn, scan_t, pose_t,
+                   done_t, info):
+    new_off = np.zeros(n_path)
+    new_cap = np.full(n_path, speed_max)
+    if idxs is not None and len(idxs):
+        new_off[idxs] = off
+        new_cap[idxs] = np.minimum(cap, speed_max)
+    return PlanSnapshot(new_off, new_cap, dict(dyn), scan_t, pose_t, done_t, info)
+
+
+def plan_age_of(snap, now):
+    if snap is None or snap.scan_t is None:
+        return None
+    return now - snap.scan_t
+
+
 def resolve_speed(v_plan, v_min, v_gain, stop_reasons):
     if stop_reasons:
         return 0.0
@@ -309,6 +338,8 @@ class RaceNodeReal(Node):
         self.scan_stop_after = float(pl.get('scan_stop_after_s', 1.0))
         self.plan_slow_factor = float(pl.get('slow_factor', 0.4))
         self.plan_stamp = None
+        self.plan = None
+        self.pose_t = None
         self.plan_age_now = 0.0
         self.plan_age_max = 0.0
         self.plan_slowdown = max(1, int(getattr(args, 'plan_slowdown', 1) or 1))
@@ -684,11 +715,10 @@ class RaceNodeReal(Node):
             time.sleep(0.001 * self.plan_ms * (self.plan_slowdown - 1))
             self.plan_ms *= self.plan_slowdown
             self.plan_ms_max = max(self.plan_ms_max, self.plan_ms)
-        with self.plan_lock:
-            self.offset_full[:] = 0.0
-            self.offset_full[idxs] = off
-            self.speed_cap_full[:] = self.speed_max
-            self.speed_cap_full[idxs] = np.minimum(cap, self.speed_max)
+        new_off = np.zeros(self.n_path)
+        new_off[idxs] = off
+        new_cap = np.full(self.n_path, self.speed_max)
+        new_cap[idxs] = np.minimum(cap, self.speed_max)
         self.plan_info = info
         self.obs_clear_now = min([i['obs_clear'] for i in info], default=float('inf'))
         self.relax_stage_now = max([int(i.get('relax_stage', 0)) for i in info], default=0)
@@ -723,23 +753,33 @@ class RaceNodeReal(Node):
         self.avoiding = active
 
         if self.dyn_enable and dynamics:
-            self.dyn = self.dynguard.assess(self.nearest_idx, max(abs(self.v_meas), 0.1),
-                                            self.offset_full, confirmed)
+            new_dyn = self.dynguard.assess(self.nearest_idx,
+                                           max(abs(self.v_meas), 0.1),
+                                           new_off, confirmed)
+            self.dyn = new_dyn
             if self.dyn['conflict'] and now - getattr(self, '_dyn_log', 0.0) > 1.0:
                 self._dyn_log = now
                 self.log('dynamic track %s (%s): clearance %.3f m at t+%.2f s -> %s'
                          % (self.dyn['track_id'], self.dyn['kind'], self.dyn['min_clear'],
                             self.dyn['min_t'] or 0.0, self.dyn['action']))
         else:
-            self.dyn = {'action': 'none', 'min_clear': float('inf'), 'speed_cap': None,
-                        'track_id': None, 'kind': None, 'conflict': False, 'follow': False}
+            new_dyn = {'action': 'none', 'min_clear': float('inf'), 'speed_cap': None,
+                       'track_id': None, 'kind': None, 'conflict': False,
+                       'follow': False}
+            self.dyn = new_dyn
+        snap = build_snapshot(self.n_path, idxs, off, cap, self.speed_max, new_dyn,
+                              scan_t=_t_scan0, pose_t=self.pose_t, done_t=time.time(),
+                              info=info)
+        with self.plan_lock:
+            self.plan = snap
+            self.offset_full = snap.offset
+            self.speed_cap_full = snap.cap
         self.publish_local(idxs, off, obs)
         self.scan_ms = 1000.0 * (time.time() - _t_scan0)
         self.scan_ms_max = max(self.scan_ms_max, self.scan_ms)
         if self.scan_ms > 1000.0 / max(self.scan_hz(), 1.0):
             self.scan_cb_overruns += 1
-        with self.plan_lock:
-            self.plan_stamp = time.time()
+
 
     def publish_path(self):
         msg = Path()
@@ -978,6 +1018,7 @@ class RaceNodeReal(Node):
         pose, age = self.map_pose()
         self.pose = pose
         now = time.time()
+        self.pose_t = None if age is None else (now - age)
         if age is not None:
             self.tf_age_max = max(self.tf_age_max, age)
 
@@ -1112,15 +1153,20 @@ class RaceNodeReal(Node):
         dt = 1.0 / self.rate_hz if self.last_ctl is None else max(1e-3, now - self.last_ctl)
         self.last_ctl = now
 
+        with self.plan_lock:
+            snap = self.plan
+        snap_off = self.offset_full if snap is None else snap.offset
+        snap_cap = self.speed_cap_full if snap is None else snap.cap
+        dyn = self.dyn if snap is None else snap.dyn
         rejoining = self.rejoin_state != 'off'
-        avoid_now = bool(self.avoiding) or self.dyn.get('action', 'none') != 'none'
+        avoid_now = bool(self.avoiding) or dyn.get('action', 'none') != 'none'
         ld_base = self.av_ld_base if avoid_now else self.ld_base
         ld_gain = self.av_ld_gain if avoid_now else self.ld_gain
         ld_min = self.av_ld_min if avoid_now else self.ld_min
         v_ref = max(float(self.path_speed[idx]), self.v_min)
         if avoid_now:
-            v_ref = min(v_ref, float(self.speed_cap_full[idx]))
-        dyn_cap_pre = self.dyn.get('speed_cap')
+            v_ref = min(v_ref, float(snap_cap[idx]))
+        dyn_cap_pre = dyn.get('speed_cap')
         if dyn_cap_pre is not None:
             v_ref = min(v_ref, max(float(dyn_cap_pre), self.v_min))
         v_ref = max(min(v_ref, self.speed_max), max(abs(self.v_meas), self.v_min))
@@ -1133,7 +1179,7 @@ class RaceNodeReal(Node):
         tgt = self.target_index(idx, lookahead)
         if rejoining and rejoin and rejoin.get('reachable'):
             tgt = int(rejoin['idx'])
-        off_tgt = 0.0 if rejoining else float(self.offset_full[tgt])
+        off_tgt = 0.0 if rejoining else float(snap_off[tgt])
         tx = self.path_xy[tgt, 0] + self.path_normals[tgt, 0] * off_tgt
         ty = self.path_xy[tgt, 1] + self.path_normals[tgt, 1] * off_tgt
         if self.field.clearance_at(tx, ty) < 0.5 * self.body_half:
@@ -1149,7 +1195,7 @@ class RaceNodeReal(Node):
         ld2 = local_x * local_x + local_y * local_y
         kappa_pp = 0.0 if ld2 < 1e-6 else 2.0 * local_y / ld2
 
-        dyn_action = self.dyn.get('action', 'none')
+        dyn_action = dyn.get('action', 'none')
         if dyn_action == 'stop':
             if self.dyn_stop_since is None:
                 self.dyn_stop_since = now
@@ -1157,17 +1203,19 @@ class RaceNodeReal(Node):
         else:
             self.dyn_stop_since = None
             dyn_held = 0.0
-        self.plan_age_now = None if self.plan_stamp is None else (now - self.plan_stamp)
+        self.plan_age_now = plan_age_of(snap, now)
         if self.plan_age_now is not None:
             self.plan_age_max = max(self.plan_age_max, self.plan_age_now)
+        if not self.avoid_enable and self.plan_age_now is None:
+            self.plan_age_now = 0.0
         scan_age = None if self.last_scan_t is None else (now - self.last_scan_t)
-        dyn_cap = self.dyn.get('speed_cap')
+        dyn_cap = dyn.get('speed_cap')
         st = {'v_arc': min(self.min_speed_over_arc(idx, tgt), self.speed_max),
               'speed_max': self.speed_max,
-              'plan_cap': float(self.speed_cap_full[idx]),
+              'plan_cap': float(snap_cap[idx]),
               'dyn_cap': None if dyn_cap is None else float(dyn_cap),
               'dyn_action': dyn_action,
-              'dyn_min_clear': float(self.dyn.get('min_clear', 9.9)),
+              'dyn_min_clear': float(dyn.get('min_clear', 9.9)),
               'dyn_held_s': dyn_held,
               'dyn_stop_hold_s': self.dynguard.stop_hold_s,
               'dyn_creep': self.dynguard.creep_speed,
@@ -1196,7 +1244,7 @@ class RaceNodeReal(Node):
         i_gain = self.av_lat_i_gain if avoid_now else self.lat_i_gain
         i_clamp = self.av_lat_i_clamp if avoid_now else self.lat_i_clamp
         if abs(v_cmd) > 1e-3 and not self.estop:
-            target_off = self.offset_full[idx]
+            target_off = snap_off[idx]
             self.lat_i += -i_gain * (lat_err - target_off) * dt
             self.lat_i -= self.lat_i * (dt / max(self.lat_i_leak, 1e-3))
             self.lat_i = max(-i_clamp, min(i_clamp, self.lat_i))
@@ -1566,7 +1614,8 @@ class RaceNodeReal(Node):
             else round(float(self.dyn['min_clear']), 4),
             'stuck_state': self.stuck_state,
             'progress_m': round(float(self.path_progress_m), 3),
-            'plan_age': round(float(self.plan_age_now), 4),
+            'plan_age': None if self.plan_age_now is None
+            else round(float(self.plan_age_now), 4),
             'rtf': round(float(self.rtf), 3),
             'amcl_ms': round(float(self.amcl_ms), 1),
             'scan_valid_frac': round(float(self.scan_valid_frac), 4),
@@ -1576,7 +1625,8 @@ class RaceNodeReal(Node):
             'relax_stage': self.relax_stage_now,
             'scan_ms': round(float(self.scan_ms), 2),
             'plan_ms': round(float(self.plan_ms), 2),
-            'plan_age': round(float(self.plan_age_now), 4),
+            'plan_age': None if self.plan_age_now is None
+            else round(float(self.plan_age_now), 4),
             'rtf': round(float(self.rtf), 3),
             'amcl_ms': round(float(self.amcl_ms), 1),
             'loop_dt': round(float(self.loop_dt), 4),

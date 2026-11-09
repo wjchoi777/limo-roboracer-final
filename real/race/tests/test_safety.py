@@ -16,7 +16,8 @@ FAILS = []
 
 
 def check(name, got, want, tol=1e-9):
-    if isinstance(want, bool) or isinstance(got, bool) or want is None or got is None:
+    if isinstance(want, (bool, str)) or isinstance(got, (bool, str)) \
+            or want is None or got is None:
         ok = got == want
         print('%-64s got %10s  want %10s  %s'
               % (name, got, want, 'ok' if ok else 'FAIL'))
@@ -144,6 +145,35 @@ def t_7_rollout_starts_from_the_tracked_index():
     check('the rollout stays on the circle it was seeded on', drift < 0.25, True)
 
 
+def t_4_5_the_plan_is_an_immutable_snapshot():
+    n = 20
+    idxs = np.arange(5, 10)
+    s1 = rn.build_snapshot(n, idxs, np.full(5, 0.3), np.full(5, 0.5), 0.8,
+                           {'action': 'none'}, scan_t=100.0, pose_t=100.0,
+                           done_t=100.1, info=[])
+    check('the snapshot carries the offset', float(s1.offset[7]), 0.3)
+    check('the snapshot carries the cap', float(s1.cap[7]), 0.5)
+    check('outside the plan the offset is zero', float(s1.offset[0]), 0.0)
+    check('outside the plan the cap is the maximum', float(s1.cap[0]), 0.8)
+    check('the snapshot keeps the input scan time', s1.scan_t, 100.0)
+
+    s2 = rn.build_snapshot(n, np.arange(12, 15), np.full(3, -0.2),
+                           np.full(3, 0.2), 0.8, {'action': 'stop'},
+                           scan_t=101.0, pose_t=101.0, done_t=101.2, info=[])
+    check('building a new snapshot leaves the old offset alone',
+          float(s1.offset[7]), 0.3)
+    check('building a new snapshot leaves the old cap alone',
+          float(s1.cap[7]), 0.5)
+    check('the old snapshot keeps its own dynamic verdict',
+          s1.dyn['action'], 'none')
+    check('the new snapshot has the new verdict', s2.dyn['action'], 'stop')
+    check('the arrays are not shared', s1.offset is s2.offset, False)
+
+    check('plan age is measured from the input scan',
+          rn.plan_age_of(s1, 100.6), 0.6, 1e-9)
+    check('a missing snapshot has no age', rn.plan_age_of(None, 100.6), None)
+
+
 class FakePub(object):
     def __init__(self):
         self.sent = []
@@ -216,7 +246,8 @@ def main():
                t_2_the_last_command_after_a_stop_request_is_zero,
                t_3_estop_blocks_output_and_needs_a_restart,
                t_9_the_publisher_blocks_nonfinite_output,
-               t_7_rollout_starts_from_the_tracked_index):
+               t_7_rollout_starts_from_the_tracked_index,
+               t_4_5_the_plan_is_an_immutable_snapshot):
         print('')
         print('== %s ==' % fn.__name__)
         fn()
