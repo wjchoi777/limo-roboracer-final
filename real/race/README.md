@@ -9,11 +9,21 @@ otherwise wait for you. Add `--sim` in Gazebo.
 
 ## Recommended tag for the real robot
 
-**`sim-v3-candidate`.** Check it out for any real-robot session:
+**`sim-v4-candidate`.** Check it out for any real-robot session:
 
 ```bash
-git checkout sim-v3-candidate
+git checkout sim-v4-candidate
 ```
+
+It supersedes `sim-v3-candidate` on safety, not on lap count. A code review of
+`sim-v3-candidate` found, among others, five defects that could let the car keep
+driving after a stop was decided: the minimum-speed floor overrode every stop
+reason, shutdown and estop could be followed by a drive command, the collision
+check projected the car onto the wrong part of the lap, and non-finite commands
+were published unchecked. `REPORT_0I.md` has all of them with the tests that
+reproduce them. On the 20-world static batch the pass count is unchanged at
+7 of 20, but the car now does it with **zero** reverse manoeuvres where the
+previous tag used 100 of them over 52 m.
 
 It is a candidate rather than `sim-v3` because it does not meet its own
 acceptance target - 7 of 20 rule-compliant random worlds complete three laps,
@@ -28,6 +38,33 @@ Two experimental settings exist in the config and are **off by default** -
 0-H measured both and did not adopt either: the better of them gained one world
 in twenty, which is deviation rather than effect, and cost a dynamic pattern
 outright. Leave them off unless you are repeating that measurement.
+
+### reverse is off by default, and is a last resort
+
+`allow_reverse` is **false in every mode**, including `q1` to `q3`. Reverse is
+insurance against a wedge, not a manoeuvre the car should use to get round
+things, and the reason is measured: 0-G found that at the point a car has wedged
+itself a forward escape existed with a usable margin in 0 of 14 cases while
+reverse worked in 14 of 14, and 0-I found that a car which simply stops instead
+of reversing completes *more* laps, not fewer.
+
+To enable it for a qualifying session:
+
+```bash
+python3 real/race/race_node_real.py --mode q2 --map-name track_real --laps 3   --allow-reverse
+```
+
+`--allow-reverse` is **refused in `race` mode** even if you pass it. When
+enabled, a reverse fires only when all of these hold: forward recovery is
+exhausted, no forward arc within `kappa_max` clears `stuck.escape_margin_m`, and
+the measured standstill has lasted `stuck.reverse_standstill_s` (2.5 s). The
+withheld reason is logged every time. The manoeuvre runs at 0.15 m/s for the
+smaller of the rear clearance minus the stopping distance and
+`stuck.reverse_step_cap_m` (0.3 m), within a cumulative `stuck.reverse_budget_m`
+of 0.6 m, and every control cycle re-checks the rear swept footprint, the plan
+age and the dynamic verdict, aborting to a stop on any of them. Read the
+`REVERSE FIRED` and `REVERSE ABORTED` lines after any run that enables it, and
+do the wheels-off-the-ground direction check below first.
 
 ## One-time, on the robot
 
