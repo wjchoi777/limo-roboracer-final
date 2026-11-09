@@ -71,6 +71,33 @@ if [ "$RECREATE" -eq 1 ] && docker ps -a --format '{{.Names}}' | grep -qx "$NAME
 fi
 
 if docker ps -a --format '{{.Names}}' | grep -qx "$NAME"; then
+  MISMATCH=""
+  CUR_IMAGE="$(docker inspect -f '{{.Config.Image}}' "$NAME" 2>/dev/null || echo '')"
+  if [ -n "$CUR_IMAGE" ] && [ "$CUR_IMAGE" != "$IMAGE" ]; then
+    MISMATCH="$MISMATCH\n  image:        running '$CUR_IMAGE' but asked for '$IMAGE'"
+  fi
+  CUR_MODEL="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$NAME" 2>/dev/null | sed -n 's/^LIMO_MODEL=//p' | head -1)"
+  if [ "$CUR_MODEL" != "$MODEL" ]; then
+    MISMATCH="$MISMATCH\n  LIMO_MODEL:   running '$CUR_MODEL' but asked for '$MODEL'"
+  fi
+  CUR_DOMAIN="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$NAME" 2>/dev/null | sed -n 's/^ROS_DOMAIN_ID=//p' | head -1)"
+  WANT_DOMAIN="${ROS_DOMAIN_ID:-0}"
+  if [ "$CUR_DOMAIN" != "$WANT_DOMAIN" ]; then
+    MISMATCH="$MISMATCH\n  ROS_DOMAIN_ID: running '$CUR_DOMAIN' but asked for '$WANT_DOMAIN'"
+  fi
+  CUR_MOUNT="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "'"$WORKDIR_CONT"'"}}{{.Source}}{{end}}{{end}}' "$NAME" 2>/dev/null || echo '')"
+  if [ -n "$CUR_MOUNT" ] && [ "$CUR_MOUNT" != "$WORKDIR_HOST" ]; then
+    MISMATCH="$MISMATCH\n  workspace:    mounted from '$CUR_MOUNT' but asked for '$WORKDIR_HOST'"
+  fi
+  if [ -n "$MISMATCH" ]; then
+    echo "ERROR: the existing container $NAME does not match what you asked for:"
+    printf '%b\n' "$MISMATCH"
+    echo ""
+    echo "re-create it so the new settings take effect:"
+    echo "  docker rm -f $NAME && $0 $*"
+    echo "or pass --recreate to do that automatically"
+    exit 3
+  fi
   if ! docker ps --format '{{.Names}}' | grep -qx "$NAME"; then
     echo "starting the existing container $NAME"
     docker start "$NAME" >/dev/null

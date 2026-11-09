@@ -328,6 +328,52 @@ def t_16_reverse_steering_is_labelled_by_curvature():
           yaw_l == 'right' and yaw_r == 'left', True)
 
 
+def t_13_model_selection_order_and_unknown_refusal():
+    sys.path.insert(0, os.path.join(os.path.dirname(RACE), 'diag'))
+    import diaglib as dl
+    m, src = dl.detect_model('PRO')
+    check('the CLI override wins', m, 'PRO')
+    check('and says so', src, 'override')
+
+    os.environ['LIMO_MODEL'] = 'LIMO1'
+    try:
+        m, src = dl.detect_model(None)
+        check('the environment is used when there is no override', m, 'LIMO1')
+        check('and is named as the source', 'environment' in src, True)
+        m, src = dl.detect_model('PRO')
+        check('the override still beats the environment', m, 'PRO')
+    finally:
+        del os.environ['LIMO_MODEL']
+
+    os.environ['LIMO_MODEL'] = 'NONSENSE'
+    try:
+        bad = False
+        try:
+            dl.detect_model(None)
+        except ValueError:
+            bad = True
+        check('an unknown model name is refused', bad, True)
+    finally:
+        del os.environ['LIMO_MODEL']
+
+    ok, problems = dl.validate_safety_keys(
+        {'race': {'control': {'kappa_max': 2.0, 'rate_hz': 20.0},
+                  'modes': {'q1': {'speed_max': 1.0}}},
+         'vehicle': {'wheelbase_m': 0.2}})
+    check('a sane config validates', ok, True)
+    ok, problems = dl.validate_safety_keys(
+        {'race': {'control': {'kappa_max': -1.0, 'rate_hz': 20.0},
+                  'modes': {'q1': {'speed_max': 1.0}}},
+         'vehicle': {'wheelbase_m': 0.2}})
+    check('a negative kappa_max is rejected', ok, False)
+    check('and the reason is named', len(problems) > 0, True)
+    ok, problems = dl.validate_safety_keys(
+        {'race': {'control': {'rate_hz': 20.0},
+                  'modes': {'q1': {'speed_max': 1.0}}},
+         'vehicle': {'wheelbase_m': 0.2}})
+    check('a missing safety key is rejected', ok, False)
+
+
 class FakePub(object):
     def __init__(self):
         self.sent = []
@@ -408,7 +454,8 @@ def main():
                t_10_reverse_distance_is_bounded_by_the_real_gap,
                t_8_the_lidar_mounting_rotation_is_applied,
                t_11_map_cell_centres_and_thresholds,
-               t_16_reverse_steering_is_labelled_by_curvature):
+               t_16_reverse_steering_is_labelled_by_curvature,
+               t_13_model_selection_order_and_unknown_refusal):
         print('')
         print('== %s ==' % fn.__name__)
         fn()

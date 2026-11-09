@@ -201,7 +201,23 @@ def main():
                 rclpy.shutdown()
 
     report['warnings'] = warnings
-    report['verdict'] = 'OK' if not warnings else '%d WARNING(S)' % len(warnings)
+    fails = []
+    if report.get('error'):
+        fails.append('error: %s' % report['error'])
+    if report.get('aborted'):
+        fails.append('aborted: %s' % report['aborted'])
+    if session.missing:
+        fails.append('missing required input: %s' % ', '.join(session.missing))
+    if report.get('refused'):
+        fails.append('refused before measuring: %s' % report['refused'])
+    measured = [k for k in ('straight', 'kappa') if report.get(k) is not None]
+    if not measured:
+        fails.append('no measurement completed')
+    if fails:
+        report['fails'] = fails
+        report['verdict'] = 'FAIL' if report.get('error') else 'INCOMPLETE'
+    else:
+        report['verdict'] = 'OK' if not warnings else '%d WARNING(S)' % len(warnings)
     at.write_csv(session, T.rows)
     os.replace(session.path('ackermann_raw.csv'), session.path('quick_calib_raw.csv'))
     with open(session.path('quick_calib.json'), 'w') as fh:
@@ -210,10 +226,15 @@ def main():
 
     print('')
     print('verdict: %s' % report['verdict'])
+    for f in report.get('fails', []):
+        print('  FAIL: %s' % f)
     for w in warnings:
         print('  WARNING: %s' % w)
     print('nothing was applied to the config - these are warnings only')
     print('wrote %s' % session.logdir)
+    if report.get('fails'):
+        print('this run did not produce usable calibration; do not drive on it')
+        return 2
     return 0
 
 

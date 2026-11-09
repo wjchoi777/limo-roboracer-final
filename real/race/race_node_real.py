@@ -1926,15 +1926,35 @@ def load_bundle(session, args):
           % (meta.get('verdict'), meta.get('seed'), meta.get('points'), meta.get('kappa_cap')))
     if meta.get('warnings'):
         print('  WARNINGS from the path build: %s' % meta['warnings'])
+    blockers = []
+    verdict = str(meta.get('verdict') or '').upper()
+    if verdict and verdict != 'PASS':
+        blockers.append('the global path build verdict is %s, not PASS' % verdict)
     free, occ, res, origin, image_path = rl.load_map(map_yaml)
     try:
         now_hash = rl.file_sha256(image_path)
         if meta.get('map_sha256') and now_hash != meta['map_sha256']:
-            print('  WARNING: the map image changed since the path was built')
-            print('           path was built against %s' % meta['map_sha256'][:16])
-            print('           the map on disk is now  %s' % now_hash[:16])
+            blockers.append('the map image changed since the path was built '
+                            '(path %s, disk %s)'
+                            % (meta['map_sha256'][:16], now_hash[:16]))
     except OSError:
         pass
+    try:
+        yaml_hash = rl.file_sha256(map_yaml)
+        if meta.get('map_yaml_sha256') and yaml_hash != meta['map_yaml_sha256']:
+            blockers.append('the map metadata changed since the path was built '
+                            '(path %s, disk %s); resolution or origin may differ'
+                            % (meta['map_yaml_sha256'][:16], yaml_hash[:16]))
+    except OSError:
+        pass
+    if blockers:
+        print('')
+        for b in blockers:
+            print('  REFUSING TO START: %s' % b)
+        print('  rebuild with precompute_real.py, or pass --force to override')
+        if not args.force:
+            raise SystemExit(2)
+        print('  --force given, continuing anyway')
     drivable = rl.drivable_mask(
         free, occ, res, origin, None,
         hole_fill_max_m2=float(cfg.get('race', {}).get('map', {}).get('hole_fill_max_m2', 1.2)))

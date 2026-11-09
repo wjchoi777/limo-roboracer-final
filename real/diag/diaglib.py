@@ -15,9 +15,64 @@ CONFIG_DIR = os.path.join(REAL_DIR, 'config')
 LOG_ROOT = os.path.join(REPO_DIR, 'logs')
 
 
+KNOWN_MODELS = ('PRO', 'LIMO1', 'SIM')
+
+
+def validate_safety_keys(cfg):
+    problems = []
+    need = (('race.control.kappa_max', 0.1, 10.0),
+            ('race.control.rate_hz', 1.0, 200.0),
+            ('vehicle.wheelbase_m', 0.05, 2.0))
+    for dotted, lo, hi in need:
+        cur = cfg
+        missing = False
+        for part in dotted.split('.'):
+            if not isinstance(cur, dict) or part not in cur:
+                missing = True
+                break
+            cur = cur[part]
+        if missing:
+            problems.append('%s is missing' % dotted)
+            continue
+        try:
+            val = float(cur)
+        except (TypeError, ValueError):
+            problems.append('%s is not a number: %r' % (dotted, cur))
+            continue
+        if not (lo <= val <= hi):
+            problems.append('%s = %g is outside the sane range %g..%g'
+                            % (dotted, val, lo, hi))
+    modes = (((cfg.get('race') or {}).get('modes')) or {})
+    if not modes:
+        problems.append('race.modes is missing')
+    for name, m in modes.items():
+        sp = (m or {}).get('speed_max')
+        if sp is None:
+            problems.append('race.modes.%s.speed_max is missing' % name)
+        else:
+            try:
+                spv = float(sp)
+            except (TypeError, ValueError):
+                problems.append('race.modes.%s.speed_max is not a number' % name)
+                continue
+            if not (0.0 < spv <= 5.0):
+                problems.append('race.modes.%s.speed_max = %g is outside 0..5 m/s'
+                                % (name, spv))
+    return (not problems), problems
+
+
 def detect_model(override=None):
     if override:
+        if override not in KNOWN_MODELS:
+            raise ValueError('unknown model %r, expected one of %s'
+                             % (override, ', '.join(KNOWN_MODELS)))
         return override, 'override'
+    env = os.environ.get('LIMO_MODEL')
+    if env:
+        if env not in KNOWN_MODELS:
+            raise ValueError('LIMO_MODEL=%r is not one of %s'
+                             % (env, ', '.join(KNOWN_MODELS)))
+        return env, 'environment LIMO_MODEL'
     raw = 'unknown'
     try:
         with open('/proc/device-tree/model', 'rb') as fh:
@@ -79,6 +134,21 @@ class Session:
         self.host = hostname()
         self.cfg, self.cfg_path = load_config(self.model, args.config)
         self.sim = bool(args.sim)
+        if not self.sim and self.model == 'SIM' and not args.model:
+            raise SystemExit(
+                'model detection returned SIM on what is not a --sim run: the '
+                'device-tree was unreadable ("%s"). Pass --model PRO or set '
+                'LIMO_MODEL rather than driving on a fallback config.'
+                % self.model_raw)
+        ok, problems = validate_safety_keys(self.cfg)
+        if not ok:
+            print('config %s failed validation:' % self.cfg_path)
+            for pr in problems:
+                print('  - %s' % pr)
+            if not bool(getattr(args, 'force', False)):
+                raise SystemExit('refusing to run on an invalid config; '
+                                 'pass --force to override')
+            print('  --force given, continuing on an invalid config')
         self.auto = bool(args.yes)
         limit = args.timeout
         if limit is None:
