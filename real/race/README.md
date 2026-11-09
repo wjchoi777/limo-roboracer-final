@@ -107,10 +107,23 @@ In another shell:
 python3 real/race/race_node_real.py --mode q1 --map-name track_real --laps 3
 ```
 
-Modes come from `race.modes` in the config. `q1` and `q3` are 1.0 m/s, `q2` is
-0.8 m/s with a lower lateral-acceleration limit, and **`race`** copies `q1` with
-`allow_reverse: false` - use it for the final, where reversing on a live circuit
-is not acceptable. `q1` to `q3` allow the reverse recovery.
+Modes come from `race.modes` in the config:
+
+| mode | speed max | `allow_reverse` | use |
+|---|---|---|---|
+| `q1` | 1.0 m/s | **true** | qualifying |
+| `q2` | 0.8 m/s | **true** | qualifying, lower lateral-acceleration limit |
+| `q3` | 1.0 m/s | **true** | qualifying |
+| `race` | 1.0 m/s | **false** | the final - reversing on a live circuit is not acceptable |
+
+`allow_reverse` is the single most consequential mode setting, and 0-G measured
+why. At the point where a car has wedged itself, a forward-only escape existed
+with a usable 2 cm margin in **0 of 14** measured cases, while reverse worked in
+**14 of 14**. So in `q1` to `q3` the reverse recovery is what gets the car moving
+again, and in `race` there is no recovery from that state at all. The conclusion
+for the final is not to tune the recovery but to keep the car out of the
+condition: drive one lap in `race` mode before the final and treat any wedge as a
+result that needs fixing upstream, not as something the recovery will handle.
 
 The node runs a multi-threaded executor: the control timer, the sensor
 subscriptions and the scan-plus-planner each have their own callback group, so a
