@@ -20,6 +20,7 @@ src/limo_ros2/**/meshes/
 
 # diagnostic scratch space and recordings
 logs/tmp/
+logs/SIM_*/
 logs/bags/
 *.db3
 *_bag/
