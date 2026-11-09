@@ -120,15 +120,15 @@ race:
     q1:
       speed_max: 1.0
       a_lat_max: 1.4
-      allow_reverse: true
+      allow_reverse: false
     q2:
       speed_max: 0.8
       a_lat_max: 1.2
-      allow_reverse: true
+      allow_reverse: false
     q3:
       speed_max: 1.0
       a_lat_max: 1.4
-      allow_reverse: true
+      allow_reverse: false
     race:
       speed_max: 1.0
       a_lat_max: 1.4
@@ -265,14 +265,20 @@ race:
       progress_eps_m: 0.08
       trigger_s: 3.0
       reverse_m: 0.5
-      reverse_speed_mps: 0.2
+      reverse_speed_mps: 0.15
       reverse_kappa: 1.2
       rear_clear_min_m: 0.35
       max_attempts: 3
       hard_stop_limit_s: 4.5
       trail_step_m: 0.05
       trail_points: 120
-      reverse_budget_m: 3.0
+      reverse_budget_m: 0.6
+      reverse_step_cap_m: 0.3
+      reverse_standstill_s: 2.5
+      reverse_stop_dist_m: 0.10
+      escape_probe_m: 0.8
+      escape_margin_m: 0.02
+      escape_samples: 9
     rejoin:
       project_back_idx: 6
       project_forward_idx: 46
@@ -283,6 +289,7 @@ race:
       search_ahead_m: 3.0
       rollout_horizon_s: 2.5
       footprint_clear_m: 0.03
+      obstacle_clear_m: 0.10
       block_handover_s: 1.5
     plan_age:
       slow_after_s: 0.6

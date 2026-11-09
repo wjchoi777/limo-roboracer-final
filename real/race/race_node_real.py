@@ -79,9 +79,12 @@ class Keyboard(threading.Thread):
 
 
 class PlanSnapshot(object):
-    __slots__ = ('offset', 'cap', 'dyn', 'scan_t', 'pose_t', 'done_t', 'info')
+    __slots__ = ('offset', 'cap', 'dyn', 'scan_t', 'pose_t', 'done_t', 'info',
+                 'obs_pts')
 
-    def __init__(self, offset, cap, dyn, scan_t, pose_t, done_t, info):
+    def __init__(self, offset, cap, dyn, scan_t, pose_t, done_t, info,
+                 obs_pts=None):
+        self.obs_pts = np.empty((0, 2)) if obs_pts is None else obs_pts
         self.offset = offset
         self.cap = cap
         self.dyn = dyn
@@ -92,13 +95,59 @@ class PlanSnapshot(object):
 
 
 def build_snapshot(n_path, idxs, off, cap, speed_max, dyn, scan_t, pose_t,
-                   done_t, info):
+                   done_t, info, obs_pts=None):
     new_off = np.zeros(n_path)
     new_cap = np.full(n_path, speed_max)
     if idxs is not None and len(idxs):
         new_off[idxs] = off
         new_cap[idxs] = np.minimum(cap, speed_max)
-    return PlanSnapshot(new_off, new_cap, dict(dyn), scan_t, pose_t, done_t, info)
+    return PlanSnapshot(new_off, new_cap, dict(dyn), scan_t, pose_t, done_t, info,
+                        obs_pts)
+
+
+def reverse_allowed(mode, cli_flag):
+    if not cli_flag:
+        return False
+    return mode in ('q1', 'q2', 'q3')
+
+
+def reverse_gate(forward_exhausted, escape_impossible, standstill_s, threshold_s,
+                 used_m, budget_m):
+    why = []
+    if not forward_exhausted:
+        why.append('forward recovery not exhausted')
+    if not escape_impossible:
+        why.append('a forward escape still looks possible')
+    if standstill_s < threshold_s:
+        why.append('standstill %.1f s is under the %.1f s threshold'
+                   % (standstill_s, threshold_s))
+    if used_m >= budget_m:
+        why.append('reverse budget %.2f m is spent' % budget_m)
+    return (not why), '; '.join(why)
+
+
+def reverse_distance(rear_clear, stop_dist, step_cap, used_m, budget_m):
+    usable = rear_clear - stop_dist
+    if usable <= 0.0:
+        return 0.0
+    left = max(0.0, budget_m - used_m)
+    return max(0.0, min(usable, step_cap, left))
+
+
+def rejoin_path_clear(checker, pose, tgt_idx, offset_full, obs_pts,
+                      horizon_s, v, start_idx):
+    traj = checker.rollout(pose, max(v, 0.15), 0.0, offset_full,
+                           horizon=horizon_s, start_idx=start_idx)
+    keep = [p for p in traj]
+    return checker.clearances(keep, obs_pts)
+
+
+def rejoin_is_safe(obs_clear, wall_clear, obs_margin, wall_margin):
+    if not math.isfinite(obs_clear):
+        obs_ok = True
+    else:
+        obs_ok = obs_clear >= obs_margin
+    return bool(obs_ok and wall_clear >= wall_margin)
 
 
 def plan_age_of(snap, now):
@@ -185,7 +234,10 @@ class RaceNodeReal(Node):
         self.ocfg = rc.get('obstacles', {})
         self.sck = rc.get('selfcheck', {})
         mode = rc.get('modes', {}).get(args.mode, {})
-        self.allow_reverse = bool(mode.get('allow_reverse', True))
+        self.allow_reverse = reverse_allowed(args.mode,
+                                            bool(getattr(args, 'allow_reverse', False)))
+        if getattr(args, 'allow_reverse', False) and not self.allow_reverse:
+            self.log('--allow-reverse refused for mode %s' % args.mode)
 
         self.body_half = float(cfg.get('body', {}).get('half_width_plan_m', 0.155))
         self.speed_max = float(mode.get('speed_max', cfg.get('limits', {}).get('speed_max_mps', 1.0)))
@@ -300,6 +352,11 @@ class RaceNodeReal(Node):
         self.rejoin_search_m = float(rj.get('search_ahead_m', 3.0))
         self.rejoin_horizon = float(rj.get('rollout_horizon_s', 2.5))
         self.rejoin_margin = float(rj.get('footprint_clear_m', 0.03))
+        self.rejoin_obs_margin = float(rj.get('obstacle_clear_m', 0.10))
+        self.rejoin_rejects = 0
+        self.rejoin_rejects_total = 0
+        self.rejoin_obs_pts = np.empty((0, 2))
+        self.rejoin_snap_off = None
         self.rejoin_state = 'off'
         self.rejoin_armed = False
         self.rejoin_block_s = float(rj.get('block_handover_s', 1.5))
@@ -408,7 +465,16 @@ class RaceNodeReal(Node):
         self.stuck_rev_k = float(st.get('reverse_kappa', 1.2))
         self.stuck_rear_min = float(st.get('rear_clear_min_m', 0.35))
         self.stuck_max = int(st.get('max_attempts', 3))
-        self.reverse_budget_m = float(st.get('reverse_budget_m', 1.5))
+        self.reverse_budget_m = float(st.get('reverse_budget_m', 0.6))
+        self.reverse_step_cap_m = float(st.get('reverse_step_cap_m', 0.3))
+        self.reverse_standstill_s = float(st.get('reverse_standstill_s', 2.5))
+        self.reverse_stop_dist_m = float(st.get('reverse_stop_dist_m', 0.10))
+        self.escape_probe_m = float(st.get('escape_probe_m', 0.8))
+        self.escape_margin_m = float(st.get('escape_margin_m', 0.02))
+        self.escape_samples = int(st.get('escape_samples', 9))
+        self.reverse_target_m = 0.0
+        self.reverse_aborts = 0
+        self.no_escape_events = 0
         self.reverse_used_m = 0.0
         self.cycle_count = 0
         self.stuck_hard_limit = float(st.get('hard_stop_limit_s', 4.5))
@@ -769,7 +835,7 @@ class RaceNodeReal(Node):
             self.dyn = new_dyn
         snap = build_snapshot(self.n_path, idxs, off, cap, self.speed_max, new_dyn,
                               scan_t=_t_scan0, pose_t=self.pose_t, done_t=time.time(),
-                              info=info)
+                              info=info, obs_pts=plan_obs)
         with self.plan_lock:
             self.plan = snap
             self.offset_full = snap.offset
@@ -1146,7 +1212,13 @@ class RaceNodeReal(Node):
             self.body_wall_clr = float(self.field.clearance_pts(_fp).min())
         except Exception:
             self.body_wall_clr = -1.0
+        with self.plan_lock:
+            _snap_pre = self.plan
+        self.rejoin_obs_pts = (np.empty((0, 2)) if _snap_pre is None
+                               else _snap_pre.obs_pts)
+        self.rejoin_snap_off = None if _snap_pre is None else _snap_pre.offset
         rejoin = self.rejoin_tick(now, pose, lat_err)
+        self.rejoin_rejects_total += self.rejoin_rejects
         self.lat_abs.append(abs(lat_err))
         self.lap_lat_abs.append(abs(lat_err))
 
@@ -1179,7 +1251,10 @@ class RaceNodeReal(Node):
         tgt = self.target_index(idx, lookahead)
         if rejoining and rejoin and rejoin.get('reachable'):
             tgt = int(rejoin['idx'])
-        off_tgt = 0.0 if rejoining else float(snap_off[tgt])
+        if rejoining and rejoin is not None and rejoin.get('reachable'):
+            off_tgt = 0.0
+        else:
+            off_tgt = float(snap_off[tgt])
         tx = self.path_xy[tgt, 0] + self.path_normals[tgt, 0] * off_tgt
         ty = self.path_xy[tgt, 1] + self.path_normals[tgt, 1] * off_tgt
         if self.field.clearance_at(tx, ty) < 0.5 * self.body_half:
@@ -1267,9 +1342,13 @@ class RaceNodeReal(Node):
         self.record(pose, age, lat_err, head_err, kappa, v_cmd, kappa_pp)
         self.check_stall(now, v_cmd)
 
-    def rejoin_pick_target(self, pose, lat_err):
+    def rejoin_pick_target(self, pose, lat_err, obs_pts=None, snap_off=None):
         n_ahead = max(4, int(round(self.rejoin_search_m / self.planner.mean_ds)))
+        if obs_pts is None:
+            obs_pts = np.empty((0, 2))
+        zeros = np.zeros(self.n_path) if snap_off is None else snap_off
         best = None
+        self.rejoin_rejects = 0
         for k in range(1, n_ahead):
             i = (self.nearest_idx + k) % self.n_path
             x = float(self.path_xy[i, 0])
@@ -1289,6 +1368,18 @@ class RaceNodeReal(Node):
                 kappa_need = abs(2.0 * ly / (d * d))
             if kappa_need > self.kappa_max:
                 continue
+            if self.checker is not None:
+                try:
+                    oc, wc = rejoin_path_clear(
+                        self.checker, pose, i, np.zeros(self.n_path), obs_pts,
+                        self.rejoin_horizon, max(abs(self.v_meas), self.rejoin_speed),
+                        self.nearest_idx)
+                except Exception:
+                    oc, wc = float('inf'), float('inf')
+                if not rejoin_is_safe(oc, wc, self.rejoin_obs_margin,
+                                      self.rejoin_margin):
+                    self.rejoin_rejects += 1
+                    continue
             best = (i, d, kappa_need)
             break
         return best
@@ -1324,7 +1415,8 @@ class RaceNodeReal(Node):
             self.rejoin_target = None
             self.lat_i = 0.0
             return None
-        tgt = self.rejoin_pick_target(pose, lat_err)
+        tgt = self.rejoin_pick_target(pose, lat_err, self.rejoin_obs_pts,
+                                      self.rejoin_snap_off)
         self.rejoin_target = None if tgt is None else tgt[0]
         moved = self.moved_window_m
         blocked = (tgt is None) or (moved >= 0.0 and moved <= self.motion_eps)
@@ -1363,13 +1455,46 @@ class RaceNodeReal(Node):
         if not self.allow_reverse:
             if now - getattr(self, '_norev_log', 0.0) > 5.0:
                 self._norev_log = now
-                self.log('no progress but allow_reverse is false for mode %s, holding '
-                         'forward recovery only' % self.args.mode)
+                esc = self.forward_escape_clear(pose, self.rejoin_obs_pts)
+                if esc is not None and esc < self.escape_margin_m:
+                    self.no_escape_events += 1
+                    self.log('no progress, reverse disabled for mode %s, and no forward '
+                             'arc clears %.3f m (best %.3f m): holding stopped'
+                             % (self.args.mode, self.escape_margin_m, esc))
+                else:
+                    self.log('no progress but reverse is disabled for mode %s, forward '
+                             'recovery only (best forward arc %s m)'
+                             % (self.args.mode,
+                                'unknown' if esc is None else '%.3f' % esc))
             return False
         if self.stuck_state == 'reversing':
             moved = abs(self.path_progress_m - self.stuck_from[0])
             back = math.hypot(pose[0] - self.stuck_from[1], pose[1] - self.stuck_from[2])
-            if back >= self.stuck_rev_m or now - self.stuck_since > 3.0:
+            abort = None
+            left = max(0.0, self.reverse_target_m - back)
+            swept = self.rear_swept_clear(pose, max(left, 0.05),
+                                          self.rejoin_obs_pts)
+            if swept is not None and swept < self.escape_margin_m:
+                abort = 'rear swept footprint down to %.3f m' % swept
+            if self.plan_age_now is not None and \
+                    self.plan_age_now > self.plan_stop_after:
+                abort = 'plan %.2f s old' % self.plan_age_now
+            with self.plan_lock:
+                _sn = self.plan
+            if _sn is not None and _sn.dyn.get('action', 'none') == 'stop':
+                abort = 'dynamic obstacle requires a stop'
+            if abort is not None:
+                self.stuck_state = 'idle'
+                self.stuck_since = None
+                self.reverse_used_m += back
+                self.reverse_aborts += 1
+                self.halt()
+                self.log('REVERSE ABORTED after %.2f m: %s' % (back, abort))
+                self.stuck_events.append({'t': self.run_time(),
+                                          'event': 'reverse_abort',
+                                          'distance_m': back, 'reason': abort})
+                return False
+            if back >= self.reverse_target_m or now - self.stuck_since > 3.0:
                 self.stuck_state = 'idle'
                 self.stuck_since = None
                 self.last_prog_t = now
@@ -1436,6 +1561,31 @@ class RaceNodeReal(Node):
                          % (held, rear, getattr(self, 'rear_source', 'map'),
                             self.stuck_rear_min))
             return False
+        esc = self.forward_escape_clear(pose, self.rejoin_obs_pts)
+        escape_impossible = (esc is not None and esc < self.escape_margin_m)
+        stand_s = 0.0 if self.stop_run_start is None else (now - self.stop_run_start)
+        fire, why = reverse_gate(
+            forward_exhausted=(self.stuck_attempts >= self.stuck_max or forced),
+            escape_impossible=escape_impossible, standstill_s=stand_s,
+            threshold_s=self.reverse_standstill_s,
+            used_m=self.reverse_used_m, budget_m=self.reverse_budget_m)
+        if not fire:
+            if now - getattr(self, '_gate_log', 0.0) > 5.0:
+                self._gate_log = now
+                self.log('STUCK: reverse withheld (%s); best forward arc %s m'
+                         % (why, 'unknown' if esc is None else '%.3f' % esc))
+            return False
+        step = reverse_distance(rear, self.reverse_stop_dist_m,
+                                self.reverse_step_cap_m, self.reverse_used_m,
+                                self.reverse_budget_m)
+        if step <= 1e-3:
+            if now - getattr(self, '_gate_log', 0.0) > 5.0:
+                self._gate_log = now
+                self.log('STUCK: reverse withheld, %.2f m behind leaves nothing after '
+                         'the %.2f m stopping distance'
+                         % (rear, self.reverse_stop_dist_m))
+            return False
+        self.reverse_target_m = step
         self.stuck_attempts += 1
         self.pose_hist = []
         self.motion_hist = []
@@ -1445,20 +1595,62 @@ class RaceNodeReal(Node):
         self.stuck_state = 'reversing'
         self.stuck_since = now
         self.stuck_from = (self.path_progress_m, pose[0], pose[1])
-        self.log('STUCK: no progress for %.1f s, reversing %.2f m steering %s (attempt %d/%d, '
-                 '%.2f m clear behind from the %s)'
-                 % (held, self.stuck_rev_m, 'left' if self.stuck_dir > 0 else 'right',
-                    self.stuck_attempts, self.stuck_max, rear,
-                    getattr(self, 'rear_source', 'map')))
+        self.log('REVERSE FIRED at %.1f s: standstill %.1f s, no forward arc clears '
+                 '%.3f m (best %s m), %.2f m clear behind from the %s, reversing %.2f m '
+                 'at %.2f m/s, curvature %+.2f (attempt %d/%d, %.2f of %.2f m budget)'
+                 % (self.run_time(), stand_s, self.escape_margin_m,
+                    'unknown' if esc is None else '%.3f' % esc, rear,
+                    getattr(self, 'rear_source', 'map'), step, self.stuck_rev_v,
+                    -self.stuck_dir * self.stuck_rev_k, self.stuck_attempts,
+                    self.stuck_max, self.reverse_used_m, self.reverse_budget_m))
         self.stuck_events.append({'t': self.run_time(), 'event': 'reverse_start',
                                   'held_s': held, 'attempt': self.stuck_attempts,
                                   'rear_clear_m': rear,
                                   'source': getattr(self, 'rear_source', 'map')})
         self.reverse_events.append({'t': self.run_time(), 'rear_clear_m': rear,
+                                    'standstill_s': stand_s,
+                                    'best_forward_arc_m': esc,
+                                    'target_m': step,
                                     'source': getattr(self, 'rear_source', 'map'),
                                     'obs_clear_at_start': None if not math.isfinite(
                                         self.obs_clear_now) else self.obs_clear_now})
         return True
+
+    def forward_escape_clear(self, pose, obs_pts):
+        if self.checker is None or pose is None:
+            return None
+        ks = np.linspace(-self.kappa_max, self.kappa_max,
+                         max(3, self.escape_samples))
+        best = -1.0
+        for k in ks:
+            traj = []
+            x, y, yaw = pose[0], pose[1], pose[2]
+            n = 12
+            ds = self.escape_probe_m / n
+            for j in range(n):
+                yaw = rl.wrap(yaw + float(k) * ds)
+                x += math.cos(yaw) * ds
+                y += math.sin(yaw) * ds
+                traj.append((0.0, x, y, yaw))
+            oc, wc = self.checker.clearances(traj, obs_pts)
+            score = min(oc if math.isfinite(oc) else 9.9, wc)
+            if score > best:
+                best = score
+        return best
+
+    def rear_swept_clear(self, pose, dist, obs_pts):
+        if self.checker is None or pose is None:
+            return None
+        traj = []
+        n = 8
+        ds = max(dist, 1e-3) / n
+        x, y, yaw = pose[0], pose[1], pose[2]
+        for j in range(n):
+            x -= math.cos(yaw) * ds
+            y -= math.sin(yaw) * ds
+            traj.append((0.0, x, y, yaw))
+        oc, wc = self.checker.clearances(traj, obs_pts)
+        return min(oc if math.isfinite(oc) else 9.9, wc)
 
     def rear_clearance(self, pose):
         if self.scan is not None:
@@ -1699,6 +1891,9 @@ def main():
                     help='end the run when the robot has not moved for this long')
     ap.add_argument('--force', action='store_true', help='start even when the self check fails')
     ap.add_argument('--no-avoid', action='store_true', help='disable obstacle avoidance')
+    ap.add_argument('--allow-reverse', action='store_true',
+                    help='permit the reverse recovery as a last resort in q1-q3; '
+                         'refused in race mode')
     ap.add_argument('--odom-topic', default=None, help='odometry topic for the measured speed')
     ap.add_argument('--gt-topic', default='/odom',
                     help='sim only: ground-truth pose topic for the localization error log')
@@ -1836,6 +2031,10 @@ def summarize(session, args, node):
         'lookahead_floor_m': node.ld_floor,
         'reverse_count': len(node.reverse_events),
         'reverse_used_m': node.reverse_used_m,
+        'reverse_aborts': node.reverse_aborts,
+        'reverse_step_cap_m': node.reverse_step_cap_m,
+        'no_forward_escape_events': node.no_escape_events,
+        'allow_reverse_requested': bool(getattr(node.args, 'allow_reverse', False)),
         'reverse_budget_m': node.reverse_budget_m,
         'recovery_cycles': node.cycle_count,
         'reverse_events': node.reverse_events,
@@ -1843,6 +2042,7 @@ def summarize(session, args, node):
             [e['obs_clear_at_start'] for e in node.reverse_events
              if e.get('obs_clear_at_start') is not None], default=None),
         'rejoin_events': node.rejoin_events,
+        'rejoin_rejected_targets': node.rejoin_rejects_total,
         'rejoin_count': sum(1 for e in node.rejoin_events
                             if e['event'] == 'forward_start'),
         'rejoin_cleared': sum(1 for e in node.rejoin_events if e['event'] == 'cleared'),
