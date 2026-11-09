@@ -63,16 +63,22 @@ def load_map(yaml_path):
     origin = meta['origin']
     negate = int(meta.get('negate', 0))
     mode = meta.get('mode', 'trinary')
+    if len(origin) > 2 and abs(float(origin[2])) > 1e-6:
+        raise ValueError('map %s has a rotated origin (yaw %.4f rad); rotated maps '
+                         'are not supported, re-save the map with yaw 0'
+                         % (yaml_path, float(origin[2])))
     px = img if negate == 0 else (255.0 - img)
+    occupied_thresh = float(meta.get('occupied_thresh', 0.65))
+    free_thresh = float(meta.get('free_thresh', 0.25))
+    occ_prob = 1.0 - px / 255.0
     if mode == 'trinary':
-        free_mask = px >= 250.0
-        occ_mask = px <= 10.0
-    else:
-        occupied_thresh = float(meta.get('occupied_thresh', 0.65))
-        free_thresh = float(meta.get('free_thresh', 0.25))
-        occ_prob = 1.0 - px / 255.0
         free_mask = occ_prob < free_thresh
         occ_mask = occ_prob > occupied_thresh
+    elif mode in ('scale', 'raw'):
+        free_mask = occ_prob < free_thresh
+        occ_mask = occ_prob > occupied_thresh
+    else:
+        raise ValueError('map %s has unsupported mode "%s"' % (yaml_path, mode))
     return free_mask, occ_mask, resolution, (float(origin[0]), float(origin[1])), image_path
 
 
@@ -177,11 +183,13 @@ def component_sizes(labels, n):
 
 
 def pixel_to_world(px, py, h, resolution, origin):
-    return origin[0] + px * resolution, origin[1] + (h - 1 - py) * resolution
+    return (origin[0] + (px + 0.5) * resolution,
+            origin[1] + (h - 1 - py + 0.5) * resolution)
 
 
 def world_to_pixel(wx, wy, h, resolution, origin):
-    return (wx - origin[0]) / resolution, (h - 1) - (wy - origin[1]) / resolution
+    return ((wx - origin[0]) / resolution - 0.5,
+            (h - 1) - ((wy - origin[1]) / resolution - 0.5))
 
 
 def sample_mask(mask, px, py):

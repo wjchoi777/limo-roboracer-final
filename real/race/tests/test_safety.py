@@ -273,6 +273,39 @@ def t_8_the_lidar_mounting_rotation_is_applied():
     check('with no mount rotation the beam points forward, y', float(ys[0]), 0.0, 1e-9)
 
 
+def t_11_map_cell_centres_and_thresholds():
+    res, origin = 0.05, (1.0, 2.0)
+    wx, wy = rl.pixel_to_world(0, 0, 10, res, origin)
+    check('pixel 0 maps to the centre of the first cell, x', wx, 1.025, 1e-9)
+    px, py = rl.world_to_pixel(wx, wy, 10, res, origin)
+    check('world_to_pixel inverts pixel_to_world, x', px, 0.0, 1e-9)
+    check('world_to_pixel inverts pixel_to_world, y', py, 0.0, 1e-9)
+
+    import tempfile
+    import yaml as _y
+    d = tempfile.mkdtemp()
+    img = os.path.join(d, 'm.pgm')
+    with open(img, 'wb') as fh:
+        fh.write(b'P5\n2 1\n255\n' + bytes([255, 0]))
+    ym = os.path.join(d, 'm.yaml')
+    _y.safe_dump({'image': 'm.pgm', 'resolution': 0.05,
+                  'origin': [0.0, 0.0, 0.0], 'negate': 0, 'mode': 'trinary',
+                  'occupied_thresh': 0.65, 'free_thresh': 0.25}, open(ym, 'w'))
+    free, occ, r, o, ip = rl.load_map(ym)
+    check('a white cell is free', bool(free.ravel()[0]), True)
+    check('a black cell is occupied', bool(occ.ravel()[1]), True)
+
+    _y.safe_dump({'image': 'm.pgm', 'resolution': 0.05,
+                  'origin': [0.0, 0.0, 0.3], 'negate': 0, 'mode': 'trinary'},
+                 open(ym, 'w'))
+    refused = False
+    try:
+        rl.load_map(ym)
+    except ValueError:
+        refused = True
+    check('a rotated origin is refused rather than ignored', refused, True)
+
+
 class FakePub(object):
     def __init__(self):
         self.sent = []
@@ -351,7 +384,8 @@ def main():
                t_10_reverse_is_off_unless_asked_and_never_in_race,
                t_10_reverse_needs_every_condition,
                t_10_reverse_distance_is_bounded_by_the_real_gap,
-               t_8_the_lidar_mounting_rotation_is_applied):
+               t_8_the_lidar_mounting_rotation_is_applied,
+               t_11_map_cell_centres_and_thresholds):
         print('')
         print('== %s ==' % fn.__name__)
         fn()
