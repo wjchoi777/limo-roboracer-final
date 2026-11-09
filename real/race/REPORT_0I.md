@@ -6,7 +6,7 @@ decided it. Reviewed commit: `f2d3082` (`sim-v3-candidate`).
 
 - date: 2026-11-09
 - branch: `main`
-- tests: `real/race/tests/test_safety.py` (new, 78 checks) and the existing
+- tests: `real/race/tests/test_safety.py` (new, 122 checks) and the existing
   `test_obstacles.py`; both pass
 - out of scope by instruction: K2, K4
 
