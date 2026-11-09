@@ -105,6 +105,15 @@ def build_snapshot(n_path, idxs, off, cap, speed_max, dyn, scan_t, pose_t,
                         obs_pts)
 
 
+def yaw_from_quat(x, y, z, w):
+    return math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
+
+
+def scan_to_map(lx, ly, lyaw, angles, ranges):
+    a = lyaw + angles
+    return lx + ranges * np.cos(a), ly + ranges * np.sin(a)
+
+
 def reverse_allowed(mode, cli_flag):
     if not cli_flag:
         return False
@@ -134,19 +143,43 @@ def reverse_distance(rear_clear, stop_dist, step_cap, used_m, budget_m):
     return max(0.0, min(usable, step_cap, left))
 
 
-def rejoin_path_clear(checker, pose, tgt_idx, offset_full, obs_pts,
-                      horizon_s, v, start_idx):
-    traj = checker.rollout(pose, max(v, 0.15), 0.0, offset_full,
-                           horizon=horizon_s, start_idx=start_idx)
-    keep = [p for p in traj]
-    return checker.clearances(keep, obs_pts)
+def arc_to_target(pose, tx, ty, n=10):
+    dx, dy = tx - pose[0], ty - pose[1]
+    c, sn = math.cos(pose[2]), math.sin(pose[2])
+    lx = dx * c + dy * sn
+    ly = -dx * sn + dy * c
+    d2 = lx * lx + ly * ly
+    if d2 < 1e-9:
+        return []
+    kappa = 2.0 * ly / d2
+    length = math.sqrt(d2)
+    ds = length / n
+    x, y, yaw = pose[0], pose[1], pose[2]
+    out = []
+    for _ in range(n):
+        yaw = rl.wrap(yaw + kappa * ds)
+        x += math.cos(yaw) * ds
+        y += math.sin(yaw) * ds
+        out.append((0.0, x, y, yaw))
+    return out
 
 
-def rejoin_is_safe(obs_clear, wall_clear, obs_margin, wall_margin):
+def rejoin_path_clear(checker, pose, tgt_xy, obs_pts):
+    traj = arc_to_target(pose, tgt_xy[0], tgt_xy[1])
+    if not traj:
+        return float('inf'), float('inf')
+    return checker.clearances(traj, obs_pts)
+
+
+def rejoin_is_safe(obs_clear, wall_clear, obs_margin, wall_margin,
+                   cur_obs_clear=None, tol=0.02):
     if not math.isfinite(obs_clear):
         obs_ok = True
     else:
-        obs_ok = obs_clear >= obs_margin
+        need = obs_margin
+        if cur_obs_clear is not None and math.isfinite(cur_obs_clear):
+            need = min(need, max(0.0, cur_obs_clear - tol))
+        obs_ok = obs_clear >= need
     return bool(obs_ok and wall_clear >= wall_margin)
 
 
@@ -165,9 +198,11 @@ def resolve_speed(v_plan, v_min, v_gain, stop_reasons):
 def decide_speed(st):
     reasons = []
     v = min(st['v_arc'], st['speed_max'])
-    v = min(v, st['plan_cap'])
-    if st['plan_cap'] <= 1e-6:
-        reasons.append('blocked')
+    recovering = bool(st['rejoining']) and bool(st['rejoin_reachable'])
+    if not recovering:
+        v = min(v, st['plan_cap'])
+        if st['plan_cap'] <= 1e-6:
+            reasons.append('blocked')
     if st['dyn_cap'] is not None:
         v = min(v, st['dyn_cap'])
     if st['dyn_action'] == 'stop':
@@ -357,6 +392,7 @@ class RaceNodeReal(Node):
         self.rejoin_rejects_total = 0
         self.rejoin_obs_pts = np.empty((0, 2))
         self.rejoin_snap_off = None
+        self.body_obs_clr = float('inf')
         self.rejoin_state = 'off'
         self.rejoin_armed = False
         self.rejoin_block_s = float(rj.get('block_handover_s', 1.5))
@@ -538,6 +574,9 @@ class RaceNodeReal(Node):
         self.lidar_x = float(cfg.get('body', {}).get('lidar_x_m', 0.124))
         self.lidar_y = 0.0
         self.lidar_from_tf = False
+        self.lidar_yaw = 0.0
+        self.lidar_frame = None
+        self.scan_tf_missing = 0
         self.tf_watch = {}
         for pair in (('odom', 'base_link'), ('map', 'odom')):
             self.tf_watch[pair] = {'count': 0, 'last': None, 'bad': 0}
@@ -639,6 +678,18 @@ class RaceNodeReal(Node):
         now = self.get_clock().now().nanoseconds * 1e-9
         return pose, max(0.0, now - stamp)
 
+    def laser_pose_at(self, stamp):
+        frame = getattr(self, 'lidar_frame', None)
+        if not frame:
+            return None
+        try:
+            tr = self.buf.lookup_transform('map', frame, stamp)
+        except (LookupException, ConnectivityException, ExtrapolationException):
+            return None
+        q = tr.transform.rotation
+        return (float(tr.transform.translation.x), float(tr.transform.translation.y),
+                yaw_from_quat(float(q.x), float(q.y), float(q.z), float(q.w)))
+
     def resolve_lidar(self):
         if self.scan is None:
             return
@@ -651,9 +702,13 @@ class RaceNodeReal(Node):
             return
         self.lidar_x = float(tr.transform.translation.x)
         self.lidar_y = float(tr.transform.translation.y)
+        q = tr.transform.rotation
+        self.lidar_yaw = yaw_from_quat(float(q.x), float(q.y), float(q.z), float(q.w))
+        self.lidar_frame = frame
         self.lidar_from_tf = True
-        self.log('lidar frame "%s" at base_link + (%.4f, %.4f) m from /tf_static'
-                 % (frame, self.lidar_x, self.lidar_y))
+        self.log('lidar frame "%s" at base_link + (%.4f, %.4f) m, yaw %+.4f rad '
+                 'from /tf_static'
+                 % (frame, self.lidar_x, self.lidar_y, self.lidar_yaw))
 
     def on_scan(self, msg):
         _t_scan0 = time.time()
@@ -689,12 +744,18 @@ class RaceNodeReal(Node):
         self.scan_valid_frac = float(valid_all.mean()) if len(r) else 0.0
         self.scan_below_min = int((fin & (r <= msg.range_min)).sum())
         self.scan_near_m = float(r[valid_all].min()) if bool(valid_all.any()) else 0.0
+        lp = self.laser_pose_at(msg.header.stamp)
+        if lp is None:
+            self.scan_tf_missing += 1
+            if time.time() - getattr(self, '_ltf_log', 0.0) > 2.0:
+                self._ltf_log = time.time()
+                self.log('no map -> %s transform at the scan stamp, skipping this scan'
+                         % (getattr(self, 'lidar_frame', None) or 'laser'))
+            return
         clusters = []
         if np.any(ok):
-            c, sn = math.cos(pose[2]), math.sin(pose[2])
-            lx = pose[0] + c * self.lidar_x - sn * self.lidar_y
-            ly = pose[1] + sn * self.lidar_x + c * self.lidar_y
-            a = pose[2] + ang[ok]
+            lx, ly, lyaw = lp
+            a = lyaw + ang[ok]
             rr = r[ok]
             pts = np.stack([lx + rr * np.cos(a), ly + rr * np.sin(a)], axis=1)
             dx, dy, dyaw, q = self.aligner.align(pts, (lx, ly))
@@ -1217,6 +1278,14 @@ class RaceNodeReal(Node):
         self.rejoin_obs_pts = (np.empty((0, 2)) if _snap_pre is None
                                else _snap_pre.obs_pts)
         self.rejoin_snap_off = None if _snap_pre is None else _snap_pre.offset
+        try:
+            _fp2 = ob.footprint(pose[0], pose[1], pose[2], self.body_len,
+                                self.body_wid, n_side=3)
+            self.body_obs_clr = (float('inf') if not len(self.rejoin_obs_pts)
+                                 else float(ob.footprint_obstacle_distance(
+                                     _fp2, self.rejoin_obs_pts)))
+        except Exception:
+            self.body_obs_clr = float('inf')
         rejoin = self.rejoin_tick(now, pose, lat_err)
         self.rejoin_rejects_total += self.rejoin_rejects
         self.lat_abs.append(abs(lat_err))
@@ -1370,14 +1439,12 @@ class RaceNodeReal(Node):
                 continue
             if self.checker is not None:
                 try:
-                    oc, wc = rejoin_path_clear(
-                        self.checker, pose, i, np.zeros(self.n_path), obs_pts,
-                        self.rejoin_horizon, max(abs(self.v_meas), self.rejoin_speed),
-                        self.nearest_idx)
+                    oc, wc = rejoin_path_clear(self.checker, pose, (x, y), obs_pts)
                 except Exception:
                     oc, wc = float('inf'), float('inf')
                 if not rejoin_is_safe(oc, wc, self.rejoin_obs_margin,
-                                      self.rejoin_margin):
+                                      self.rejoin_margin,
+                                      cur_obs_clear=self.body_obs_clr):
                     self.rejoin_rejects += 1
                     continue
             best = (i, d, kappa_need)
@@ -2101,7 +2168,9 @@ def summarize(session, args, node):
         'odom_count': node.odom_count, 'odom_topic': node.odom_topic,
         'limo_status_count': node.status_count,
         'gt_count': node.gt_count, 'gt_topic': args.gt_topic if session.sim else None,
-        'lidar_mount': {'x': node.lidar_x, 'y': node.lidar_y, 'from_tf': node.lidar_from_tf},
+        'scan_tf_missing': node.scan_tf_missing,
+        'lidar_mount': {'x': node.lidar_x, 'y': node.lidar_y,
+                        'yaw': node.lidar_yaw, 'from_tf': node.lidar_from_tf},
         'events': node.events,
         'samples': len(node.rows),
     }

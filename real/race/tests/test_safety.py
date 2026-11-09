@@ -74,6 +74,17 @@ def t_1_the_decision_actually_stops_the_car():
     check('an impassable plan commands zero even when not avoiding', v, 0.0)
     check('an impassable plan is reported', 'blocked' in r, True)
 
+    v, r = rn.decide_speed(base_state(plan_cap=0.0, rejoining=True,
+                                      rejoin_reachable=True))
+    check('a validated rejoin may still move through a blocked segment',
+          v > 0.0, True)
+    check('the blocked segment is not a stop reason during a validated rejoin',
+          'blocked' in r, False)
+
+    v, r = rn.decide_speed(base_state(plan_cap=0.0, rejoining=True,
+                                      rejoin_reachable=False))
+    check('a rejoin with no reachable target still stops', v, 0.0)
+
     v, r = rn.decide_speed(base_state(plan_age=None))
     check('no plan yet commands zero', v, 0.0)
     check('no plan yet is reported', 'no_plan' in r, True)
@@ -156,18 +167,20 @@ def t_6_rejoin_rejects_a_target_whose_approach_is_blocked():
     tx, ty = path['path_xy'][tgt]
     mid = 0.5 * np.array([pose[0] + tx, pose[1] + ty])
     blocker = ob.box_outline(mid[0], mid[1], 0.5, 0.5, n=7)
-    free_clear, free_wall = rn.rejoin_path_clear(
-        ch, pose, tgt, np.zeros(len(path['path_xy'])), np.empty((0, 2)),
-        horizon_s=2.5, v=0.3, start_idx=cur)
+    tgt_xy = path['path_xy'][tgt]
+    free_clear, free_wall = rn.rejoin_path_clear(ch, pose, tgt_xy,
+                                                 np.empty((0, 2)))
     check('with nothing in the way the approach is clear', free_clear > 0.2, True)
-    obs_clear, obs_wall = rn.rejoin_path_clear(
-        ch, pose, tgt, np.zeros(len(path['path_xy'])), blocker,
-        horizon_s=2.5, v=0.3, start_idx=cur)
+    obs_clear, obs_wall = rn.rejoin_path_clear(ch, pose, tgt_xy, blocker)
     check('a box on the approach is detected', obs_clear < 0.05, True)
     check('the blocked approach is rejected at a 0.10 m margin',
           rn.rejoin_is_safe(obs_clear, obs_wall, 0.10, 0.03), False)
     check('the clear approach is accepted',
           rn.rejoin_is_safe(free_clear, free_wall, 0.10, 0.03), True)
+    check('a car already close to an obstacle is not asked for more room',
+          rn.rejoin_is_safe(0.05, 0.5, 0.10, 0.03, cur_obs_clear=0.05), True)
+    check('but it may not steer closer still',
+          rn.rejoin_is_safe(0.01, 0.5, 0.10, 0.03, cur_obs_clear=0.05), False)
 
 
 def t_4_5_the_plan_is_an_immutable_snapshot():
@@ -244,6 +257,20 @@ def t_10_reverse_distance_is_bounded_by_the_real_gap():
     d = rn.reverse_distance(rear_clear=1.00, stop_dist=0.10, step_cap=0.3,
                             used_m=0.45, budget_m=0.6)
     check('the remaining budget limits the step', d, 0.15, 1e-9)
+
+
+def t_8_the_lidar_mounting_rotation_is_applied():
+    yaw = rn.yaw_from_quat(0.0, 0.0, math.sin(math.pi / 4.0), math.cos(math.pi / 4.0))
+    check('a 90 degree quaternion reads back as 90 degrees', yaw, math.pi / 2.0, 1e-9)
+
+    xs, ys = rn.scan_to_map(0.12, 0.0, math.pi / 2.0,
+                            np.array([0.0]), np.array([1.0]))
+    check('a forward beam from a 90 degree mount points left, x', float(xs[0]), 0.12, 1e-9)
+    check('a forward beam from a 90 degree mount points left, y', float(ys[0]), 1.0, 1e-9)
+
+    xs, ys = rn.scan_to_map(0.12, 0.0, 0.0, np.array([0.0]), np.array([1.0]))
+    check('with no mount rotation the beam points forward, x', float(xs[0]), 1.12, 1e-9)
+    check('with no mount rotation the beam points forward, y', float(ys[0]), 0.0, 1e-9)
 
 
 class FakePub(object):
@@ -323,7 +350,8 @@ def main():
                t_6_rejoin_rejects_a_target_whose_approach_is_blocked,
                t_10_reverse_is_off_unless_asked_and_never_in_race,
                t_10_reverse_needs_every_condition,
-               t_10_reverse_distance_is_bounded_by_the_real_gap):
+               t_10_reverse_distance_is_bounded_by_the_real_gap,
+               t_8_the_lidar_mounting_rotation_is_applied):
         print('')
         print('== %s ==' % fn.__name__)
         fn()
