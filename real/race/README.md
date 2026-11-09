@@ -212,6 +212,32 @@ cycle cannot run away backwards. Once that budget is spent it keeps trying
 forward recovery only. The 4.5 s standstill supervisor still runs underneath all
 of it. The summary reports `recovery_cycles` and `reverse_used_m`.
 
+### checking the reverse steering direction on the real car
+
+Do this once, with the car on blocks and the wheels off the ground, before any
+real run that enables reverse. The sign convention is a place where a mistake is
+invisible until the car is already wedged.
+
+The convention, as the code defines it: `reverse_steer()` returns the **commanded
+curvature**, and the log names both that and the direction the nose actually
+swings, because reversing inverts them. An obstacle on the left gives positive
+curvature, which the log calls `left by the curvature sign`, and the nose swings
+**right** - away from the obstacle - because the yaw rate is `v * kappa` and `v`
+is negative. An obstacle on the right is the mirror of that.
+
+```bash
+# wheels off the ground, then in another shell
+ros2 topic pub --once /race/estop std_msgs/Bool "{data: false}"
+python3 real/race/race_node_real.py --mode q1 --map-name track_real --laps 1   --allow-reverse
+```
+
+Put something inside the lidar's view on one side, let the car wedge itself, and
+watch the `REVERSE FIRED` line. Confirm that the wheels turn in the direction
+that would steer the nose away from the obstacle, and that the line's `nose
+swings` word matches what you see. If they disagree, the sign is wrong for your
+driver and `stuck.reverse_kappa` needs its sign inverted - do not guess it on the
+ground.
+
 ### narrow gaps and margin relaxation
 
 When no lateral offset clears both the obstacle margin and the wall margin, the

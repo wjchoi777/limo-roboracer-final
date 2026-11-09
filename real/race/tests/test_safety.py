@@ -306,6 +306,28 @@ def t_11_map_cell_centres_and_thresholds():
     check('a rotated origin is refused rather than ignored', refused, True)
 
 
+def t_16_reverse_steering_is_labelled_by_curvature():
+    kl, curv_l, yaw_l = rn.reverse_steer(obstacle_side=+0.4, rev_kappa=1.2)
+    check('an obstacle on the left keeps positive commanded curvature',
+          kl, 1.2)
+    check('positive curvature is labelled left by the curvature sign',
+          curv_l, 'left')
+    v = -0.15
+    check('but reversing on positive curvature swings the nose right',
+          (v * kl) < 0.0, True)
+    check('and the yaw label says so', yaw_l, 'right')
+
+    kr, curv_r, yaw_r = rn.reverse_steer(obstacle_side=-0.4, rev_kappa=1.2)
+    check('an obstacle on the right keeps negative commanded curvature',
+          kr, -1.2)
+    check('negative curvature is labelled right by the curvature sign',
+          curv_r, 'right')
+    check('and the nose swings left away from it', yaw_r, 'left')
+
+    check('the nose always swings away from the obstacle',
+          yaw_l == 'right' and yaw_r == 'left', True)
+
+
 class FakePub(object):
     def __init__(self):
         self.sent = []
@@ -385,7 +407,8 @@ def main():
                t_10_reverse_needs_every_condition,
                t_10_reverse_distance_is_bounded_by_the_real_gap,
                t_8_the_lidar_mounting_rotation_is_applied,
-               t_11_map_cell_centres_and_thresholds):
+               t_11_map_cell_centres_and_thresholds,
+               t_16_reverse_steering_is_labelled_by_curvature):
         print('')
         print('== %s ==' % fn.__name__)
         fn()

@@ -114,6 +114,13 @@ def scan_to_map(lx, ly, lyaw, angles, ranges):
     return lx + ranges * np.cos(a), ly + ranges * np.sin(a)
 
 
+def reverse_steer(obstacle_side, rev_kappa):
+    kappa = rev_kappa if obstacle_side > 0.0 else -rev_kappa
+    curv = 'left' if kappa > 0.0 else 'right'
+    yaw = 'right' if kappa > 0.0 else 'left'
+    return kappa, curv, yaw
+
+
 def reverse_allowed(mode, cli_flag):
     if not cli_flag:
         return False
@@ -523,6 +530,9 @@ class RaceNodeReal(Node):
         self.stuck_since = None
         self.stuck_from = None
         self.stuck_dir = 1.0
+        self.stuck_kappa_cmd = 0.0
+        self.stuck_steer_label = 'right'
+        self.stuck_yaw_label = 'left'
         self.stuck_events = []
         self.path_progress_m = 0.0
         self.last_prog_idx = None
@@ -1576,8 +1586,7 @@ class RaceNodeReal(Node):
                                           'distance_m': back,
                                           'attempt': self.stuck_attempts})
                 return False
-            self.publish_cmd(-self.stuck_rev_v,
-                             -self.stuck_dir * self.stuck_rev_k)
+            self.publish_cmd(-self.stuck_rev_v, self.stuck_kappa_cmd)
             self.state = 'recover'
             self.stuck_v_cmd = -self.stuck_rev_v
             return True
@@ -1658,17 +1667,23 @@ class RaceNodeReal(Node):
         self.motion_hist = []
         self.rejoin_state = 'off'
         self.rejoin_blocked_since = None
-        self.stuck_dir = -1.0 if self.obstacle_side(pose) > 0 else 1.0
+        _side = self.obstacle_side(pose)
+        self.stuck_kappa_cmd, self.stuck_steer_label, self.stuck_yaw_label = \
+            reverse_steer(_side, self.stuck_rev_k)
+        self.stuck_dir = -1.0 if _side > 0 else 1.0
         self.stuck_state = 'reversing'
         self.stuck_since = now
         self.stuck_from = (self.path_progress_m, pose[0], pose[1])
         self.log('REVERSE FIRED at %.1f s: standstill %.1f s, no forward arc clears '
                  '%.3f m (best %s m), %.2f m clear behind from the %s, reversing %.2f m '
-                 'at %.2f m/s, curvature %+.2f (attempt %d/%d, %.2f of %.2f m budget)'
+                 'at %.2f m/s, commanded curvature %+.2f (%s by the curvature sign, '
+                 'nose swings %s while reversing) (attempt %d/%d, '
+                 '%.2f of %.2f m budget)'
                  % (self.run_time(), stand_s, self.escape_margin_m,
                     'unknown' if esc is None else '%.3f' % esc, rear,
                     getattr(self, 'rear_source', 'map'), step, self.stuck_rev_v,
-                    -self.stuck_dir * self.stuck_rev_k, self.stuck_attempts,
+                    self.stuck_kappa_cmd, self.stuck_steer_label,
+                    self.stuck_yaw_label, self.stuck_attempts,
                     self.stuck_max, self.reverse_used_m, self.reverse_budget_m))
         self.stuck_events.append({'t': self.run_time(), 'event': 'reverse_start',
                                   'held_s': held, 'attempt': self.stuck_attempts,
