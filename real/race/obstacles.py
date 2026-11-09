@@ -408,6 +408,7 @@ class AvoidPlanner:
         self.apex_kappa = float(c.get('apex_kappa', 0.8))
         self.apex_outer_strict = float(c.get('apex_outer_strict', 0.6))
         self.kappa_reject = 0
+        self.cur_idx = None
         self.coarse_step = float(c.get('coarse_step_m', 0.12))
         self.budget_s = float(c.get('budget_ms', 45.0)) / 1000.0
         self.checker = None
@@ -582,13 +583,15 @@ class AvoidPlanner:
         full[idxs] = prof
         return full
 
-    def _rollout_clear(self, pose, v, kappa0, idxs, prof, obs_pts, reach_m=None):
+    def _rollout_clear(self, pose, v, kappa0, idxs, prof, obs_pts, reach_m=None,
+                       start_idx=None):
         if self.checker is None or pose is None:
             return None
         full = self._full_offset(idxs, prof)
         vv = max(v, 0.15)
         hz = None if reach_m is None else self.checker.horizon_for(reach_m, vv)
-        traj = self.checker.rollout(pose, vv, kappa0, full, horizon=hz)
+        traj = self.checker.rollout(pose, vv, kappa0, full, horizon=hz,
+                                    start_idx=start_idx)
         do, dw = self.checker.clearances(traj, obs_pts)
         return {'obs_clear': do, 'wall_clear': dw, 'traj': traj, 'horizon_s': hz}
 
@@ -597,7 +600,7 @@ class AvoidPlanner:
         graded = []
         for cand in shortlist:
             rr = self._rollout_clear(pose, v, kappa0, idxs, cand['profile'], pts,
-                                     reach_m=reach)
+                                     reach_m=reach, start_idx=self.cur_idx)
             if rr is None:
                 continue
             c2 = dict(cand)
@@ -632,6 +635,7 @@ class AvoidPlanner:
 
     def plan(self, start_idx, n_ahead, n_back, obs_pts, prev_offset, speed_max,
              pose=None, v=0.0, kappa0=0.0):
+        self.cur_idx = int(start_idx)
         idxs = (start_idx + np.arange(-n_back, n_ahead)) % self.n
         off = np.zeros(len(idxs))
         cap = np.full(len(idxs), speed_max)
@@ -883,6 +887,10 @@ class TrajectoryChecker:
     def lookahead(self, v):
         return max(self.ld_min, self.ld_base + self.ld_gain * max(v, 0.0))
 
+    def nearest_global(self, x, y):
+        d = np.hypot(self.path_xy[:, 0] - x, self.path_xy[:, 1] - y)
+        return int(np.argmin(d))
+
     def nearest(self, x, y, hint):
         window = 50
         lo = hint - 10
@@ -894,12 +902,15 @@ class TrajectoryChecker:
         need = (float(distance_m) + self.reach_pad_m) / max(float(v), 0.1)
         return float(min(max(need, self.horizon), self.max_horizon))
 
-    def rollout(self, pose, v, kappa0, offset_full, horizon=None):
+    def rollout(self, pose, v, kappa0, offset_full, horizon=None, start_idx=None):
         horizon = self.horizon if horizon is None else horizon
         x, y, yaw = float(pose[0]), float(pose[1]), float(pose[2])
         kappa = float(kappa0)
         lat_i = 0.0
-        idx = self.nearest(x, y, 0)
+        if start_idx is None:
+            idx = self.nearest_global(x, y)
+        else:
+            idx = self.nearest(x, y, int(start_idx))
         out = [(0.0, x, y, yaw)]
         steps = max(1, int(round(horizon / self.dt)))
         for k in range(steps):

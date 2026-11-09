@@ -104,6 +104,46 @@ def t_9_nonfinite_commands_are_blocked():
     check('finite command keeps its speed', v, 0.3)
 
 
+def circle_path(n=800, r=8.0):
+    th = np.linspace(0.0, 2.0 * math.pi, n, endpoint=False)
+    xy = np.stack([r * np.cos(th), r * np.sin(th)], axis=1)
+    nrm = np.stack([np.cos(th), np.sin(th)], axis=1)
+    hdg = th + 0.5 * math.pi
+    ds = np.full(n, 2.0 * math.pi * r / n)
+    return {'path_xy': xy, 'path_normals': nrm, 'path_heading': hdg,
+            'path_ds': ds,
+            'left_b': np.full(n, 1.0), 'right_b': np.full(n, 1.0),
+            'path_kappa': np.full(n, 1.0 / r),
+            'path_speed': np.full(n, 0.8)}
+
+
+def make_checker(path):
+    free = np.ones((400, 400), dtype=bool)
+    field = rl.WallField(free, 0.05, (-10.0, -10.0), max_dist=2.0)
+    ctl = {'lookahead_base': 0.2, 'lookahead_gain': 0.3, 'lookahead_min': 0.12,
+           'kappa_max': 2.0, 'kappa_rate_limit': 5.0, 'lat_i_gain': 0.0,
+           'lat_i_clamp': 0.0}
+    return ob.TrajectoryChecker(path, field, ctl,
+                                {'length': 0.19, 'width': 0.31},
+                                {'step_s': 0.05, 'horizon_s': 1.0})
+
+
+def t_7_rollout_starts_from_the_tracked_index():
+    path = circle_path()
+    ch = make_checker(path)
+    true_idx = 400
+    px, py = path['path_xy'][true_idx]
+    yaw = float(path['path_heading'][true_idx])
+    found = ch.nearest(px, py, true_idx)
+    check('a hinted search finds the real index', found, true_idx)
+    traj = ch.rollout((px, py, yaw), 0.8, 0.0,
+                      np.zeros(len(path['path_xy'])), start_idx=true_idx)
+    d0 = math.hypot(traj[0][1] - px, traj[0][2] - py)
+    check('the rollout starts at the given pose', d0, 0.0, 1e-9)
+    drift = max(abs(math.hypot(p[1], p[2]) - 8.0) for p in traj)
+    check('the rollout stays on the circle it was seeded on', drift < 0.25, True)
+
+
 class FakePub(object):
     def __init__(self):
         self.sent = []
@@ -175,7 +215,8 @@ def main():
                t_9_nonfinite_commands_are_blocked,
                t_2_the_last_command_after_a_stop_request_is_zero,
                t_3_estop_blocks_output_and_needs_a_restart,
-               t_9_the_publisher_blocks_nonfinite_output):
+               t_9_the_publisher_blocks_nonfinite_output,
+               t_7_rollout_starts_from_the_tracked_index):
         print('')
         print('== %s ==' % fn.__name__)
         fn()
