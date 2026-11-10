@@ -1,0 +1,457 @@
+#!/usr/bin/env python3
+import json
+import math
+import multiprocessing as mp
+import os
+import sys
+import time
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'diag'))
+import diaglib
+import racelib as rl
+
+MAPS_DIR = os.path.join(HERE, 'maps')
+
+
+def path_cfg(cfg, fast):
+    out = dict(cfg.get('race', {}).get('path', {}))
+    if fast:
+        out.update(cfg.get('race', {}).get('fast', {}))
+    return out
+
+
+def build_one(seed_pts, field, free_mask, pc, limits, seed_smooth, recenter_rounds,
+              n_out, cap, log=print):
+    res, origin = field.resolution, field.origin
+    margin = float(limits['half_width_plan']) + float(pc.get('safety_margin', 0.05))
+    raw = np.asarray(seed_pts, dtype=np.float64)
+    if int(seed_smooth) >= 3:
+        raw = rl.resample_closed(raw, n_out, smooth_win=int(seed_smooth))
+    center = rl.resample_closed(raw, n_out, smooth_win=int(pc.get('smooth_win_center', 9)),
+                                smooth_iters=int(pc.get('smooth_iters_center', 30)))
+    _, normals = rl.compute_normals(center)
+    left_b, right_b = rl.track_bounds(center, normals, free_mask, res, origin)
+    race = rl.optimize_raceline(center, normals, left_b, right_b, margin,
+                                int(pc.get('smoothing_iterations', 0)),
+                                float(pc.get('smoothing_step', 0.3)))
+    race = rl.resample_closed(race, n_out, smooth_win=int(pc.get('smooth_win_race', 7)),
+                              smooth_iters=int(pc.get('smooth_iters_race', 20)))
+    rc_win = int(pc.get('recenter_smooth_win', 21))
+    for _ in range(int(recenter_rounds)):
+        _, n2 = rl.compute_normals(race)
+        l2, r2 = rl.track_bounds(race, n2, free_mask, res, origin)
+        off = 0.5 * (np.asarray(l2) - np.asarray(r2))
+        off = rl.smooth_circ(off, rc_win)
+        race = race + n2 * off[:, None]
+        race = rl.resample_closed(race, n_out, smooth_win=int(pc.get('smooth_win_recenter', 5)),
+                                  smooth_iters=int(pc.get('smooth_iters_recenter', 12)))
+    race_iters = int(pc.get('race_iters', 3000))
+    if race_iters > 0:
+        _, n3 = rl.compute_normals(race)
+        race = rl.optimize_smooth(field, race, n3, float(pc.get('race_margin', 0.36)),
+                                  race_iters, 0.3,
+                                  floor=float(pc.get('clear_floor', 0.0)))
+        race = rl.resample_closed(race, n_out,
+                                  smooth_iters=int(pc.get('smooth_iters_final', 8)))
+    race = rl.cap_curvature(field, race, cap, int(pc.get('kappa_rounds', 300)),
+                            floor=float(pc.get('kappa_floor', 0.24)),
+                            allow=float(pc.get('kappa_allow', 0.12)), log=log)
+    kappa, ds, heading = rl.path_curvature(race)
+    speed = rl.velocity_profile(kappa, ds, float(limits['speed_max']),
+                                float(limits['a_lat_max']), float(limits['a_long_max']),
+                                float(pc.get('v_floor', 0.2)),
+                                float(pc.get('yaw_rate_max', 1.6)))
+    _, path_normals = rl.compute_normals(race)
+    lb, rb = rl.track_bounds(race, path_normals, free_mask, res, origin,
+                             max_width=2.0, step=0.02)
+    data = {
+        'path_xy': race,
+        'path_heading': heading,
+        'path_speed': speed,
+        'path_kappa': kappa,
+        'path_ds': ds,
+        'path_normals': path_normals,
+        'left_b': np.asarray(lb),
+        'right_b': np.asarray(rb),
+    }
+    sc = rl.score_candidate(field, race, heading, kappa, ds, speed, cap, path_normals,
+                            free_mask, float(limits['body_length']), float(limits['body_width']))
+    return data, sc
+
+
+_JOB = {}
+
+
+def _init_pool(seed_pts, field, free_mask, pc, limits, n_out, cap):
+    _JOB['args'] = (seed_pts, field, free_mask, pc, limits, n_out, cap)
+
+
+def _worker(variant):
+    seed_pts, field, free_mask, pc, limits, n_out, cap = _JOB['args']
+    msgs = []
+    sm, rr = variant
+    try:
+        data, sc = build_one(seed_pts, field, free_mask, pc, limits, sm, rr, n_out, cap,
+                             log=msgs.append)
+        sc['msgs'] = msgs
+        return data, sc
+    except Exception as exc:
+        return None, '%s: %s' % (type(exc).__name__, exc)
+
+
+def parse_variants(spec, default_rr):
+    out = []
+    for tok in str(spec).split(','):
+        tok = tok.strip()
+        if not tok:
+            continue
+        a, _, b = tok.partition(':')
+        out.append((int(a), int(b) if b else int(default_rr)))
+    return out
+
+
+def main():
+    ap = diaglib.base_parser('build the global path from the map alone, no world file')
+    ap.add_argument('--map-name', default='track_real', help='map directory under real/race/maps')
+    ap.add_argument('--map-yaml', default=None, help='map yaml instead of the --map-name default')
+    ap.add_argument('--traj', default=None, help='mapping trajectory npy instead of the default')
+    ap.add_argument('--out', default=None, help='output npz instead of <map dir>/global_path.npz')
+    ap.add_argument('--fast', action='store_true',
+                    help='lighter settings from race.fast: fewer points, iterations and candidates')
+    ap.add_argument('--time-budget', type=float, default=None,
+                    help='seconds to finish in; the fallback candidate set is skipped past it')
+    ap.add_argument('--seed-mode', choices=['traj', 'ridge', 'radial'], default=None)
+    ap.add_argument('--points', type=int, default=None, help='path points override')
+    args = ap.parse_args()
+    if args.timeout is None:
+        args.timeout = 1800.0
+    session = diaglib.Session(args, 'precompute_real%s' % (' --fast' if args.fast else ''))
+
+    cfg = session.cfg
+    map_dir = os.path.join(MAPS_DIR, args.map_name)
+    map_yaml = args.map_yaml or os.path.join(map_dir, 'map.yaml')
+    traj_npy = args.traj or os.path.join(map_dir, 'map_traj.npy')
+    out_npz = args.out or os.path.join(map_dir, 'global_path.npz')
+    if not os.path.isfile(map_yaml):
+        print('no map at %s - run mapping_real.py first' % map_yaml)
+        return 2
+
+    pc = path_cfg(cfg, args.fast)
+    n_out = int(args.points or pc.get('points', 800))
+    veh = cfg.get('vehicle', {})
+    body = cfg.get('body', {})
+    lim = cfg.get('limits', {})
+    limits = {
+        'half_width_plan': float(body.get('half_width_plan_m', 0.155)),
+        'body_length': float(body.get('sim_length_m' if session.sim else 'length_m', 0.322)),
+        'body_width': float(body.get('sim_width_m' if session.sim else 'width_m', 0.220)),
+        'speed_max': float(lim.get('speed_max_mps', 1.0)),
+        'a_lat_max': float(lim.get('a_lat_max', 1.4)),
+        'a_long_max': float(lim.get('a_long_max', 0.6)),
+        'kappa_driver_cap': float(veh.get('kappa_max_theoretical', 2.16)),
+        'kappa_steer_cap': float(veh.get('kappa_max_theoretical', 2.16))
+        * float(pc.get('kappa_safety_frac', 0.92)),
+        'length_ratio_min': float(pc.get('length_ratio_min', 0.85)),
+        'length_ratio_max': float(pc.get('length_ratio_max', 1.25)),
+        'body_clear_min': float(pc.get('body_clear_min', 0.07)),
+        'path_clear_min': float(pc.get('path_clear_min', 0.15)),
+        'length_ref': 0.0,
+    }
+
+    t0 = time.time()
+    print('loading map %s' % map_yaml)
+    free_mask, occ_mask, res, origin, image_path = rl.load_map(map_yaml)
+    print('map %dx%d cells, resolution %.3f m, origin (%.2f, %.2f), free %d, occupied %d'
+          % (free_mask.shape[1], free_mask.shape[0], res, origin[0], origin[1],
+             int(free_mask.sum()), int(occ_mask.sum())))
+    start_hint = _start_hint(traj_npy)
+    drivable = rl.drivable_mask(
+        free_mask, occ_mask, res, origin, start_hint,
+        hole_fill_max_m2=float(cfg.get('race', {}).get('map', {}).get('hole_fill_max_m2', 1.2)),
+        log=print)
+    free_mask = drivable
+    field = rl.WallField(drivable, res, origin, max_dist=4.0)
+    print('wall distance field built in %.2f s (max clearance inside the corridor %.2f m)'
+          % (time.time() - t0, float(field.clear.max())))
+
+    seed_mode = args.seed_mode or str(pc.get('seed_mode', 'traj'))
+    seed_pts = None
+    seed_used = None
+    if seed_mode == 'traj':
+        seed_pts = rl.traj_seed(traj_npy, field, log=print)
+        if seed_pts is not None:
+            seed_used = 'traj'
+            limits['length_ref'] = float(
+                np.linalg.norm(np.diff(seed_pts, axis=0), axis=1).sum())
+        else:
+            print('trajectory seed unavailable, falling back to ridge following')
+            seed_mode = 'ridge'
+    if seed_pts is None and seed_mode == 'ridge':
+        start = _ridge_start(traj_npy, field)
+        seed_pts = rl.ridge_seed(free_mask, res, origin, start[:2], start[2], log=print)
+        if seed_pts is not None:
+            seed_used = 'ridge'
+            limits['length_ref'] = float(
+                np.linalg.norm(np.diff(seed_pts, axis=0), axis=1).sum())
+        else:
+            print('ridge seed failed, falling back to the radial scan')
+    if seed_pts is None:
+        seed_pts = rl.extract_centerline(free_mask, field, res, origin)
+        if len(seed_pts) < 20:
+            print('CANNOT BUILD A PATH: no usable seed from the map')
+            return 1
+        seed_used = 'radial'
+        limits['length_ref'] = float(np.linalg.norm(np.diff(seed_pts, axis=0), axis=1).sum())
+    print('seed: %s, %d points, reference length %.2f m'
+          % (seed_used, len(seed_pts), limits['length_ref']))
+
+    cap = float(pc.get('kappa_cap', 0.0))
+    if cap <= 0.0:
+        cap = min(float(lim.get('path_kappa_max', 1.40)),
+                  limits['a_lat_max'] / max(limits['speed_max'] ** 2, 1e-6))
+    print('curvature cap %.3f 1/m, reject past %.3f 1/m (driver clamp %.3f 1/m x %.2f)'
+          % (cap, limits['kappa_steer_cap'], limits['kappa_driver_cap'],
+             float(pc.get('kappa_safety_frac', 0.92))))
+
+    variants = parse_variants(pc.get('candidates', '15:2'), pc.get('recenter_rounds', 2))
+    if not variants:
+        variants = [(int(pc.get('seed_smooth', 15)), int(pc.get('recenter_rounds', 2)))]
+    fallback = parse_variants(pc.get('candidates2', ''), pc.get('recenter_rounds', 2))
+
+    cands = []
+    timings = {}
+
+    def run_set(vs, tag):
+        if not vs:
+            return []
+        ts = time.time()
+        results = None
+        if int(pc.get('parallel', 1)) and len(vs) > 1:
+            try:
+                ctx = mp.get_context('fork')
+                with ctx.Pool(processes=min(len(vs), mp.cpu_count()),
+                              initializer=_init_pool,
+                              initargs=(seed_pts, field, free_mask, pc, limits, n_out, cap)) as pool:
+                    results = pool.map(_worker, vs)
+            except Exception as exc:
+                print('parallel build failed (%s: %s), running serially'
+                      % (type(exc).__name__, exc))
+                results = None
+        if results is None:
+            _init_pool(seed_pts, field, free_mask, pc, limits, n_out, cap)
+            results = [_worker(v) for v in vs]
+        timings[tag] = time.time() - ts
+        out = []
+        for (sm, rr), resu in zip(vs, results):
+            if resu is None or resu[0] is None:
+                print('candidate seed_smooth=%s recenter=%s: FAILED (%s)'
+                      % (sm, rr, resu[1] if resu else 'no result'))
+                continue
+            data, sc = resu
+            bad = rl.candidate_fails(sc, limits)
+            print('candidate seed_smooth=%2d recenter=%d: len=%.2f m  max|kappa|=%.2f  '
+                  'body clearance=%.4f m  n<8cm=%d  path clearance=%.3f m  est=%.2f s  %s'
+                  % (sm, rr, sc['length'], sc['maxk'], sc['minclr'], sc['n_lt08'],
+                     sc['pathclr'], sc['est'], 'ok' if not bad else 'rejected: ' + bad[0]))
+            for m in sc.pop('msgs', []):
+                print('    ' + m)
+            out.append((data, sc, sm, rr))
+        return out
+
+    cands = run_set(variants, 'main')
+    wc = float(pc.get('center_weight', 0.0))
+
+    def pick(cs, only_ok):
+        sel = [c for c in cs if not rl.candidate_fails(c[1], limits)] if only_ok else list(cs)
+        if not sel:
+            return None
+        return min(sel, key=lambda c: rl.candidate_rank(c[1], wc))
+
+    best = pick(cands, True)
+    verdict = 'PASS'
+    warnings = []
+    budget_hit = False
+    if best is None:
+        elapsed = time.time() - t0
+        if args.time_budget and elapsed > args.time_budget:
+            budget_hit = True
+            warnings.append('time budget %.0f s already used (%.0f s), the fallback candidate '
+                            'set was skipped' % (args.time_budget, elapsed))
+            print('WARNING: ' + warnings[-1])
+        elif fallback:
+            print('no candidate met the limits, trying the fallback set')
+            cands += run_set(fallback, 'fallback')
+            best = pick(cands, True)
+        if best is None:
+            best = pick(cands, False)
+            if best is not None:
+                verdict = 'WARN'
+                fails = rl.candidate_fails(best[1], limits)
+                warnings.append('no candidate met every limit, saving the best ranked one anyway')
+                warnings += fails
+    if best is None:
+        print('CANNOT BUILD A PATH: every candidate raised an exception')
+        return 1
+
+    data, sc, sm, rr = best
+    print('chosen candidate: seed_smooth=%d recenter=%d (body clearance %.4f m, max|kappa| %.2f)'
+          % (sm, rr, sc['minclr'], sc['maxk']))
+
+    meta = rl.path_meta(map_yaml, image_path, {
+        'model': session.model,
+        'hostname': session.host,
+        'config': session.cfg_path,
+        'map_name': args.map_name,
+        'fast': int(bool(args.fast)),
+        'seed': seed_used,
+        'seed_length_m': '%.3f' % limits['length_ref'],
+        'points': n_out,
+        'kappa_cap': '%.4f' % cap,
+        'seed_smooth': sm,
+        'recenter_rounds': rr,
+        'speed_max': '%.3f' % limits['speed_max'],
+        'a_lat_max': '%.3f' % limits['a_lat_max'],
+        'a_long_max': '%.3f' % limits['a_long_max'],
+        'half_width_plan_m': '%.3f' % limits['half_width_plan'],
+        'body_length_m': '%.3f' % limits['body_length'],
+        'body_width_m': '%.3f' % limits['body_width'],
+        'body_mode': 'sim' if session.sim else 'real',
+        'verdict': verdict,
+        'warnings': ' | '.join(warnings) if warnings else '',
+        'build_seconds': '%.2f' % (time.time() - t0),
+    })
+    rl.save_global_path(data, meta, out_npz)
+
+    ds = data['path_ds']
+    speed = data['path_speed']
+    kappa = data['path_kappa']
+    est = float((ds / np.maximum(speed, 1e-3)).sum())
+    total = time.time() - t0
+    report = {
+        'model': session.model, 'hostname': session.host, 'config': session.cfg_path,
+        'date': time.strftime('%Y-%m-%dT%H:%M:%S'), 'map_yaml': map_yaml,
+        'map_name': args.map_name, 'fast': bool(args.fast),
+        'time_budget_s': args.time_budget, 'budget_exceeded': budget_hit,
+        'seed': seed_used, 'seed_length_m': limits['length_ref'],
+        'points': n_out, 'kappa_cap': cap, 'verdict': verdict, 'warnings': warnings,
+        'chosen': {'seed_smooth': sm, 'recenter_rounds': rr},
+        'score': {k: v for k, v in sc.items() if k != 'msgs'},
+        'length_m': float(ds.sum()), 'ideal_lap_s': est,
+        'speed_min': float(speed.min()), 'speed_max': float(speed.max()),
+        'max_kappa': float(np.abs(kappa).max()),
+        'candidates': [{'seed_smooth': c[2], 'recenter_rounds': c[3],
+                        'score': {k: v for k, v in c[1].items() if k != 'msgs'},
+                        'fails': rl.candidate_fails(c[1], limits)} for c in cands],
+        'timings_s': timings, 'total_s': total, 'out': out_npz,
+        'limits': limits,
+    }
+    write_report(session, report)
+
+    bar = '=' * 72
+    print('')
+    print('points=%d length=%.2f m  speed %.3f..%.3f m/s  max |kappa|=%.3f  ideal lap %.2f s'
+          % (n_out, float(ds.sum()), speed.min(), speed.max(), np.abs(kappa).max(), est))
+    print('saved %s (%d bytes) in %.2f s' % (out_npz, os.path.getsize(out_npz), total))
+    print(bar)
+    if verdict == 'PASS':
+        print('  PASS  -  length %.2f m, max |kappa| %.2f, body clearance %.3f m, est lap %.1f s'
+              % (sc['length'], sc['maxk'], sc['minclr'], est))
+    else:
+        print('  WARN  -  saved anyway so the run is not blocked, but check these:')
+        for w in warnings:
+            print('           ' + w)
+    print(bar)
+    print('')
+    return 0
+
+
+def _start_hint(traj_npy):
+    if os.path.isfile(traj_npy):
+        try:
+            p = np.load(traj_npy)
+            if len(p) > 0:
+                return [float(p[0, 0]), float(p[0, 1])]
+        except Exception:
+            pass
+    return None
+
+
+def _ridge_start(traj_npy, field):
+    if os.path.isfile(traj_npy):
+        try:
+            p = np.load(traj_npy)
+            if len(p) > 2:
+                yaw = float(math.atan2(p[1, 1] - p[0, 1], p[1, 0] - p[0, 0]))
+                return [float(p[0, 0]), float(p[0, 1]), yaw]
+        except Exception:
+            pass
+    ys, xs = np.nonzero(field.free)
+    h = field.shape[0]
+    j = int(np.argmax(field.clear[ys, xs]))
+    x, y = rl.pixel_to_world(xs[j], ys[j], h, field.resolution, field.origin)
+    return [x, y, 0.0]
+
+
+def write_report(session, r):
+    with open(session.path('precompute_real.json'), 'w') as fh:
+        json.dump(r, fh, indent=2, default=str)
+    f = diaglib.fmt
+    tag = ' (--fast)' if r['fast'] else ''
+    L = ['# precompute_real%s - %s @ %s' % (tag, r['model'], r['hostname']), '',
+         '- date: %s' % r['date'],
+         '- config: `%s`' % r['config'],
+         '- map: `%s`' % r['map_yaml'],
+         '- seed: **%s**, reference length %s m' % (r['seed'], f(r['seed_length_m'], 2)),
+         '- path points %d, curvature cap %s 1/m' % (r['points'], f(r['kappa_cap'])),
+         '- verdict: **%s**' % r['verdict'],
+         '- total %s s (per candidate set: %s)'
+         % (f(r['total_s'], 2), ', '.join('%s %ss' % (k, f(v, 2))
+                                          for k, v in (r['timings_s'] or {}).items())),
+         '']
+    if r['time_budget_s']:
+        L.append('- time budget %s s, exceeded: %s' % (f(r['time_budget_s'], 0),
+                                                       r['budget_exceeded']))
+        L.append('')
+    if r['warnings']:
+        L.append('## warnings')
+        L.append('')
+        for w in r['warnings']:
+            L.append('- **%s**' % w)
+        L.append('')
+    L.append('## chosen path')
+    L.append('')
+    sc = r['score']
+    L.append('- candidate seed_smooth=%s recenter=%s' % (r['chosen']['seed_smooth'],
+                                                         r['chosen']['recenter_rounds']))
+    L.append('- length %s m, ideal lap %s s, speed %s..%s m/s'
+             % (f(r['length_m'], 2), f(r['ideal_lap_s'], 2), f(r['speed_min']), f(r['speed_max'])))
+    L.append('- max |kappa| %s 1/m, points over the cap %s'
+             % (f(r['max_kappa']), sc.get('n_overk')))
+    L.append('- body clearance min %s m, points under 8 cm %s'
+             % (f(sc.get('minclr'), 4), sc.get('n_lt08')))
+    L.append('- path centre clearance to the nearest non-free cell: %s m'
+             % f(sc.get('pathclr')))
+    L.append('')
+    L.append('## candidates')
+    L.append('')
+    L.append('| seed_smooth | recenter | length m | max kappa | body clr m | n<8cm | path clr m | est s | verdict |')
+    L.append('|---|---|---|---|---|---|---|---|---|')
+    for c in r['candidates']:
+        s = c['score']
+        L.append('| %s | %s | %s | %s | %s | %s | %s | %s | %s |'
+                 % (c['seed_smooth'], c['recenter_rounds'], f(s['length'], 2), f(s['maxk'], 2),
+                    f(s['minclr'], 4), s['n_lt08'], f(s['pathclr'], 3), f(s['est'], 2),
+                    'ok' if not c['fails'] else c['fails'][0]))
+    L.append('')
+    L.append('- output: `%s`' % r['out'])
+    L.append('')
+    with open(session.path('precompute_real.md'), 'w') as fh:
+        fh.write('\n'.join(L))
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -1,0 +1,25 @@
+{
+  "world": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/sim_worlds/generated/dynamic.world",
+  "entity": "mover_1",
+  "size": 0.4,
+  "park_idx": 360,
+  "park_map": [
+    0.6330085805663742,
+    1.4669536772788092
+  ],
+  "park_world": [
+    0.6426818805373232,
+    2.473902686849927
+  ],
+  "T_world_map": [
+    0.0029798099510110077,
+    1.009855482952436,
+    -0.004567367022599736
+  ],
+  "T_map_world": [
+    0.0016325857236948538,
+    -1.0098585595915384,
+    0.004567367022599736
+  ],
+  "map_name": "sim_track"
+}

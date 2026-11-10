@@ -1,0 +1,14 @@
+| world | obs | laps | contact | obstacle min m | plan gap m | ghost avoid | max stop s | stuck | lap times s | pass |
+|---|---|---|---|---|---|---|---|---|---|---|
+| rand_seed001.world | 2 | 3 | no | 0.0060 | 0.0942 | 1 | 1.46 | 3 | 65.3 / 88.2 / 61.7 | yes |
+| rand_seed002.world | 2 | 0 | no | 0.7806 | 0.4030 | 0 | 0.11 | 3 | - | no |
+| rand_seed003.world | 2 | 3 | YES | 0.0000 | 0.1506 | 4 | 0.31 | 1 | 59.2 / 65.2 / 69.6 | no |
+
+runs: 3
+  2 of 3 completed 3 laps
+  2 of 3 had no obstacle contact
+  1 of 3 met every criterion (3 laps, no contact, standstill under 4.5 s)
+  ghost-driven avoidance events, total: 5
+  longest standstill across all runs: 1.46 s
+  plan vs measured clearance gap: mean 0.2159 m, max 0.4030 m, 0 of 3 runs under 0.05 m
+table: /home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/cb_summary.csv

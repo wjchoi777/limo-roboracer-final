@@ -1,0 +1,29 @@
+{
+  "model": "SIM",
+  "hostname": "wj-OMEN-by-HP-Gaming-Laptop-16-n0xxx",
+  "config": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/config/default_PRO.yaml",
+  "date": "2026-11-05T19:57:58",
+  "sim": true,
+  "loc": "carto",
+  "pbstream": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/maps/sim_track/map.pbstream",
+  "map_name": "sim_track",
+  "scan_topic": "/scan",
+  "odom_topic": "/odom",
+  "initial_pose": [
+    -0.0031016214846434458,
+    -0.00986584059646789,
+    0.004573142839496251
+  ],
+  "initial_pose_source": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/maps/sim_track/start_pose.yaml",
+  "settle_s": 1.0580906867980957,
+  "ok": true,
+  "pose": [
+    -0.0023594789139739355,
+    -0.011700989538789619,
+    0.004873158728617756
+  ],
+  "tf_age_s": 0.0,
+  "initial_pose_error_m": 0.001979532074937032,
+  "odom_tf_count": 768,
+  "odom_tf_stamp_regressions": 0
+}

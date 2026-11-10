@@ -1,0 +1,10 @@
+{
+  "source_repository": "https://github.com/wjchoi777/limo-roboracer-midterm",
+  "source_ref": "real-v1",
+  "source_commit": "e8f65cc261d5023ddf293caac693901e604a4ef6",
+  "selected_snapshot": "preflight_heading_20261110_1601",
+  "copy_method": "Git archive of committed real-v1 tree, independent repository and history.",
+  "runtime_changes": false,
+  "documentation_changes": "Final-exam README and new repository clone URLs; original69managed and67runtime hashes remain unchanged.",
+  "shared_driver": "Not modified or patched; wheels-off-ground zero-command stop observation only."
+}

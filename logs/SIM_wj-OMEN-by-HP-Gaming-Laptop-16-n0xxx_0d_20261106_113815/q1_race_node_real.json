@@ -1,0 +1,173 @@
+{
+  "model": "SIM",
+  "hostname": "wj-OMEN-by-HP-Gaming-Laptop-16-n0xxx",
+  "config": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/config/default_PRO.yaml",
+  "date": "2026-11-06T11:04:59",
+  "sim": true,
+  "mode": "q1",
+  "map_name": "sim_track",
+  "path_meta": {
+    "created": "2026-11-05T19:32:49",
+    "created_epoch": "1793874769",
+    "map_yaml": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/maps/sim_track/map.yaml",
+    "map_image": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/maps/sim_track/map.pgm",
+    "map_sha256": "3fdcd48b2dd7f081e9ab8cc951b525cd4c411102bbaf5984bd3344c3f769711c",
+    "map_yaml_sha256": "64b31b82d52d7692362b4f2052403f881615a268d531ae81f846a3a9ee1ad497",
+    "model": "SIM",
+    "hostname": "wj-OMEN-by-HP-Gaming-Laptop-16-n0xxx",
+    "config": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/config/default_PRO.yaml",
+    "map_name": "sim_track",
+    "fast": "0",
+    "seed": "traj",
+    "seed_length_m": "47.908",
+    "points": "800",
+    "kappa_cap": "1.4000",
+    "seed_smooth": "15",
+    "recenter_rounds": "2",
+    "speed_max": "1.000",
+    "a_lat_max": "1.400",
+    "a_long_max": "0.600",
+    "half_width_plan_m": "0.155",
+    "verdict": "PASS",
+    "warnings": "",
+    "build_seconds": "3.49"
+  },
+  "exit_reason": "completed 3 laps",
+  "run_time_s": 131.20645236968994,
+  "lap_count": 3,
+  "laps": [
+    {
+      "lap": 1,
+      "time_s": 44.03986430168152,
+      "max_abs_lat_err_m": 0.52945212578376,
+      "mean_abs_lat_err_m": 0.03371359069970309
+    },
+    {
+      "lap": 2,
+      "time_s": 43.495723724365234,
+      "max_abs_lat_err_m": 0.07294233048831718,
+      "mean_abs_lat_err_m": 0.020020153390648554
+    },
+    {
+      "lap": 3,
+      "time_s": 43.5196316242218,
+      "max_abs_lat_err_m": 0.0870803517630608,
+      "mean_abs_lat_err_m": 0.018013227636777384
+    }
+  ],
+  "laps_requested": 3,
+  "selfcheck": {
+    "fails": [],
+    "notes": [
+      "/scan 7.7 Hz, 720 beams, 240.0 deg span",
+      "/odom 865 messages",
+      "map -> base_link fresh (0.000 s), pose (-0.00, -0.01, 0.00 rad)",
+      "map -> odom: 27 messages, single publisher",
+      "odom -> base_link: 865 messages, single publisher",
+      "sim: motion_mode and battery checks skipped",
+      "localization covariance xx -0.0000 yy -0.0000 aa 0.0000",
+      "wall clearance at the start pose 0.602 m",
+      "0.423 m from the global path"
+    ]
+  },
+  "selfcheck_ok": true,
+  "forced": false,
+  "speed_max": 1.0,
+  "a_lat_max": 1.4,
+  "avoid_enable": true,
+  "obs_untrusted_at_end": false,
+  "obs_max_cells": 120,
+  "body_footprint": {
+    "length": 0.19,
+    "width": 0.31,
+    "source": "simulator model"
+  },
+  "max_stop_s": 0.0,
+  "stuck_attempts": 0,
+  "stuck_events": [],
+  "allow_reverse": true,
+  "reverse_count": 0,
+  "reverse_events": [],
+  "reverse_min_obs_clear_m": null,
+  "rejoin_events": [],
+  "rejoin_count": 0,
+  "rejoin_cleared": 0,
+  "depart_events": [],
+  "depart_over_0_6_m": 0,
+  "max_lat_err_seen": 0.52945212578376,
+  "ghost_avoid_events": 0,
+  "plan_vs_rollout_gap": {
+    "n": 0,
+    "mean": null,
+    "max": null
+  },
+  "rollout_enabled": true,
+  "scan_ms_max": 71.28262519836426,
+  "plan_ms_max": 0.15664100646972656,
+  "align": {
+    "frames": 1023,
+    "applied_frac": 0.18084066471163246,
+    "quality_mean": 0.16060873371394432,
+    "abs_dx_mean": 0.05068426197458453,
+    "abs_dy_mean": 0.026441837732160127,
+    "abs_dyaw_mean": 0.02682434017595288,
+    "abs_dx_max": 0.15,
+    "abs_dyaw_max": 0.0873,
+    "yaw_sigma_mean": 0.06966534446397189
+  },
+  "tracks_seen": 3,
+  "lat_err_max_m": 0.52945212578376,
+  "lat_err_mean_m": 0.02394559745156602,
+  "loc_err_samples": 1309,
+  "loc_err_mean_m": 0.04963042003494917,
+  "loc_err_max_m": 0.16640069942146676,
+  "loc_err_yaw_mean_rad": 0.013036960700247893,
+  "loc_err_yaw_max_rad": 0.060698373726153936,
+  "tf_watch": {
+    "odom -> base_link": {
+      "count": 30643,
+      "last": 207.072,
+      "bad": 0
+    },
+    "map -> odom": {
+      "count": 117,
+      "last": 207.192,
+      "bad": 0
+    }
+  },
+  "scan_hz": 7.8013600570366926,
+  "scan_count": 1051,
+  "odom_count": 32277,
+  "odom_topic": "/odom",
+  "limo_status_count": 0,
+  "gt_count": 32217,
+  "gt_topic": "/odom",
+  "lidar_mount": {
+    "x": 0.1236,
+    "y": 0.0,
+    "from_tf": true
+  },
+  "events": [
+    {
+      "t": 0.0,
+      "msg": "lidar frame \"laser_link\" at base_link + (0.1236, 0.0000) m from /tf_static"
+    },
+    {
+      "t": 1.2997617721557617,
+      "msg": "rejoin recovery armed: first join at 0.084 m"
+    },
+    {
+      "t": 44.03998279571533,
+      "msg": "lap 1: 44.04 s, max |lateral error| 0.529 m"
+    },
+    {
+      "t": 87.53574204444885,
+      "msg": "lap 2: 43.50 s, max |lateral error| 0.073 m"
+    },
+    {
+      "t": 131.05541729927063,
+      "msg": "lap 3: 43.52 s, max |lateral error| 0.087 m"
+    }
+  ],
+  "samples": 1309
+}

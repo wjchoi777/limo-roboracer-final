@@ -1,0 +1,676 @@
+{
+  "map_name": "sim_track",
+  "rules": {
+    "size_min": 0.2,
+    "size_max": 0.45,
+    "min_sep": 1.0,
+    "pass_width": 0.5,
+    "wall_keep": 0.03,
+    "min_count": 2,
+    "max_count": 2,
+    "start_guard_m": 3.0,
+    "mean_ds": 0.05374949839414486
+  },
+  "worlds": [
+    {
+      "seed": 1,
+      "name": "rand_seed001",
+      "world": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/sim_worlds/generated_q2/rand_seed001.world",
+      "count": 2,
+      "min_pass_width_m": 1.4070856380148353,
+      "min_separation_m": 10.910703281598382,
+      "max_size_m": 0.412,
+      "obstacles": [
+        {
+          "idx": 637,
+          "x": -8.72217391131012,
+          "y": 0.5346245586076905,
+          "size": 0.412,
+          "lat": 0.08808563801483515,
+          "gap_left": 0.4559143619851649,
+          "gap_right": 1.4070856380148353,
+          "pass_width": 1.4070856380148353,
+          "corridor_w": 2.2750000000000004
+        },
+        {
+          "idx": 316,
+          "x": 2.1749423084592348,
+          "y": 1.0789628651059093,
+          "size": 0.229,
+          "lat": 0.7046751711051178,
+          "gap_left": 0.48082482889488243,
+          "gap_right": 1.4651751711051177,
+          "pass_width": 1.4651751711051177,
+          "corridor_w": 2.1750000000000003
+        }
+      ]
+    },
+    {
+      "seed": 2,
+      "name": "rand_seed002",
+      "world": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/sim_worlds/generated_q2/rand_seed002.world",
+      "count": 2,
+      "min_pass_width_m": 1.1167010518921099,
+      "min_separation_m": 10.958940305065509,
+      "max_size_m": 0.413,
+      "obstacles": [
+        {
+          "idx": 148,
+          "x": 7.653953189048982,
+          "y": -0.6965913190079749,
+          "size": 0.221,
+          "lat": 0.1735845386160122,
+          "gap_left": 0.39091546138398786,
+          "gap_right": 1.8630845386160124,
+          "pass_width": 1.8630845386160124,
+          "corridor_w": 2.4750000000000005
+        },
+        {
+          "idx": 740,
+          "x": -3.304973051482426,
+          "y": -0.6790338538873726,
+          "size": 0.413,
+          "lat": -0.3732010518921098,
+          "gap_left": 1.1167010518921099,
+          "gap_right": 0.39529894810789024,
+          "pass_width": 1.1167010518921099,
+          "corridor_w": 1.925
+        }
+      ]
+    },
+    {
+      "seed": 3,
+      "name": "rand_seed003",
+      "world": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/sim_worlds/generated_q2/rand_seed003.world",
+      "count": 2,
+      "min_pass_width_m": 0.9933385503479869,
+      "min_separation_m": 16.878144890971846,
+      "max_size_m": 0.42,
+      "obstacles": [
+        {
+          "idx": 661,
+          "x": -7.595057918697299,
+          "y": -0.2450322482007063,
+          "size": 0.336,
+          "lat": -0.41133855034798694,
+          "gap_left": 0.9933385503479869,
+          "gap_right": 0.5956614496520133,
+          "pass_width": 0.9933385503479869,
+          "corridor_w": 1.9250000000000003
+        },
+        {
+          "idx": 192,
+          "x": 9.19981303105492,
+          "y": 1.429507910113808,
+          "size": 0.42,
+          "lat": -0.9386693843850581,
+          "gap_left": 1.153669384385058,
+          "gap_right": 0.1513306156149421,
+          "pass_width": 1.153669384385058,
+          "corridor_w": 1.7250000000000003
+        }
+      ]
+    },
+    {
+      "seed": 4,
+      "name": "rand_seed004",
+      "world": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/sim_worlds/generated_q2/rand_seed004.world",
+      "count": 2,
+      "min_pass_width_m": 0.989663452491628,
+      "min_separation_m": 8.073425493506896,
+      "max_size_m": 0.226,
+      "obstacles": [
+        {
+          "idx": 365,
+          "x": 0.40242745681847925,
+          "y": 3.669088992740103,
+          "size": 0.226,
+          "lat": -0.602663452491628,
+          "gap_left": 0.989663452491628,
+          "gap_right": 0.6593365475083722,
+          "pass_width": 0.989663452491628,
+          "corridor_w": 1.8750000000000002
+        },
+        {
+          "idx": 213,
+          "x": 8.474873392847199,
+          "y": 3.5433280723376015,
+          "size": 0.223,
+          "lat": -1.373483049172079,
+          "gap_left": 1.7619830491720792,
+          "gap_right": 0.06501695082792125,
+          "pass_width": 1.7619830491720792,
+          "corridor_w": 2.0500000000000003
+        }
+      ]
+    },
+    {
+      "seed": 5,
+      "name": "rand_seed005",
+      "world": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/sim_worlds/generated_q2/rand_seed005.world",
+      "count": 2,
+      "min_pass_width_m": 1.2467033163561723,
+      "min_separation_m": 3.1123635723918994,
+      "max_size_m": 0.431,
+      "obstacles": [
+        {
+          "idx": 422,
+          "x": -2.4449449835621277,
+          "y": 1.4584230842517318,
+          "size": 0.399,
+          "lat": 0.8712033163561722,
+          "gap_left": 0.10429668364382794,
+          "gap_right": 1.2467033163561723,
+          "pass_width": 1.2467033163561723,
+          "corridor_w": 1.7500000000000004
+        },
+        {
+          "idx": 722,
+          "x": -4.347710057092697,
+          "y": -1.0045613009412142,
+          "size": 0.431,
+          "lat": -0.782830587691664,
+          "gap_left": 1.5923305876916642,
+          "gap_right": 0.07666941230833613,
+          "pass_width": 1.5923305876916642,
+          "corridor_w": 2.1000000000000005
+        }
+      ]
+    },
+    {
+      "seed": 6,
+      "name": "rand_seed006",
+      "world": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/sim_worlds/generated_q2/rand_seed006.world",
+      "count": 2,
+      "min_pass_width_m": 0.9035507301007302,
+      "min_separation_m": 18.073508431131202,
+      "max_size_m": 0.391,
+      "obstacles": [
+        {
+          "idx": 551,
+          "x": -9.187898725449434,
+          "y": 4.8674187920426695,
+          "size": 0.391,
+          "lat": -0.9081112360618435,
+          "gap_left": 1.1126112360618436,
+          "gap_right": 0.07138876393815674,
+          "pass_width": 1.1126112360618436,
+          "corridor_w": 1.5750000000000002
+        },
+        {
+          "idx": 204,
+          "x": 8.703273862679671,
+          "y": 2.30662781424921,
+          "size": 0.366,
+          "lat": -0.6115507301007301,
+          "gap_left": 0.9035507301007302,
+          "gap_right": 0.8054492698992699,
+          "pass_width": 0.9035507301007302,
+          "corridor_w": 2.075
+        }
+      ]
+    },
+    {
+      "seed": 7,
+      "name": "rand_seed007",
+      "world": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/sim_worlds/generated_q2/rand_seed007.world",
+      "count": 2,
+      "min_pass_width_m": 0.9717854175398221,
+      "min_separation_m": 19.392162006557022,
+      "max_size_m": 0.299,
+      "obstacles": [
+        {
+          "idx": 209,
+          "x": 9.096724970811204,
+          "y": 3.386821654879685,
+          "size": 0.299,
+          "lat": -1.5993617305590169,
+          "gap_left": 1.9248617305590168,
+          "gap_right": 0.12613826944098339,
+          "pass_width": 1.9248617305590168,
+          "corridor_w": 2.35
+        },
+        {
+          "idx": 603,
+          "x": -10.21203047764534,
+          "y": 1.590183037835777,
+          "size": 0.224,
+          "lat": -0.2912145824601782,
+          "gap_left": 0.7042145824601782,
+          "gap_right": 0.9717854175398221,
+          "pass_width": 0.9717854175398221,
+          "corridor_w": 1.9000000000000004
+        }
+      ]
+    },
+    {
+      "seed": 8,
+      "name": "rand_seed008",
+      "world": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/sim_worlds/generated_q2/rand_seed008.world",
+      "count": 2,
+      "min_pass_width_m": 0.9246371597815198,
+      "min_separation_m": 9.224017519829253,
+      "max_size_m": 0.441,
+      "obstacles": [
+        {
+          "idx": 434,
+          "x": -3.1904671140738223,
+          "y": 2.4104982438868885,
+          "size": 0.441,
+          "lat": -0.09513715978151976,
+          "gap_left": 0.9246371597815198,
+          "gap_right": 0.15936284021848024,
+          "pass_width": 0.9246371597815198,
+          "corridor_w": 1.525
+        },
+        {
+          "idx": 99,
+          "x": 5.1516308687647205,
+          "y": -1.525476914931845,
+          "size": 0.221,
+          "lat": -0.42719521776240116,
+          "gap_left": 1.1166952177624012,
+          "gap_right": 0.3873047822375989,
+          "pass_width": 1.1166952177624012,
+          "corridor_w": 1.725
+        }
+      ]
+    },
+    {
+      "seed": 9,
+      "name": "rand_seed009",
+      "world": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/sim_worlds/generated_q2/rand_seed009.world",
+      "count": 2,
+      "min_pass_width_m": 0.7432503579949119,
+      "min_separation_m": 9.605852868376317,
+      "max_size_m": 0.293,
+      "obstacles": [
+        {
+          "idx": 682,
+          "x": -6.488500668291349,
+          "y": -0.6743924700433686,
+          "size": 0.293,
+          "lat": -0.6487890729015536,
+          "gap_left": 1.4272890729015537,
+          "gap_right": 0.25471092709844645,
+          "pass_width": 1.4272890729015537,
+          "corridor_w": 1.975
+        },
+        {
+          "idx": 61,
+          "x": 3.1103236413317856,
+          "y": -1.0417903495710787,
+          "size": 0.285,
+          "lat": -0.0607503579949118,
+          "gap_left": 0.7432503579949119,
+          "gap_right": 0.6467496420050882,
+          "pass_width": 0.7432503579949119,
+          "corridor_w": 1.675
+        }
+      ]
+    },
+    {
+      "seed": 10,
+      "name": "rand_seed010",
+      "world": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/sim_worlds/generated_q2/rand_seed010.world",
+      "count": 2,
+      "min_pass_width_m": 0.9870102698838636,
+      "min_separation_m": 1.9628523703668226,
+      "max_size_m": 0.403,
+      "obstacles": [
+        {
+          "idx": 494,
+          "x": -6.0193292141487,
+          "y": 3.8189975883202116,
+          "size": 0.321,
+          "lat": -0.6156776259948414,
+          "gap_left": 1.2801776259948414,
+          "gap_right": 0.04882237400515865,
+          "pass_width": 1.2801776259948414,
+          "corridor_w": 1.6500000000000001
+        },
+        {
+          "idx": 528,
+          "x": -7.982155524927392,
+          "y": 3.8088831644828316,
+          "size": 0.403,
+          "lat": 0.08851026988386357,
+          "gap_left": 0.23498973011613644,
+          "gap_right": 0.9870102698838636,
+          "pass_width": 0.9870102698838636,
+          "corridor_w": 1.625
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "name": "rand_seed011",
+      "world": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/sim_worlds/generated_q2/rand_seed011.world",
+      "count": 2,
+      "min_pass_width_m": 0.9187132460498942,
+      "min_separation_m": 3.413233489573517,
+      "max_size_m": 0.414,
+      "obstacles": [
+        {
+          "idx": 628,
+          "x": -8.918460840912335,
+          "y": 0.9149005305895554,
+          "size": 0.414,
+          "lat": 0.19554739835603707,
+          "gap_left": 0.34745260164396297,
+          "gap_right": 1.1635473983560374,
+          "pass_width": 1.1635473983560374,
+          "corridor_w": 1.9250000000000003
+        },
+        {
+          "idx": 517,
+          "x": -7.352994638803384,
+          "y": 3.9479647278001555,
+          "size": 0.327,
+          "lat": -0.14278675395010587,
+          "gap_left": 0.6542867539501059,
+          "gap_right": 0.9187132460498942,
+          "pass_width": 0.9187132460498942,
+          "corridor_w": 1.9000000000000001
+        }
+      ]
+    },
+    {
+      "seed": 12,
+      "name": "rand_seed012",
+      "world": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/sim_worlds/generated_q2/rand_seed012.world",
+      "count": 2,
+      "min_pass_width_m": 1.063602640714624,
+      "min_separation_m": 6.361959477689909,
+      "max_size_m": 0.364,
+      "obstacles": [
+        {
+          "idx": 330,
+          "x": 1.565708850780848,
+          "y": 2.12586721565668,
+          "size": 0.364,
+          "lat": 0.3706026407146239,
+          "gap_left": 0.5473973592853763,
+          "gap_right": 1.063602640714624,
+          "pass_width": 1.063602640714624,
+          "corridor_w": 1.975
+        },
+        {
+          "idx": 201,
+          "x": 7.918582291548958,
+          "y": 1.7859739363003329,
+          "size": 0.295,
+          "lat": 0.317281345233289,
+          "gap_left": 0.035218654766711044,
+          "gap_right": 1.5697813452332892,
+          "pass_width": 1.5697813452332892,
+          "corridor_w": 1.9000000000000001
+        }
+      ]
+    },
+    {
+      "seed": 13,
+      "name": "rand_seed013",
+      "world": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/sim_worlds/generated_q2/rand_seed013.world",
+      "count": 2,
+      "min_pass_width_m": 0.7807911249238939,
+      "min_separation_m": 5.141579995269326,
+      "max_size_m": 0.371,
+      "obstacles": [
+        {
+          "idx": 352,
+          "x": 1.0466584347510488,
+          "y": 2.4083843709746926,
+          "size": 0.371,
+          "lat": 0.6308043994329859,
+          "gap_left": 0.8336956005670142,
+          "gap_right": 1.7703043994329861,
+          "pass_width": 1.7703043994329861,
+          "corridor_w": 2.9750000000000005
+        },
+        {
+          "idx": 245,
+          "x": 6.183518996379423,
+          "y": 2.1881381039444903,
+          "size": 0.363,
+          "lat": 0.012291124923893837,
+          "gap_left": 0.40620887507610615,
+          "gap_right": 0.7807911249238939,
+          "pass_width": 0.7807911249238939,
+          "corridor_w": 1.55
+        }
+      ]
+    },
+    {
+      "seed": 14,
+      "name": "rand_seed014",
+      "world": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/sim_worlds/generated_q2/rand_seed014.world",
+      "count": 2,
+      "min_pass_width_m": 1.03349266926367,
+      "min_separation_m": 9.247360189696748,
+      "max_size_m": 0.376,
+      "obstacles": [
+        {
+          "idx": 685,
+          "x": -6.214822754535617,
+          "y": 0.142836999163223,
+          "size": 0.376,
+          "lat": 0.1964926692636697,
+          "gap_left": 0.5655073307363303,
+          "gap_right": 1.03349266926367,
+          "pass_width": 1.03349266926367,
+          "corridor_w": 1.975
+        },
+        {
+          "idx": 307,
+          "x": 2.8978988684929816,
+          "y": 1.715088600903642,
+          "size": 0.268,
+          "lat": -0.04089283206239236,
+          "gap_left": 1.1068928320623925,
+          "gap_right": 0.4001071679376077,
+          "pass_width": 1.1068928320623925,
+          "corridor_w": 1.7750000000000004
+        }
+      ]
+    },
+    {
+      "seed": 15,
+      "name": "rand_seed015",
+      "world": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/sim_worlds/generated_q2/rand_seed015.world",
+      "count": 2,
+      "min_pass_width_m": 1.2203220913175814,
+      "min_separation_m": 2.354047502707621,
+      "max_size_m": 0.33,
+      "obstacles": [
+        {
+          "idx": 66,
+          "x": 3.3429332377782006,
+          "y": -1.5860085162641373,
+          "size": 0.33,
+          "lat": -0.5853220913175814,
+          "gap_left": 1.2203220913175814,
+          "gap_right": 0.07467790868241864,
+          "pass_width": 1.2203220913175814,
+          "corridor_w": 1.625
+        },
+        {
+          "idx": 299,
+          "x": 3.2859147459046474,
+          "y": 0.7673483492767547,
+          "size": 0.204,
+          "lat": 0.8919367427447547,
+          "gap_left": 0.20606325725524555,
+          "gap_right": 1.3149367427447547,
+          "pass_width": 1.3149367427447547,
+          "corridor_w": 1.725
+        }
+      ]
+    },
+    {
+      "seed": 16,
+      "name": "rand_seed016",
+      "world": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/sim_worlds/generated_q2/rand_seed016.world",
+      "count": 2,
+      "min_pass_width_m": 0.7850463485456642,
+      "min_separation_m": 1.3882164972131126,
+      "max_size_m": 0.32,
+      "obstacles": [
+        {
+          "idx": 535,
+          "x": -8.348769956341862,
+          "y": 4.321498958509604,
+          "size": 0.32,
+          "lat": -0.42004634854566425,
+          "gap_left": 0.7850463485456642,
+          "gap_right": 0.5699536514543359,
+          "pass_width": 0.7850463485456642,
+          "corridor_w": 1.6750000000000003
+        },
+        {
+          "idx": 512,
+          "x": -7.258260176272028,
+          "y": 3.462468421970485,
+          "size": 0.201,
+          "lat": 0.27783552964199665,
+          "gap_left": 0.2216644703580033,
+          "gap_right": 1.1523355296419966,
+          "pass_width": 1.1523355296419966,
+          "corridor_w": 1.575
+        }
+      ]
+    },
+    {
+      "seed": 17,
+      "name": "rand_seed017",
+      "world": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/sim_worlds/generated_q2/rand_seed017.world",
+      "count": 2,
+      "min_pass_width_m": 1.00676510557386,
+      "min_separation_m": 10.983372463772653,
+      "max_size_m": 0.44,
+      "obstacles": [
+        {
+          "idx": 365,
+          "x": 0.3987164765312468,
+          "y": 3.793135149162019,
+          "size": 0.44,
+          "lat": -0.7267651055738601,
+          "gap_left": 1.00676510557386,
+          "gap_right": 0.42823489442614016,
+          "pass_width": 1.00676510557386,
+          "corridor_w": 1.8750000000000002
+        },
+        {
+          "idx": 608,
+          "x": -10.223401316527525,
+          "y": 0.9993770586424389,
+          "size": 0.365,
+          "lat": -0.7553055412993459,
+          "gap_left": 1.097805541299346,
+          "gap_right": 0.1621944587006542,
+          "pass_width": 1.097805541299346,
+          "corridor_w": 1.625
+        }
+      ]
+    },
+    {
+      "seed": 18,
+      "name": "rand_seed018",
+      "world": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/sim_worlds/generated_q2/rand_seed018.world",
+      "count": 2,
+      "min_pass_width_m": 0.6280347446078138,
+      "min_separation_m": 3.5060530860315664,
+      "max_size_m": 0.438,
+      "obstacles": [
+        {
+          "idx": 180,
+          "x": 8.816461977921271,
+          "y": 0.7202181767912872,
+          "size": 0.365,
+          "lat": -0.5527563413573751,
+          "gap_left": 0.795256341357375,
+          "gap_right": 0.4147436586426251,
+          "pass_width": 0.795256341357375,
+          "corridor_w": 1.5750000000000002
+        },
+        {
+          "idx": 257,
+          "x": 5.557820037852052,
+          "y": 2.013918663184248,
+          "size": 0.438,
+          "lat": 0.07203474460781378,
+          "gap_left": 0.3839652553921863,
+          "gap_right": 0.6280347446078138,
+          "pass_width": 0.6280347446078138,
+          "corridor_w": 1.4500000000000002
+        }
+      ]
+    },
+    {
+      "seed": 19,
+      "name": "rand_seed019",
+      "world": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/sim_worlds/generated_q2/rand_seed019.world",
+      "count": 2,
+      "min_pass_width_m": 0.7875369678043076,
+      "min_separation_m": 9.139136723753207,
+      "max_size_m": 0.449,
+      "obstacles": [
+        {
+          "idx": 587,
+          "x": -11.065659887645895,
+          "y": 2.7203830386597567,
+          "size": 0.23,
+          "lat": -0.9037590427380999,
+          "gap_left": 1.2387590427381,
+          "gap_right": 0.33124095726190017,
+          "pass_width": 1.2387590427381,
+          "corridor_w": 1.8
+        },
+        {
+          "idx": 410,
+          "x": -1.929443915436403,
+          "y": 2.4893467544993024,
+          "size": 0.449,
+          "lat": -0.0370369678043076,
+          "gap_left": 0.7875369678043076,
+          "gap_right": 0.3384630321956924,
+          "pass_width": 0.7875369678043076,
+          "corridor_w": 1.575
+        }
+      ]
+    },
+    {
+      "seed": 20,
+      "name": "rand_seed020",
+      "world": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/sim_worlds/generated_q2/rand_seed020.world",
+      "count": 2,
+      "min_pass_width_m": 0.8733686651348547,
+      "min_separation_m": 6.920434983298698,
+      "max_size_m": 0.418,
+      "obstacles": [
+        {
+          "idx": 321,
+          "x": 1.5192339467013216,
+          "y": 1.0204732186493222,
+          "size": 0.369,
+          "lat": 1.077249911423913,
+          "gap_left": 0.3382500885760873,
+          "gap_right": 1.767749911423913,
+          "pass_width": 1.767749911423913,
+          "corridor_w": 2.475
+        },
+        {
+          "idx": 158,
+          "x": 8.277107507614543,
+          "y": -0.47068917786371256,
+          "size": 0.418,
+          "lat": -0.24263133486514554,
+          "gap_left": 0.6586313348651456,
+          "gap_right": 0.8733686651348547,
+          "pass_width": 0.8733686651348547,
+          "corridor_w": 1.9500000000000002
+        }
+      ]
+    }
+  ]
+}

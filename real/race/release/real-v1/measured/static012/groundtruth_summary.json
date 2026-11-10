@@ -1,0 +1,29 @@
+{
+  "samples": 1580,
+  "coverage_ok": true,
+  "max_sample_gap_s": 0.021188974380493164,
+  "min_distance_by_obstacle": {
+    "gen_obstacle_1": 2.129704474724945,
+    "gen_obstacle_2": 0.16636552079400915
+  },
+  "any_contact_measured": false,
+  "swept_clearance_lower_bound_m": 0.15951591375654348,
+  "contact_free_certified": true,
+  "max_standstill_s": 7.802947998046875,
+  "physics_contact_coverage_ok": true,
+  "physics_contact_samples": 7952,
+  "physics_max_sim_gap_s": 0.0040000000000048885,
+  "physics_obstacle_contact": false,
+  "body_box_overlap_detected": false,
+  "distance_geometry": "body box only; full-car contact from all-link Gazebo physics",
+  "groundtruth_laps": {
+    "progress_laps": 0.26875,
+    "finish_allowance_m": 0.235,
+    "completed": 0
+  },
+  "groundtruth_laps_ok": false,
+  "lap_verification_error": null,
+  "laps": 0,
+  "exit_reason": "stalled: no movement for 8 s",
+  "pass_run": false
+}

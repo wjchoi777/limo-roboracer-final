@@ -1,0 +1,2128 @@
+{
+  "model": "SIM",
+  "hostname": "wj-OMEN-by-HP-Gaming-Laptop-16-n0xxx",
+  "config": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/config/default_PRO.yaml",
+  "date": "2026-11-06T12:03:47",
+  "sim": true,
+  "mode": "q2",
+  "map_name": "sim_track",
+  "path_meta": {
+    "created": "2026-11-05T19:32:49",
+    "created_epoch": "1793874769",
+    "map_yaml": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/maps/sim_track/map.yaml",
+    "map_image": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/maps/sim_track/map.pgm",
+    "map_sha256": "3fdcd48b2dd7f081e9ab8cc951b525cd4c411102bbaf5984bd3344c3f769711c",
+    "map_yaml_sha256": "64b31b82d52d7692362b4f2052403f881615a268d531ae81f846a3a9ee1ad497",
+    "model": "SIM",
+    "hostname": "wj-OMEN-by-HP-Gaming-Laptop-16-n0xxx",
+    "config": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/config/default_PRO.yaml",
+    "map_name": "sim_track",
+    "fast": "0",
+    "seed": "traj",
+    "seed_length_m": "47.908",
+    "points": "800",
+    "kappa_cap": "1.4000",
+    "seed_smooth": "15",
+    "recenter_rounds": "2",
+    "speed_max": "1.000",
+    "a_lat_max": "1.400",
+    "a_long_max": "0.600",
+    "half_width_plan_m": "0.155",
+    "verdict": "PASS",
+    "warnings": "",
+    "build_seconds": "3.49"
+  },
+  "exit_reason": "completed 3 laps",
+  "run_time_s": 317.8580892086029,
+  "lap_count": 3,
+  "laps": [
+    {
+      "lap": 1,
+      "time_s": 67.42332577705383,
+      "max_abs_lat_err_m": 0.5249193894393755,
+      "mean_abs_lat_err_m": 0.08837025077293506
+    },
+    {
+      "lap": 2,
+      "time_s": 139.0542254447937,
+      "max_abs_lat_err_m": 0.6633577640601603,
+      "mean_abs_lat_err_m": 0.22180893674788293
+    },
+    {
+      "lap": 3,
+      "time_s": 111.24051976203918,
+      "max_abs_lat_err_m": 0.8603146234483043,
+      "mean_abs_lat_err_m": 0.19113070727283824
+    }
+  ],
+  "laps_requested": 3,
+  "selfcheck": {
+    "fails": [],
+    "notes": [
+      "/scan 7.7 Hz, 720 beams, 240.0 deg span",
+      "/odom 840 messages",
+      "map -> base_link fresh (0.000 s), pose (-0.00, -0.01, 0.00 rad)",
+      "map -> odom: 27 messages, single publisher",
+      "odom -> base_link: 840 messages, single publisher",
+      "sim: motion_mode and battery checks skipped",
+      "localization covariance xx -0.0000 yy -0.0000 aa 0.0000",
+      "wall clearance at the start pose 0.602 m",
+      "0.423 m from the global path"
+    ]
+  },
+  "selfcheck_ok": true,
+  "forced": false,
+  "speed_max": 0.8,
+  "a_lat_max": 1.2,
+  "avoid_enable": true,
+  "obs_untrusted_at_end": false,
+  "obs_max_cells": 120,
+  "body_footprint": {
+    "length": 0.19,
+    "width": 0.31,
+    "source": "simulator model"
+  },
+  "max_stop_s": 4.801186800003052,
+  "stuck_attempts": 2,
+  "stuck_events": [
+    {
+      "t": 48.31621241569519,
+      "event": "reverse_start",
+      "held_s": 3.0015065670013428,
+      "attempt": 1,
+      "rear_clear_m": 1.1050000000000004,
+      "source": "map"
+    },
+    {
+      "t": 51.31591868400574,
+      "event": "reverse_done",
+      "distance_m": 0.29433671356420404,
+      "attempt": 1
+    },
+    {
+      "t": 294.61341977119446,
+      "event": "reverse_start",
+      "held_s": 3.002549648284912,
+      "attempt": 2,
+      "rear_clear_m": 1.1050000000000004,
+      "source": "map"
+    },
+    {
+      "t": 297.7121036052704,
+      "event": "reverse_done",
+      "distance_m": 0.4300696650033028,
+      "attempt": 2
+    }
+  ],
+  "allow_reverse": true,
+  "reverse_count": 2,
+  "reverse_events": [
+    {
+      "t": 48.31621432304382,
+      "rear_clear_m": 1.1050000000000004,
+      "source": "map",
+      "obs_clear_at_start": 0.004186145283824662
+    },
+    {
+      "t": 294.61342191696167,
+      "rear_clear_m": 1.1050000000000004,
+      "source": "map",
+      "obs_clear_at_start": 0.02762041225322882
+    }
+  ],
+  "reverse_min_obs_clear_m": 0.004186145283824662,
+  "rejoin_events": [
+    {
+      "t": 44.81575608253479,
+      "event": "forward_start",
+      "lat_err": -0.3537590501311809
+    },
+    {
+      "t": 48.21679401397705,
+      "event": "handover_to_reverse",
+      "lat_err": -0.3750620787290945
+    },
+    {
+      "t": 51.315946102142334,
+      "event": "forward_start",
+      "lat_err": -0.44446965923137227
+    },
+    {
+      "t": 52.5164852142334,
+      "event": "cleared",
+      "lat_err": -0.13793646060188772,
+      "held_s": 1.2001118659973145
+    },
+    {
+      "t": 54.216426610946655,
+      "event": "forward_start",
+      "lat_err": 0.35736901670234716
+    },
+    {
+      "t": 57.71845102310181,
+      "event": "cleared",
+      "lat_err": 0.13673957293071337,
+      "held_s": 3.5020411014556885
+    },
+    {
+      "t": 69.8232774734497,
+      "event": "forward_start",
+      "lat_err": 0.35729125115356086
+    },
+    {
+      "t": 72.32470107078552,
+      "event": "cleared",
+      "lat_err": 0.14366426105385657,
+      "held_s": 2.501343250274658
+    },
+    {
+      "t": 83.52879285812378,
+      "event": "forward_start",
+      "lat_err": -0.35238252114104823
+    },
+    {
+      "t": 87.4299840927124,
+      "event": "cleared",
+      "lat_err": -0.13724834876598768,
+      "held_s": 3.9009742736816406
+    },
+    {
+      "t": 93.1324872970581,
+      "event": "forward_start",
+      "lat_err": -0.35777190604275694
+    },
+    {
+      "t": 95.53335785865784,
+      "event": "cleared",
+      "lat_err": -0.13372049999551006,
+      "held_s": 2.400892496109009
+    },
+    {
+      "t": 99.33509707450867,
+      "event": "forward_start",
+      "lat_err": -0.3740601797230276
+    },
+    {
+      "t": 103.23618578910828,
+      "event": "cleared",
+      "lat_err": -0.14521301896753927,
+      "held_s": 3.901376962661743
+    },
+    {
+      "t": 116.6409661769867,
+      "event": "forward_start",
+      "lat_err": 0.37331541339939384
+    },
+    {
+      "t": 120.54413056373596,
+      "event": "cleared",
+      "lat_err": 0.1403856300443196,
+      "held_s": 3.902745246887207
+    },
+    {
+      "t": 121.44309616088867,
+      "event": "forward_start",
+      "lat_err": -0.36047025285694456
+    },
+    {
+      "t": 126.94668316841125,
+      "event": "cleared",
+      "lat_err": -0.13791324114592501,
+      "held_s": 5.503601312637329
+    },
+    {
+      "t": 130.9468274116516,
+      "event": "forward_start",
+      "lat_err": -0.37089157545049145
+    },
+    {
+      "t": 133.64831614494324,
+      "event": "cleared",
+      "lat_err": -0.13061253258180452,
+      "held_s": 2.7012102603912354
+    },
+    {
+      "t": 144.75235676765442,
+      "event": "forward_start",
+      "lat_err": 0.36390636395524545
+    },
+    {
+      "t": 149.15456104278564,
+      "event": "cleared",
+      "lat_err": 0.1483637388104321,
+      "held_s": 4.402608633041382
+    },
+    {
+      "t": 163.1654088497162,
+      "event": "forward_start",
+      "lat_err": -0.358648005286557
+    },
+    {
+      "t": 169.26177525520325,
+      "event": "cleared",
+      "lat_err": -0.12358719753945796,
+      "held_s": 6.096893310546875
+    },
+    {
+      "t": 175.7642753124237,
+      "event": "forward_start",
+      "lat_err": -0.3619000977828719
+    },
+    {
+      "t": 179.36538243293762,
+      "event": "cleared",
+      "lat_err": -0.1344976241339542,
+      "held_s": 3.60111665725708
+    },
+    {
+      "t": 188.16956496238708,
+      "event": "forward_start",
+      "lat_err": 0.37191945821831945
+    },
+    {
+      "t": 190.39996147155762,
+      "event": "cleared",
+      "lat_err": 0.13766066440066604,
+      "held_s": 2.2300150394439697
+    },
+    {
+      "t": 192.67036628723145,
+      "event": "forward_start",
+      "lat_err": -0.36715876809747616
+    },
+    {
+      "t": 196.07298851013184,
+      "event": "cleared",
+      "lat_err": -0.12465135049122,
+      "held_s": 3.4025189876556396
+    },
+    {
+      "t": 198.47333788871765,
+      "event": "forward_start",
+      "lat_err": 0.36538157852172526
+    },
+    {
+      "t": 202.67424130439758,
+      "event": "cleared",
+      "lat_err": 0.13801571830895026,
+      "held_s": 4.200887203216553
+    },
+    {
+      "t": 205.57575273513794,
+      "event": "forward_start",
+      "lat_err": -0.3503580287046793
+    },
+    {
+      "t": 207.47650957107544,
+      "event": "cleared",
+      "lat_err": -0.14073076213225524,
+      "held_s": 1.9007976055145264
+    },
+    {
+      "t": 220.38092136383057,
+      "event": "forward_start",
+      "lat_err": -0.3576033160117769
+    },
+    {
+      "t": 223.78272128105164,
+      "event": "cleared",
+      "lat_err": -0.1221789924016733,
+      "held_s": 3.4019851684570312
+    },
+    {
+      "t": 238.00504279136658,
+      "event": "forward_start",
+      "lat_err": 0.35589137127221804
+    },
+    {
+      "t": 241.88931560516357,
+      "event": "cleared",
+      "lat_err": 0.1460541880579721,
+      "held_s": 3.8876073360443115
+    },
+    {
+      "t": 243.9907476902008,
+      "event": "forward_start",
+      "lat_err": -0.3719031330596233
+    },
+    {
+      "t": 247.99186420440674,
+      "event": "cleared",
+      "lat_err": -0.14139859896926688,
+      "held_s": 4.001218795776367
+    },
+    {
+      "t": 250.39963388442993,
+      "event": "forward_start",
+      "lat_err": 0.3609992172225319
+    },
+    {
+      "t": 252.79306840896606,
+      "event": "cleared",
+      "lat_err": 0.14162993311772404,
+      "held_s": 2.3944091796875
+    },
+    {
+      "t": 258.9960582256317,
+      "event": "forward_start",
+      "lat_err": 0.3585445705239763
+    },
+    {
+      "t": 261.89799642562866,
+      "event": "cleared",
+      "lat_err": 0.12703708922706866,
+      "held_s": 2.901589870452881
+    },
+    {
+      "t": 266.398236989975,
+      "event": "forward_start",
+      "lat_err": 0.3560666247686421
+    },
+    {
+      "t": 269.9023153781891,
+      "event": "cleared",
+      "lat_err": 0.12968134754360866,
+      "held_s": 3.503793239593506
+    },
+    {
+      "t": 272.1017882823944,
+      "event": "forward_start",
+      "lat_err": -0.3848843850068206
+    },
+    {
+      "t": 276.003212928772,
+      "event": "cleared",
+      "lat_err": -0.1353718212276262,
+      "held_s": 3.9013195037841797
+    },
+    {
+      "t": 281.5050959587097,
+      "event": "forward_start",
+      "lat_err": -0.3581876083324395
+    },
+    {
+      "t": 283.70553851127625,
+      "event": "cleared",
+      "lat_err": -0.14031604198942296,
+      "held_s": 2.200594663619995
+    },
+    {
+      "t": 290.2084243297577,
+      "event": "forward_start",
+      "lat_err": -0.3530957315386633
+    },
+    {
+      "t": 297.71215748786926,
+      "event": "forward_start",
+      "lat_err": -0.6643817946623689
+    },
+    {
+      "t": 299.91156101226807,
+      "event": "cleared",
+      "lat_err": -0.14216171110239215,
+      "held_s": 2.199915647506714
+    },
+    {
+      "t": 301.6130406856537,
+      "event": "forward_start",
+      "lat_err": 0.3711909418699062
+    },
+    {
+      "t": 306.114862203598,
+      "event": "cleared",
+      "lat_err": 0.12889618031897376,
+      "held_s": 4.501873016357422
+    }
+  ],
+  "rejoin_count": 28,
+  "rejoin_cleared": 26,
+  "rejoin_handovers": 1,
+  "depart_events": [
+    {
+      "t": 44.813782691955566,
+      "lat_err": -0.3537590501311809,
+      "idx": 650
+    },
+    {
+      "t": 51.31593322753906,
+      "lat_err": -0.44446965923137227,
+      "idx": 650
+    },
+    {
+      "t": 54.21613883972168,
+      "lat_err": 0.35736901670234716,
+      "idx": 657
+    },
+    {
+      "t": 69.82288718223572,
+      "lat_err": 0.35729125115356086,
+      "idx": 19
+    },
+    {
+      "t": 83.52876591682434,
+      "lat_err": -0.35238252114104823,
+      "idx": 121
+    },
+    {
+      "t": 93.13209533691406,
+      "lat_err": -0.35777190604275694,
+      "idx": 178
+    },
+    {
+      "t": 99.33482813835144,
+      "lat_err": -0.3740601797230276,
+      "idx": 209
+    },
+    {
+      "t": 116.64094138145447,
+      "lat_err": 0.37331541339939384,
+      "idx": 313
+    },
+    {
+      "t": 121.44283080101013,
+      "lat_err": -0.36047025285694456,
+      "idx": 336
+    },
+    {
+      "t": 130.94658660888672,
+      "lat_err": -0.37089157545049145,
+      "idx": 383
+    },
+    {
+      "t": 144.75190091133118,
+      "lat_err": 0.36390636395524545,
+      "idx": 449
+    },
+    {
+      "t": 163.16440653800964,
+      "lat_err": -0.358648005286557,
+      "idx": 565
+    },
+    {
+      "t": 175.76402521133423,
+      "lat_err": -0.3619000977828719,
+      "idx": 626
+    },
+    {
+      "t": 188.16905570030212,
+      "lat_err": 0.37191945821831945,
+      "idx": 720
+    },
+    {
+      "t": 192.67009210586548,
+      "lat_err": -0.36715876809747616,
+      "idx": 739
+    },
+    {
+      "t": 198.47312092781067,
+      "lat_err": 0.36538157852172526,
+      "idx": 759
+    },
+    {
+      "t": 205.57532739639282,
+      "lat_err": -0.3503580287046793,
+      "idx": 793
+    },
+    {
+      "t": 220.38059997558594,
+      "lat_err": -0.3576033160117769,
+      "idx": 168
+    },
+    {
+      "t": 238.00133180618286,
+      "lat_err": 0.35589137127221804,
+      "idx": 311
+    },
+    {
+      "t": 243.99022340774536,
+      "lat_err": -0.3719031330596233,
+      "idx": 340
+    },
+    {
+      "t": 250.39878821372986,
+      "lat_err": 0.3609992172225319,
+      "idx": 387
+    },
+    {
+      "t": 258.99602818489075,
+      "lat_err": 0.3585445705239763,
+      "idx": 440
+    },
+    {
+      "t": 266.39820647239685,
+      "lat_err": 0.3560666247686421,
+      "idx": 487
+    },
+    {
+      "t": 272.1014885902405,
+      "lat_err": -0.3848843850068206,
+      "idx": 512
+    },
+    {
+      "t": 281.5046808719635,
+      "lat_err": -0.3581876083324395,
+      "idx": 578
+    },
+    {
+      "t": 290.20818853378296,
+      "lat_err": -0.3530957315386633,
+      "idx": 654
+    },
+    {
+      "t": 297.71213555336,
+      "lat_err": -0.6643817946623689,
+      "idx": 647
+    },
+    {
+      "t": 301.61258840560913,
+      "lat_err": 0.3711909418699062,
+      "idx": 658
+    }
+  ],
+  "depart_over_0_6_m": 1,
+  "max_lat_err_seen": 0.8603146234483043,
+  "ghost_avoid_events": 1,
+  "plan_vs_rollout_gap": {
+    "n": 536,
+    "mean": 0.039660199046678606,
+    "max": 0.6146666234472757
+  },
+  "rollout_enabled": true,
+  "plan_slowdown": 5,
+  "threads": 4,
+  "ctl_dt_max": 3.201909303665161,
+  "ctl_late_count": 3162,
+  "tick_dt_max": 0.14398980140686035,
+  "tick_late": 3197,
+  "tick_dt_p99": 0.1271970272064209,
+  "tick_count": 3210,
+  "plan_age_max": 2.500046491622925,
+  "tf_age_max": 0.11600000000001387,
+  "scan_cb_overruns": 468,
+  "rtf_min": 0.9437235904797476,
+  "amcl_interval_ms_max": 3461.341619491577,
+  "scan_ms_max": 2543.383836746216,
+  "plan_ms_max": 2475.672960281372,
+  "align": {
+    "frames": 1023,
+    "applied_frac": 0.3704789833822092,
+    "quality_mean": 0.23612362468472517,
+    "abs_dx_mean": 0.08864858260019581,
+    "abs_dy_mean": 0.0649437927663735,
+    "abs_dyaw_mean": 0.05051964809384124,
+    "abs_dx_max": 0.15,
+    "abs_dyaw_max": 0.0873,
+    "yaw_sigma_mean": 0.06875780745934386
+  },
+  "tracks_seen": 714,
+  "lat_err_max_m": 0.8603146234483043,
+  "lat_err_mean_m": 0.18360590490959924,
+  "loc_err_samples": 3175,
+  "loc_err_mean_m": 0.07300741533412018,
+  "loc_err_max_m": 0.31003490709752163,
+  "loc_err_yaw_mean_rad": 0.024036380531112705,
+  "loc_err_yaw_max_rad": 0.6108383218426514,
+  "tf_watch": {
+    "odom -> base_link": {
+      "count": 78635,
+      "last": 385.088,
+      "bad": 0
+    },
+    "map -> odom": {
+      "count": 2434,
+      "last": 385.368,
+      "bad": 0
+    }
+  },
+  "scan_hz": 3.2656804301267055,
+  "scan_count": 1050,
+  "odom_count": 80030,
+  "odom_topic": "/odom",
+  "limo_status_count": 0,
+  "gt_count": 80013,
+  "gt_topic": "/odom",
+  "lidar_mount": {
+    "x": 0.1236,
+    "y": 0.0,
+    "from_tf": true
+  },
+  "events": [
+    {
+      "t": 0.0,
+      "msg": "lidar frame \"laser_link\" at base_link + (0.1236, 0.0000) m from /tf_static"
+    },
+    {
+      "t": 1.4987447261810303,
+      "msg": "rejoin recovery armed: first join at 0.087 m"
+    },
+    {
+      "t": 9.756792068481445,
+      "msg": "static tracks 1 (nearest 2.80 m), dynamic 0, align q 0.12"
+    },
+    {
+      "t": 11.143741846084595,
+      "msg": "dynamic track 2 (obstacle-sized): clearance 0.230 m at t+2.00 s -> follow"
+    },
+    {
+      "t": 12.00365161895752,
+      "msg": "static tracks 1 (nearest 2.20 m), dynamic 1, align q 0.21"
+    },
+    {
+      "t": 12.713708400726318,
+      "msg": "dynamic track 2 (obstacle-sized): clearance 0.317 m at t+1.00 s -> follow"
+    },
+    {
+      "t": 13.757165670394897,
+      "msg": "obstacle idx 189-198: pass left offset +0.04 m, obstacle clearance 0.319 m (plan 0.356 m), wall clearance 0.206 m, feasible=True [rollout], speed cap 0.77"
+    },
+    {
+      "t": 14.217982053756714,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 14.218955993652344,
+      "msg": "dynamic track 2 (obstacle-sized): clearance 0.346 m at t+0.25 s -> slow"
+    },
+    {
+      "t": 14.271068334579468,
+      "msg": "static tracks 1 (nearest 2.16 m), dynamic 1, align q 0.30"
+    },
+    {
+      "t": 16.294899463653564,
+      "msg": "static tracks 1 (nearest 3.17 m), dynamic 0, align q 0.16"
+    },
+    {
+      "t": 18.348100900650024,
+      "msg": "static tracks 1 (nearest 5.42 m), dynamic 0, align q 0.18"
+    },
+    {
+      "t": 20.393904209136963,
+      "msg": "static tracks 1 (nearest 7.71 m), dynamic 0, align q 0.47"
+    },
+    {
+      "t": 22.433125019073486,
+      "msg": "static tracks 1 (nearest 9.73 m), dynamic 0, align q 0.38"
+    },
+    {
+      "t": 24.488036632537842,
+      "msg": "static tracks 1 (nearest 11.05 m), dynamic 0, align q 0.22"
+    },
+    {
+      "t": 26.53789186477661,
+      "msg": "static tracks 1 (nearest 13.11 m), dynamic 0, align q 0.12"
+    },
+    {
+      "t": 28.58441972732544,
+      "msg": "static tracks 1 (nearest 15.42 m), dynamic 0, align q 0.05"
+    },
+    {
+      "t": 30.635079383850098,
+      "msg": "static tracks 1 (nearest 17.55 m), dynamic 0, align q 0.17"
+    },
+    {
+      "t": 32.683762311935425,
+      "msg": "static tracks 1 (nearest 19.52 m), dynamic 0, align q 0.05"
+    },
+    {
+      "t": 34.733165979385376,
+      "msg": "static tracks 1 (nearest 21.26 m), dynamic 0, align q 0.10"
+    },
+    {
+      "t": 41.77634000778198,
+      "msg": "static tracks 1 (nearest 2.81 m), dynamic 0, align q 0.10"
+    },
+    {
+      "t": 42.03337574005127,
+      "msg": "obstacle idx 654-662: pass left offset +0.28 m, obstacle clearance 0.335 m (plan 0.351 m), wall clearance 0.300 m, feasible=True [rollout], speed cap 0.79"
+    },
+    {
+      "t": 42.702688694000244,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 43.22971057891846,
+      "msg": "obstacle idx 655-663: pass left offset +0.24 m, obstacle clearance 0.329 m (plan 0.342 m), wall clearance 0.350 m, feasible=True [rollout], speed cap 0.78"
+    },
+    {
+      "t": 43.230793714523315,
+      "msg": "dynamic track 7 (obstacle-sized): clearance 0.288 m at t+2.00 s -> slow"
+    },
+    {
+      "t": 43.296715259552,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 43.59636378288269,
+      "msg": "obstacle idx 645-651: pass right offset -0.85 m, obstacle clearance 0.296 m (plan 0.748 m), wall clearance 0.158 m, feasible=True [rollout], speed cap 0.74"
+    },
+    {
+      "t": 43.91667938232422,
+      "msg": "static tracks 1 (nearest 0.90 m), dynamic 2, align q 0.15"
+    },
+    {
+      "t": 44.172435998916626,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 44.73212814331055,
+      "msg": "obstacle idx 654-678: pass right offset -0.84 m, obstacle clearance 0.217 m (plan 0.192 m), wall clearance 0.071 m, feasible=False [rollout], speed cap 0.62"
+    },
+    {
+      "t": 44.815754652023315,
+      "msg": "REJOIN: lateral error -0.354 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 46.09363102912903,
+      "msg": "static tracks 4 (nearest 0.97 m), dynamic 1, align q 0.21"
+    },
+    {
+      "t": 48.216789960861206,
+      "msg": "REJOIN: forward recovery blocked for 1.6 s (no measured motion), handing over to the reverse recovery"
+    },
+    {
+      "t": 48.31621074676514,
+      "msg": "STUCK: no progress for 3.0 s, reversing 0.50 m steering left (attempt 1/3, 1.11 m clear behind from the map)"
+    },
+    {
+      "t": 48.50477409362793,
+      "msg": "static tracks 5 (nearest 0.43 m), dynamic 0, align q 0.21"
+    },
+    {
+      "t": 50.528199434280396,
+      "msg": "static tracks 5 (nearest 0.52 m), dynamic 1, align q 0.22"
+    },
+    {
+      "t": 51.31591749191284,
+      "msg": "reverse finished after 0.29 m, re-planning and restarting"
+    },
+    {
+      "t": 51.31594514846802,
+      "msg": "REJOIN: lateral error -0.444 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 52.51648259162903,
+      "msg": "REJOIN: back on the path at -0.138 m after 1.2 s"
+    },
+    {
+      "t": 52.80299758911133,
+      "msg": "static tracks 10 (nearest 0.61 m), dynamic 0, align q 0.21"
+    },
+    {
+      "t": 54.21642446517944,
+      "msg": "REJOIN: lateral error 0.357 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 54.38992953300476,
+      "msg": "dynamic track 28 (rival-sized): clearance 0.246 m at t+0.00 s -> slow"
+    },
+    {
+      "t": 54.93180322647095,
+      "msg": "static tracks 8 (nearest 1.05 m), dynamic 1, align q 0.13"
+    },
+    {
+      "t": 55.28248333930969,
+      "msg": "dynamic track 24 (obstacle-sized): clearance 0.334 m at t+1.00 s -> slow"
+    },
+    {
+      "t": 57.61903738975525,
+      "msg": "static tracks 9 (nearest 0.79 m), dynamic 0, align q 0.36"
+    },
+    {
+      "t": 57.641971588134766,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 57.71844935417175,
+      "msg": "REJOIN: back on the path at 0.137 m after 3.5 s"
+    },
+    {
+      "t": 58.430240631103516,
+      "msg": "obstacle idx 668-717: pass right offset -0.80 m, obstacle clearance 0.112 m (plan 0.212 m), wall clearance 0.100 m, feasible=False [rollout], speed cap 0.46"
+    },
+    {
+      "t": 59.58147835731506,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 59.64283084869385,
+      "msg": "static tracks 13 (nearest 0.83 m), dynamic 0, align q 0.12"
+    },
+    {
+      "t": 60.002872467041016,
+      "msg": "obstacle idx 699-727: pass left offset +0.36 m, obstacle clearance 0.035 m (plan 0.138 m), wall clearance 0.450 m, feasible=False [rollout], speed cap 0.35"
+    },
+    {
+      "t": 60.08405900001526,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 60.08492588996887,
+      "msg": "dynamic track 40 (rival-sized): clearance 0.139 m at t+0.25 s -> follow"
+    },
+    {
+      "t": 60.53611421585083,
+      "msg": "obstacle idx 733-753: pass left offset +0.44 m, obstacle clearance 0.323 m (plan 0.327 m), wall clearance 0.350 m, feasible=True [rollout], speed cap 0.78"
+    },
+    {
+      "t": 61.10026717185974,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 61.664565324783325,
+      "msg": "static tracks 12 (nearest 1.38 m), dynamic 0, align q 0.26"
+    },
+    {
+      "t": 62.83555579185486,
+      "msg": "obstacle idx 740-777: pass right offset -0.12 m, obstacle clearance 0.175 m (plan 0.292 m), wall clearance 0.658 m, feasible=False [rollout], speed cap 0.56"
+    },
+    {
+      "t": 63.92306184768677,
+      "msg": "static tracks 14 (nearest 1.21 m), dynamic 0, align q 0.58"
+    },
+    {
+      "t": 66.18737721443176,
+      "msg": "static tracks 20 (nearest 0.69 m), dynamic 1, align q 0.20"
+    },
+    {
+      "t": 66.92299485206604,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 67.42388105392456,
+      "msg": "lap 1: 67.42 s, max |lateral error| 0.525 m"
+    },
+    {
+      "t": 67.7532057762146,
+      "msg": "obstacle idx 788-38: pass left offset +0.56 m, obstacle clearance 0.179 m (plan 0.028 m), wall clearance 0.050 m, feasible=False [rollout], speed cap 0.56"
+    },
+    {
+      "t": 68.59368848800659,
+      "msg": "static tracks 17 (nearest 0.50 m), dynamic 3, align q 0.17"
+    },
+    {
+      "t": 69.82327556610107,
+      "msg": "REJOIN: lateral error 0.357 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 70.59796166419983,
+      "msg": "static tracks 15 (nearest 0.33 m), dynamic 0, align q 0.14"
+    },
+    {
+      "t": 72.32469916343689,
+      "msg": "REJOIN: back on the path at 0.144 m after 2.5 s"
+    },
+    {
+      "t": 72.89545178413391,
+      "msg": "static tracks 18 (nearest 0.65 m), dynamic 0, align q 0.41"
+    },
+    {
+      "t": 75.4133198261261,
+      "msg": "static tracks 19 (nearest 0.98 m), dynamic 0, align q 0.14"
+    },
+    {
+      "t": 77.9544928073883,
+      "msg": "static tracks 14 (nearest 1.50 m), dynamic 0, align q 0.65"
+    },
+    {
+      "t": 79.81172180175781,
+      "msg": "dynamic track 74 (obstacle-sized): clearance 0.225 m at t+2.00 s -> follow"
+    },
+    {
+      "t": 80.18720889091492,
+      "msg": "static tracks 13 (nearest 1.67 m), dynamic 1, align q 0.49"
+    },
+    {
+      "t": 82.58222937583923,
+      "msg": "static tracks 16 (nearest 1.00 m), dynamic 0, align q 0.27"
+    },
+    {
+      "t": 83.52879190444946,
+      "msg": "REJOIN: lateral error -0.352 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 84.90597653388977,
+      "msg": "static tracks 15 (nearest 0.77 m), dynamic 1, align q 0.31"
+    },
+    {
+      "t": 86.30345797538757,
+      "msg": "dynamic track 99 (obstacle-sized): clearance 0.304 m at t+0.50 s -> slow"
+    },
+    {
+      "t": 87.37076783180237,
+      "msg": "static tracks 17 (nearest 0.18 m), dynamic 2, align q 0.01"
+    },
+    {
+      "t": 87.42998194694519,
+      "msg": "REJOIN: back on the path at -0.137 m after 3.9 s"
+    },
+    {
+      "t": 87.93321013450623,
+      "msg": "dynamic track 107 (obstacle-sized): clearance -0.036 m at t+1.25 s -> follow"
+    },
+    {
+      "t": 90.52662825584412,
+      "msg": "static tracks 16 (nearest 0.71 m), dynamic 0, align q 0.31"
+    },
+    {
+      "t": 92.73585367202759,
+      "msg": "static tracks 13 (nearest 1.14 m), dynamic 0, align q 0.24"
+    },
+    {
+      "t": 93.13248467445374,
+      "msg": "REJOIN: lateral error -0.358 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 95.19665193557739,
+      "msg": "static tracks 14 (nearest 0.84 m), dynamic 1, align q 0.39"
+    },
+    {
+      "t": 95.5333559513092,
+      "msg": "REJOIN: back on the path at -0.134 m after 2.4 s"
+    },
+    {
+      "t": 96.06701445579529,
+      "msg": "dynamic track 94 (obstacle-sized): clearance 0.040 m at t+2.00 s -> stop"
+    },
+    {
+      "t": 97.52576804161072,
+      "msg": "static tracks 14 (nearest 0.70 m), dynamic 0, align q 0.24"
+    },
+    {
+      "t": 98.47024703025818,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 99.07500958442688,
+      "msg": "obstacle idx 199-217: pass right offset -1.14 m, obstacle clearance 0.213 m (plan 0.299 m), wall clearance 0.050 m, feasible=True [rollout], speed cap 0.61"
+    },
+    {
+      "t": 99.33509516716003,
+      "msg": "REJOIN: lateral error -0.374 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 99.74087762832642,
+      "msg": "static tracks 14 (nearest 0.61 m), dynamic 0, align q 0.15"
+    },
+    {
+      "t": 101.98106241226196,
+      "msg": "static tracks 15 (nearest 1.34 m), dynamic 1, align q 0.05"
+    },
+    {
+      "t": 103.23618412017822,
+      "msg": "REJOIN: back on the path at -0.145 m after 3.9 s"
+    },
+    {
+      "t": 104.00866460800171,
+      "msg": "static tracks 15 (nearest 1.15 m), dynamic 0, align q 0.45"
+    },
+    {
+      "t": 106.12590909004211,
+      "msg": "static tracks 16 (nearest 0.64 m), dynamic 4, align q 0.20"
+    },
+    {
+      "t": 107.5929217338562,
+      "msg": "dynamic track 141 (obstacle-sized): clearance 0.222 m at t+0.00 s -> slow"
+    },
+    {
+      "t": 108.27505564689636,
+      "msg": "static tracks 12 (nearest 1.65 m), dynamic 2, align q 0.14"
+    },
+    {
+      "t": 109.43840909004211,
+      "msg": "dynamic track 136 (rival-sized): clearance -0.145 m at t+1.50 s -> stop"
+    },
+    {
+      "t": 110.75606536865234,
+      "msg": "static tracks 12 (nearest 1.55 m), dynamic 0, align q 0.28"
+    },
+    {
+      "t": 110.76833963394165,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 111.67977714538574,
+      "msg": "obstacle idx 290-296: pass left offset +0.16 m, obstacle clearance 0.009 m (plan 0.221 m), wall clearance 0.000 m, feasible=False [rollout], speed cap 0.31"
+    },
+    {
+      "t": 113.2813150882721,
+      "msg": "static tracks 11 (nearest 0.73 m), dynamic 0, align q 0.31"
+    },
+    {
+      "t": 115.38459181785583,
+      "msg": "static tracks 12 (nearest 0.67 m), dynamic 0, align q 0.25"
+    },
+    {
+      "t": 116.64096522331238,
+      "msg": "REJOIN: lateral error 0.373 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 116.99310827255249,
+      "msg": "dynamic track 182 (rival-sized): clearance -0.318 m at t+0.00 s -> follow"
+    },
+    {
+      "t": 117.7065851688385,
+      "msg": "static tracks 11 (nearest 1.95 m), dynamic 2, align q 0.10"
+    },
+    {
+      "t": 118.03862357139587,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 118.04092192649841,
+      "msg": "dynamic track 182 (rival-sized): clearance -0.194 m at t+0.75 s -> follow"
+    },
+    {
+      "t": 118.57002139091492,
+      "msg": "obstacle idx 350-356: pass right offset -0.97 m, obstacle clearance 0.620 m (plan 0.636 m), wall clearance 0.000 m, feasible=False [rollout], speed cap 0.80"
+    },
+    {
+      "t": 120.01656651496887,
+      "msg": "static tracks 13 (nearest 1.09 m), dynamic 0, align q 0.23"
+    },
+    {
+      "t": 120.54412508010864,
+      "msg": "REJOIN: back on the path at 0.140 m after 3.9 s"
+    },
+    {
+      "t": 121.4430947303772,
+      "msg": "REJOIN: lateral error -0.360 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 122.4906804561615,
+      "msg": "static tracks 12 (nearest 0.87 m), dynamic 0, align q 0.32"
+    },
+    {
+      "t": 124.49075698852539,
+      "msg": "static tracks 12 (nearest 0.10 m), dynamic 0, align q 0.07"
+    },
+    {
+      "t": 126.20149302482605,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 126.85571122169495,
+      "msg": "obstacle idx 347-396: pass left offset +0.16 m, obstacle clearance 0.055 m (plan 0.030 m), wall clearance 0.000 m, feasible=False [rollout], speed cap 0.38"
+    },
+    {
+      "t": 126.9162323474884,
+      "msg": "static tracks 13 (nearest 1.03 m), dynamic 0, align q 0.19"
+    },
+    {
+      "t": 126.94668126106262,
+      "msg": "REJOIN: back on the path at -0.138 m after 5.5 s"
+    },
+    {
+      "t": 129.29595732688904,
+      "msg": "static tracks 12 (nearest 0.62 m), dynamic 2, align q 0.19"
+    },
+    {
+      "t": 130.78407311439514,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 130.78594088554382,
+      "msg": "dynamic track 208 (obstacle-sized): clearance 0.263 m at t+1.00 s -> follow"
+    },
+    {
+      "t": 130.94682574272156,
+      "msg": "REJOIN: lateral error -0.371 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 131.7656376361847,
+      "msg": "static tracks 17 (nearest 0.53 m), dynamic 0, align q 0.14"
+    },
+    {
+      "t": 133.17934250831604,
+      "msg": "obstacle idx 385-433: pass right offset -0.04 m, obstacle clearance 0.003 m (plan 0.009 m), wall clearance 0.000 m, feasible=False [rollout], speed cap 0.30"
+    },
+    {
+      "t": 133.64831399917603,
+      "msg": "REJOIN: back on the path at -0.131 m after 2.7 s"
+    },
+    {
+      "t": 134.23256397247314,
+      "msg": "dynamic track 218 (rival-sized): clearance -0.188 m at t+0.25 s -> stop"
+    },
+    {
+      "t": 134.28879499435425,
+      "msg": "static tracks 12 (nearest 0.45 m), dynamic 1, align q 0.35"
+    },
+    {
+      "t": 136.51239132881165,
+      "msg": "static tracks 12 (nearest 0.35 m), dynamic 0, align q 0.12"
+    },
+    {
+      "t": 138.9389100074768,
+      "msg": "static tracks 13 (nearest 0.24 m), dynamic 0, align q 0.13"
+    },
+    {
+      "t": 141.6729052066803,
+      "msg": "static tracks 13 (nearest 0.42 m), dynamic 0, align q 0.27"
+    },
+    {
+      "t": 143.75658869743347,
+      "msg": "static tracks 12 (nearest 0.89 m), dynamic 1, align q 0.17"
+    },
+    {
+      "t": 144.3186058998108,
+      "msg": "dynamic track 237 (rival-sized): clearance 0.254 m at t+2.00 s -> follow"
+    },
+    {
+      "t": 144.75235509872437,
+      "msg": "REJOIN: lateral error 0.364 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 146.16918182373047,
+      "msg": "dynamic track 242 (rival-sized): clearance 0.055 m at t+0.50 s -> follow"
+    },
+    {
+      "t": 146.2186131477356,
+      "msg": "static tracks 10 (nearest 1.40 m), dynamic 2, align q 0.20"
+    },
+    {
+      "t": 146.232488155365,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 146.56109738349915,
+      "msg": "obstacle idx 488-494: pass right offset -0.43 m, obstacle clearance 0.905 m (plan 0.402 m), wall clearance 0.000 m, feasible=False [rollout], speed cap 0.80"
+    },
+    {
+      "t": 147.4176516532898,
+      "msg": "dynamic track 246 (rival-sized): clearance 0.174 m at t+0.75 s -> stop"
+    },
+    {
+      "t": 148.3428440093994,
+      "msg": "static tracks 14 (nearest 0.52 m), dynamic 0, align q 0.42"
+    },
+    {
+      "t": 149.15455961227417,
+      "msg": "REJOIN: back on the path at 0.148 m after 4.4 s"
+    },
+    {
+      "t": 150.24024105072021,
+      "msg": "dynamic track 259 (rival-sized): clearance -0.703 m at t+1.50 s -> stop"
+    },
+    {
+      "t": 150.93899416923523,
+      "msg": "static tracks 12 (nearest 1.15 m), dynamic 0, align q 0.12"
+    },
+    {
+      "t": 150.94929432868958,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 151.52683782577515,
+      "msg": "obstacle idx 482-505: pass left offset +0.36 m, obstacle clearance 0.121 m (plan 0.326 m), wall clearance 0.000 m, feasible=False [rollout], speed cap 0.48"
+    },
+    {
+      "t": 152.08139657974243,
+      "msg": "dynamic track 288 (obstacle-sized): clearance 0.285 m at t+1.00 s -> slow"
+    },
+    {
+      "t": 153.2081015110016,
+      "msg": "static tracks 15 (nearest 0.85 m), dynamic 0, align q 0.73"
+    },
+    {
+      "t": 153.22907662391663,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 153.97669649124146,
+      "msg": "obstacle idx 509-527: pass right offset -0.64 m, obstacle clearance 0.015 m (plan 0.331 m), wall clearance 0.000 m, feasible=False [rollout], speed cap 0.32"
+    },
+    {
+      "t": 154.69684433937073,
+      "msg": "dynamic track 298 (rival-sized): clearance -0.336 m at t+0.75 s -> stop"
+    },
+    {
+      "t": 155.70456171035767,
+      "msg": "static tracks 18 (nearest 0.13 m), dynamic 0, align q 0.57"
+    },
+    {
+      "t": 158.33587670326233,
+      "msg": "static tracks 15 (nearest 0.53 m), dynamic 3, align q 0.15"
+    },
+    {
+      "t": 159.2648687362671,
+      "msg": "dynamic track 306 (rival-sized): clearance 0.274 m at t+0.00 s -> slow"
+    },
+    {
+      "t": 160.66755390167236,
+      "msg": "static tracks 16 (nearest 0.52 m), dynamic 1, align q 0.18"
+    },
+    {
+      "t": 160.86955189704895,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 161.43904972076416,
+      "msg": "obstacle idx 545-571: pass right offset -0.64 m, obstacle clearance 0.142 m (plan 0.334 m), wall clearance 0.150 m, feasible=False [rollout], speed cap 0.51"
+    },
+    {
+      "t": 161.71399784088135,
+      "msg": "dynamic track 310 (obstacle-sized): clearance 0.155 m at t+0.00 s -> stop"
+    },
+    {
+      "t": 162.93487787246704,
+      "msg": "static tracks 15 (nearest 0.59 m), dynamic 0, align q 0.46"
+    },
+    {
+      "t": 163.16540718078613,
+      "msg": "REJOIN: lateral error -0.359 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 165.143292427063,
+      "msg": "static tracks 17 (nearest 0.70 m), dynamic 0, align q 0.24"
+    },
+    {
+      "t": 166.25088548660278,
+      "msg": "dynamic track 317 (rival-sized): clearance -0.526 m at t+2.00 s -> stop"
+    },
+    {
+      "t": 167.40342259407043,
+      "msg": "static tracks 17 (nearest 0.30 m), dynamic 1, align q 0.25"
+    },
+    {
+      "t": 169.26177334785461,
+      "msg": "REJOIN: back on the path at -0.124 m after 6.1 s"
+    },
+    {
+      "t": 169.60555624961853,
+      "msg": "static tracks 21 (nearest 0.71 m), dynamic 0, align q 0.41"
+    },
+    {
+      "t": 172.32090640068054,
+      "msg": "static tracks 16 (nearest 0.48 m), dynamic 1, align q 0.20"
+    },
+    {
+      "t": 173.0986077785492,
+      "msg": "dynamic track 324 (rival-sized): clearance 0.023 m at t+2.00 s -> stop"
+    },
+    {
+      "t": 174.5377504825592,
+      "msg": "static tracks 15 (nearest 0.18 m), dynamic 1, align q 0.20"
+    },
+    {
+      "t": 175.4571397304535,
+      "msg": "dynamic track 329 (rival-sized): clearance 0.211 m at t+1.75 s -> follow"
+    },
+    {
+      "t": 175.76427388191223,
+      "msg": "REJOIN: lateral error -0.362 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 176.81518507003784,
+      "msg": "static tracks 13 (nearest 0.46 m), dynamic 1, align q 0.11"
+    },
+    {
+      "t": 178.96785640716553,
+      "msg": "static tracks 14 (nearest 0.87 m), dynamic 0, align q 0.09"
+    },
+    {
+      "t": 179.36538004875183,
+      "msg": "REJOIN: back on the path at -0.134 m after 3.6 s"
+    },
+    {
+      "t": 181.24304628372192,
+      "msg": "static tracks 11 (nearest 1.12 m), dynamic 1, align q 0.17"
+    },
+    {
+      "t": 181.4387664794922,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 181.97308921813965,
+      "msg": "obstacle idx 671-678: pass right offset -0.72 m, obstacle clearance 0.011 m (plan 0.413 m), wall clearance 0.206 m, feasible=False [rollout], speed cap 0.32"
+    },
+    {
+      "t": 181.97467303276062,
+      "msg": "dynamic track 349 (unknown): clearance -0.018 m at t+0.25 s -> stop"
+    },
+    {
+      "t": 182.04517912864685,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 182.46696209907532,
+      "msg": "obstacle idx 673-686: pass left offset +0.52 m, obstacle clearance 0.028 m (plan 0.326 m), wall clearance 0.200 m, feasible=False [rollout], speed cap 0.34"
+    },
+    {
+      "t": 182.53468298912048,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 183.20359897613525,
+      "msg": "obstacle idx 666-694: pass left offset +0.40 m, obstacle clearance 0.050 m (plan 0.051 m), wall clearance 0.250 m, feasible=False [rollout], speed cap 0.37"
+    },
+    {
+      "t": 183.2599494457245,
+      "msg": "static tracks 10 (nearest 0.66 m), dynamic 2, align q 0.53"
+    },
+    {
+      "t": 185.28710794448853,
+      "msg": "static tracks 9 (nearest 1.39 m), dynamic 1, align q 0.59"
+    },
+    {
+      "t": 185.57120776176453,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 186.300359249115,
+      "msg": "obstacle idx 710-728: pass left offset +0.12 m, obstacle clearance 0.335 m (plan 0.328 m), wall clearance 0.696 m, feasible=True [rollout], speed cap 0.79"
+    },
+    {
+      "t": 187.4358777999878,
+      "msg": "static tracks 11 (nearest 1.66 m), dynamic 1, align q 0.15"
+    },
+    {
+      "t": 187.854309797287,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 187.8560528755188,
+      "msg": "dynamic track 366 (rival-sized): clearance 0.344 m at t+0.00 s -> follow"
+    },
+    {
+      "t": 188.1695635318756,
+      "msg": "REJOIN: lateral error 0.372 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 188.34140372276306,
+      "msg": "obstacle idx 719-770: pass left offset +0.56 m, obstacle clearance 0.344 m (plan 0.333 m), wall clearance 0.250 m, feasible=True [rollout], speed cap 0.80"
+    },
+    {
+      "t": 189.53421425819397,
+      "msg": "static tracks 12 (nearest 1.03 m), dynamic 1, align q 0.17"
+    },
+    {
+      "t": 190.39995884895325,
+      "msg": "REJOIN: back on the path at 0.138 m after 2.2 s"
+    },
+    {
+      "t": 191.10730123519897,
+      "msg": "dynamic track 377 (rival-sized): clearance 0.162 m at t+0.00 s -> stop"
+    },
+    {
+      "t": 191.89328622817993,
+      "msg": "static tracks 12 (nearest 0.42 m), dynamic 0, align q 0.53"
+    },
+    {
+      "t": 192.6703655719757,
+      "msg": "REJOIN: lateral error -0.367 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 194.03043866157532,
+      "msg": "static tracks 16 (nearest 0.25 m), dynamic 0, align q 0.15"
+    },
+    {
+      "t": 196.07298731803894,
+      "msg": "REJOIN: back on the path at -0.125 m after 3.4 s"
+    },
+    {
+      "t": 197.24199724197388,
+      "msg": "dynamic track 387 (rival-sized): clearance -0.088 m at t+2.00 s -> stop"
+    },
+    {
+      "t": 197.30605125427246,
+      "msg": "static tracks 12 (nearest 0.40 m), dynamic 1, align q 0.40"
+    },
+    {
+      "t": 198.47333645820618,
+      "msg": "REJOIN: lateral error 0.365 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 199.41656184196472,
+      "msg": "static tracks 12 (nearest 0.62 m), dynamic 0, align q 0.10"
+    },
+    {
+      "t": 201.93511414527893,
+      "msg": "static tracks 13 (nearest 0.74 m), dynamic 3, align q 0.24"
+    },
+    {
+      "t": 202.67423486709595,
+      "msg": "REJOIN: back on the path at 0.138 m after 4.2 s"
+    },
+    {
+      "t": 203.37681221961975,
+      "msg": "plan is 1.50 s old, past the 1.50 s stop threshold, holding"
+    },
+    {
+      "t": 203.67691612243652,
+      "msg": "dynamic track 401 (rival-sized): clearance 0.323 m at t+1.75 s -> slow"
+    },
+    {
+      "t": 204.06944274902344,
+      "msg": "static tracks 13 (nearest 1.06 m), dynamic 0, align q 0.24"
+    },
+    {
+      "t": 205.57575106620789,
+      "msg": "REJOIN: lateral error -0.350 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 206.25536060333252,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 206.31076049804688,
+      "msg": "static tracks 13 (nearest 1.64 m), dynamic 1, align q 0.21"
+    },
+    {
+      "t": 206.48780846595764,
+      "msg": "lap 2: 139.05 s, max |lateral error| 0.663 m"
+    },
+    {
+      "t": 206.92110872268677,
+      "msg": "obstacle idx 16-48: pass left offset +0.51 m, obstacle clearance 0.324 m (plan 0.304 m), wall clearance 0.071 m, feasible=True [rollout], speed cap 0.78"
+    },
+    {
+      "t": 207.47650837898254,
+      "msg": "REJOIN: back on the path at -0.141 m after 1.9 s"
+    },
+    {
+      "t": 207.94149088859558,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 207.94282245635986,
+      "msg": "dynamic track 422 (rival-sized): clearance 0.093 m at t+0.25 s -> follow"
+    },
+    {
+      "t": 208.3317425251007,
+      "msg": "obstacle idx 36-53: pass left offset +0.51 m, obstacle clearance 0.341 m (plan 0.343 m), wall clearance 0.050 m, feasible=True [rollout], speed cap 0.80"
+    },
+    {
+      "t": 208.38330364227295,
+      "msg": "static tracks 11 (nearest 1.99 m), dynamic 2, align q 0.24"
+    },
+    {
+      "t": 208.72956943511963,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 209.1859097480774,
+      "msg": "obstacle idx 30-43: pass right offset -0.64 m, obstacle clearance 0.018 m (plan 0.045 m), wall clearance 0.100 m, feasible=False [rollout], speed cap 0.33"
+    },
+    {
+      "t": 209.2649748325348,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 209.2674102783203,
+      "msg": "dynamic track 432 (rival-sized): clearance -0.125 m at t+2.00 s -> follow"
+    },
+    {
+      "t": 210.21086192131042,
+      "msg": "obstacle idx 64-79: pass left offset +0.28 m, obstacle clearance 0.349 m (plan 0.349 m), wall clearance 0.400 m, feasible=True [rollout], speed cap 0.80"
+    },
+    {
+      "t": 210.6157283782959,
+      "msg": "static tracks 14 (nearest 1.99 m), dynamic 1, align q 0.11"
+    },
+    {
+      "t": 210.84141945838928,
+      "msg": "dynamic track 422 (rival-sized): clearance 0.307 m at t+1.00 s -> follow"
+    },
+    {
+      "t": 210.92036700248718,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 211.35670113563538,
+      "msg": "obstacle idx 92-95: pass left offset +0.28 m, obstacle clearance 0.330 m (plan 0.327 m), wall clearance 0.350 m, feasible=True [rollout], speed cap 0.79"
+    },
+    {
+      "t": 212.00281071662903,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 212.00538063049316,
+      "msg": "dynamic track 422 (rival-sized): clearance 0.133 m at t+0.75 s -> follow"
+    },
+    {
+      "t": 212.82787680625916,
+      "msg": "obstacle idx 74-91: pass right offset -0.04 m, obstacle clearance 0.356 m (plan 0.353 m), wall clearance 0.492 m, feasible=True [rollout], speed cap 0.80"
+    },
+    {
+      "t": 212.89083313941956,
+      "msg": "static tracks 13 (nearest 1.56 m), dynamic 0, align q 0.41"
+    },
+    {
+      "t": 213.12230896949768,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 214.9669554233551,
+      "msg": "static tracks 10 (nearest 1.76 m), dynamic 0, align q 0.10"
+    },
+    {
+      "t": 217.06668829917908,
+      "msg": "static tracks 9 (nearest 2.04 m), dynamic 0, align q 0.10"
+    },
+    {
+      "t": 218.25654768943787,
+      "msg": "obstacle idx 184-191: pass right offset -0.82 m, obstacle clearance 0.823 m (plan 0.751 m), wall clearance 0.200 m, feasible=True [rollout], speed cap 0.80"
+    },
+    {
+      "t": 219.25996232032776,
+      "msg": "static tracks 9 (nearest 1.27 m), dynamic 0, align q 0.16"
+    },
+    {
+      "t": 220.38091921806335,
+      "msg": "REJOIN: lateral error -0.358 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 221.02721691131592,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 221.43537163734436,
+      "msg": "static tracks 7 (nearest 1.59 m), dynamic 1, align q 0.26"
+    },
+    {
+      "t": 222.6831088066101,
+      "msg": "obstacle idx 176-202: pass right offset -0.92 m, obstacle clearance 0.006 m (plan 0.063 m), wall clearance 0.100 m, feasible=False [rollout], speed cap 0.31"
+    },
+    {
+      "t": 222.68439841270447,
+      "msg": "dynamic track 446 (rival-sized): clearance -0.339 m at t+0.75 s -> stop"
+    },
+    {
+      "t": 223.46095061302185,
+      "msg": "static tracks 8 (nearest 0.83 m), dynamic 2, align q 0.37"
+    },
+    {
+      "t": 223.782719373703,
+      "msg": "REJOIN: back on the path at -0.122 m after 3.4 s"
+    },
+    {
+      "t": 224.5021116733551,
+      "msg": "dynamic track 446 (unknown): clearance 0.234 m at t+0.25 s -> slow"
+    },
+    {
+      "t": 225.71189498901367,
+      "msg": "static tracks 7 (nearest 0.33 m), dynamic 0, align q 0.28"
+    },
+    {
+      "t": 227.96166825294495,
+      "msg": "static tracks 7 (nearest 1.10 m), dynamic 0, align q 0.11"
+    },
+    {
+      "t": 230.3785080909729,
+      "msg": "static tracks 9 (nearest 0.71 m), dynamic 0, align q 0.32"
+    },
+    {
+      "t": 230.86911368370056,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 231.6941134929657,
+      "msg": "obstacle idx 233-238: pass left offset +0.00 m, obstacle clearance 0.009 m (plan 0.024 m), wall clearance 0.250 m, feasible=False [rollout], speed cap 0.31"
+    },
+    {
+      "t": 231.69412279129028,
+      "msg": "obstacle idx 261-274: pass right offset -0.28 m, obstacle clearance 0.190 m (plan 0.190 m), wall clearance 0.141 m, feasible=False [rollout], speed cap 0.58"
+    },
+    {
+      "t": 232.09644293785095,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 232.53655672073364,
+      "msg": "obstacle idx 274-294: pass left offset +0.63 m, obstacle clearance 0.019 m (plan 0.253 m), wall clearance 0.000 m, feasible=False [rollout], speed cap 0.33"
+    },
+    {
+      "t": 232.5946455001831,
+      "msg": "static tracks 12 (nearest 1.36 m), dynamic 1, align q 0.11"
+    },
+    {
+      "t": 233.42108821868896,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 233.74962782859802,
+      "msg": "obstacle idx 270-287: pass left offset +0.08 m, obstacle clearance 0.064 m (plan 0.039 m), wall clearance 0.000 m, feasible=False [rollout], speed cap 0.39"
+    },
+    {
+      "t": 234.07684993743896,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 234.07911348342896,
+      "msg": "dynamic track 493 (rival-sized): clearance 0.136 m at t+0.00 s -> follow"
+    },
+    {
+      "t": 234.98668360710144,
+      "msg": "obstacle idx 300-303: pass right offset -0.12 m, obstacle clearance 0.481 m (plan 0.292 m), wall clearance 0.000 m, feasible=False [rollout], speed cap 0.80"
+    },
+    {
+      "t": 234.98671007156372,
+      "msg": "obstacle idx 336-339: pass left offset +0.00 m, obstacle clearance 0.481 m (plan 0.172 m), wall clearance 0.000 m, feasible=False [rollout], speed cap 0.80"
+    },
+    {
+      "t": 235.04267859458923,
+      "msg": "static tracks 10 (nearest 1.64 m), dynamic 1, align q 0.51"
+    },
+    {
+      "t": 235.43716287612915,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 236.38078689575195,
+      "msg": "obstacle idx 302-321: pass left offset +0.68 m, obstacle clearance 0.012 m (plan 0.343 m), wall clearance 0.000 m, feasible=False [rollout], speed cap 0.32"
+    },
+    {
+      "t": 237.0723204612732,
+      "msg": "static tracks 10 (nearest 0.74 m), dynamic 1, align q 0.47"
+    },
+    {
+      "t": 238.00504088401794,
+      "msg": "REJOIN: lateral error 0.356 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 238.0318636894226,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 238.03356409072876,
+      "msg": "dynamic track 505 (obstacle-sized): clearance -0.066 m at t+0.50 s -> follow"
+    },
+    {
+      "t": 238.4472119808197,
+      "msg": "obstacle idx 324-325: pass left offset +0.56 m, obstacle clearance 0.647 m (plan 0.324 m), wall clearance 0.000 m, feasible=False [rollout], speed cap 0.80"
+    },
+    {
+      "t": 239.36360049247742,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 239.41972398757935,
+      "msg": "static tracks 11 (nearest 1.09 m), dynamic 0, align q 0.16"
+    },
+    {
+      "t": 239.8780379295349,
+      "msg": "obstacle idx 349-356: pass right offset -0.97 m, obstacle clearance 0.905 m (plan 0.374 m), wall clearance 0.000 m, feasible=False [rollout], speed cap 0.80"
+    },
+    {
+      "t": 241.88931441307068,
+      "msg": "REJOIN: back on the path at 0.146 m after 3.9 s"
+    },
+    {
+      "t": 241.98009395599365,
+      "msg": "static tracks 12 (nearest 1.43 m), dynamic 2, align q 0.28"
+    },
+    {
+      "t": 241.98971724510193,
+      "msg": "lookahead target at idx 331 sits in a wall cell, falling back to the global path point"
+    },
+    {
+      "t": 243.9907464981079,
+      "msg": "REJOIN: lateral error -0.372 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 244.0973904132843,
+      "msg": "static tracks 13 (nearest 1.14 m), dynamic 0, align q 0.27"
+    },
+    {
+      "t": 246.22147154808044,
+      "msg": "static tracks 11 (nearest 1.03 m), dynamic 1, align q 0.16"
+    },
+    {
+      "t": 246.76803040504456,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 247.3166642189026,
+      "msg": "obstacle idx 349-398: pass left offset +0.16 m, obstacle clearance 0.008 m (plan 0.038 m), wall clearance 0.050 m, feasible=False [rollout], speed cap 0.31"
+    },
+    {
+      "t": 247.31830835342407,
+      "msg": "dynamic track 512 (rival-sized): clearance 0.343 m at t+0.00 s -> slow"
+    },
+    {
+      "t": 247.99186205863953,
+      "msg": "REJOIN: back on the path at -0.141 m after 4.0 s"
+    },
+    {
+      "t": 248.2639982700348,
+      "msg": "static tracks 10 (nearest 1.15 m), dynamic 3, align q 0.25"
+    },
+    {
+      "t": 250.39963245391846,
+      "msg": "REJOIN: lateral error 0.361 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 250.4046666622162,
+      "msg": "static tracks 12 (nearest 1.46 m), dynamic 1, align q 0.15"
+    },
+    {
+      "t": 251.4405505657196,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 252.46517848968506,
+      "msg": "obstacle idx 400-408: pass left offset +0.00 m, obstacle clearance 0.670 m (plan 0.187 m), wall clearance 0.000 m, feasible=False [rollout], speed cap 0.80"
+    },
+    {
+      "t": 252.4651870727539,
+      "msg": "obstacle idx 437-440: pass right offset -0.12 m, obstacle clearance 0.670 m (plan 0.307 m), wall clearance 0.000 m, feasible=False [rollout], speed cap 0.80"
+    },
+    {
+      "t": 252.51839065551758,
+      "msg": "static tracks 13 (nearest 0.80 m), dynamic 1, align q 0.17"
+    },
+    {
+      "t": 252.793066740036,
+      "msg": "REJOIN: back on the path at 0.142 m after 2.4 s"
+    },
+    {
+      "t": 254.5231373310089,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 254.52532863616943,
+      "msg": "dynamic track 545 (rival-sized): clearance 0.213 m at t+0.00 s -> follow"
+    },
+    {
+      "t": 254.58359718322754,
+      "msg": "static tracks 11 (nearest 0.81 m), dynamic 1, align q 0.06"
+    },
+    {
+      "t": 255.25513768196106,
+      "msg": "obstacle idx 406-435: pass right offset -0.12 m, obstacle clearance 0.011 m (plan 0.036 m), wall clearance 0.000 m, feasible=False [rollout], speed cap 0.32"
+    },
+    {
+      "t": 255.33782720565796,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 255.33868622779846,
+      "msg": "dynamic track 545 (rival-sized): clearance -0.355 m at t+1.75 s -> follow"
+    },
+    {
+      "t": 256.23501443862915,
+      "msg": "obstacle idx 448-477: pass left offset +0.16 m, obstacle clearance 0.066 m (plan 0.039 m), wall clearance 0.000 m, feasible=False [rollout], speed cap 0.40"
+    },
+    {
+      "t": 256.76894903182983,
+      "msg": "static tracks 12 (nearest 0.95 m), dynamic 1, align q 0.28"
+    },
+    {
+      "t": 257.3010323047638,
+      "msg": "dynamic track 572 (rival-sized): clearance -0.356 m at t+1.25 s -> stop"
+    },
+    {
+      "t": 258.83815932273865,
+      "msg": "static tracks 10 (nearest 2.12 m), dynamic 1, align q 0.13"
+    },
+    {
+      "t": 258.996057510376,
+      "msg": "REJOIN: lateral error 0.359 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 259.2161452770233,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 259.72400546073914,
+      "msg": "obstacle idx 444-474: pass left offset +0.67 m, obstacle clearance 0.262 m (plan 0.354 m), wall clearance 0.000 m, feasible=False [rollout], speed cap 0.69"
+    },
+    {
+      "t": 260.8505961894989,
+      "msg": "static tracks 12 (nearest 0.39 m), dynamic 1, align q 0.20"
+    },
+    {
+      "t": 261.89799427986145,
+      "msg": "REJOIN: back on the path at 0.127 m after 2.9 s"
+    },
+    {
+      "t": 262.883492231369,
+      "msg": "static tracks 12 (nearest 0.86 m), dynamic 2, align q 0.61"
+    },
+    {
+      "t": 263.43650460243225,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 264.39974570274353,
+      "msg": "obstacle idx 479-507: pass left offset +0.44 m, obstacle clearance 0.087 m (plan 0.110 m), wall clearance 0.000 m, feasible=False [rollout], speed cap 0.43"
+    },
+    {
+      "t": 264.97729325294495,
+      "msg": "static tracks 13 (nearest 0.36 m), dynamic 4, align q 0.68"
+    },
+    {
+      "t": 265.82231855392456,
+      "msg": "dynamic track 609 (rival-sized): clearance 0.313 m at t+2.00 s -> slow"
+    },
+    {
+      "t": 266.3982357978821,
+      "msg": "REJOIN: lateral error 0.356 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 268.20298075675964,
+      "msg": "plan is 1.53 s old, past the 1.50 s stop threshold, holding"
+    },
+    {
+      "t": 268.3414487838745,
+      "msg": "static tracks 13 (nearest 0.36 m), dynamic 0, align q 0.27"
+    },
+    {
+      "t": 269.90231347084045,
+      "msg": "REJOIN: back on the path at 0.130 m after 3.5 s"
+    },
+    {
+      "t": 270.4729266166687,
+      "msg": "static tracks 16 (nearest 0.64 m), dynamic 1, align q 0.67"
+    },
+    {
+      "t": 272.10178661346436,
+      "msg": "REJOIN: lateral error -0.385 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 272.78418016433716,
+      "msg": "static tracks 15 (nearest 0.61 m), dynamic 1, align q 0.14"
+    },
+    {
+      "t": 275.37039160728455,
+      "msg": "static tracks 14 (nearest 0.25 m), dynamic 1, align q 0.38"
+    },
+    {
+      "t": 276.0032112598419,
+      "msg": "REJOIN: back on the path at -0.135 m after 3.9 s"
+    },
+    {
+      "t": 276.2716131210327,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 276.8363401889801,
+      "msg": "dynamic track 633 (rival-sized): clearance -0.004 m at t+0.50 s -> stop"
+    },
+    {
+      "t": 278.0567708015442,
+      "msg": "static tracks 18 (nearest 0.83 m), dynamic 0, align q 0.09"
+    },
+    {
+      "t": 279.4430961608887,
+      "msg": "obstacle idx 560-570: pass right offset -0.96 m, obstacle clearance 0.114 m (plan 0.641 m), wall clearance 0.150 m, feasible=False [rollout], speed cap 0.47"
+    },
+    {
+      "t": 279.5401737689972,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 279.54092836380005,
+      "msg": "dynamic track 648 (rival-sized): clearance -0.241 m at t+1.50 s -> follow"
+    },
+    {
+      "t": 279.94065952301025,
+      "msg": "obstacle idx 565-588: pass right offset -1.02 m, obstacle clearance 0.076 m (plan 0.671 m), wall clearance 0.150 m, feasible=False [rollout], speed cap 0.41"
+    },
+    {
+      "t": 280.36924147605896,
+      "msg": "static tracks 18 (nearest 1.04 m), dynamic 1, align q 0.11"
+    },
+    {
+      "t": 281.5050947666168,
+      "msg": "REJOIN: lateral error -0.358 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 281.540203332901,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 281.5410566329956,
+      "msg": "dynamic track 648 (rival-sized): clearance -0.157 m at t+0.00 s -> follow"
+    },
+    {
+      "t": 282.16770577430725,
+      "msg": "obstacle idx 579-581: pass right offset -0.84 m, obstacle clearance 0.469 m (plan 0.792 m), wall clearance 0.361 m, feasible=True [rollout], speed cap 0.80"
+    },
+    {
+      "t": 282.56603598594666,
+      "msg": "static tracks 19 (nearest 0.82 m), dynamic 0, align q 0.14"
+    },
+    {
+      "t": 283.70553731918335,
+      "msg": "REJOIN: back on the path at -0.140 m after 2.2 s"
+    },
+    {
+      "t": 284.6247284412384,
+      "msg": "static tracks 17 (nearest 1.03 m), dynamic 1, align q 0.40"
+    },
+    {
+      "t": 286.462126493454,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 286.96871304512024,
+      "msg": "static tracks 19 (nearest 0.74 m), dynamic 1, align q 0.48"
+    },
+    {
+      "t": 288.32558274269104,
+      "msg": "obstacle idx 635-654: pass right offset -0.92 m, obstacle clearance 0.146 m (plan 0.078 m), wall clearance 0.100 m, feasible=False [rollout], speed cap 0.51"
+    },
+    {
+      "t": 289.2588322162628,
+      "msg": "static tracks 19 (nearest 0.27 m), dynamic 1, align q 0.46"
+    },
+    {
+      "t": 290.2084228992462,
+      "msg": "REJOIN: lateral error -0.353 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 291.3082559108734,
+      "msg": "static tracks 18 (nearest 0.47 m), dynamic 1, align q 0.28"
+    },
+    {
+      "t": 292.4515001773834,
+      "msg": "dynamic track 677 (obstacle-sized): clearance 0.173 m at t+2.00 s -> stop"
+    },
+    {
+      "t": 293.2766418457031,
+      "msg": "dynamic track 669 (obstacle-sized): clearance 0.295 m at t+1.00 s -> slow"
+    },
+    {
+      "t": 293.34482288360596,
+      "msg": "static tracks 15 (nearest 0.87 m), dynamic 2, align q 0.21"
+    },
+    {
+      "t": 294.613418340683,
+      "msg": "STUCK: no progress for 3.0 s, reversing 0.50 m steering left (attempt 2/3, 1.11 m clear behind from the map)"
+    },
+    {
+      "t": 295.31137681007385,
+      "msg": "dynamic track 669 (obstacle-sized): clearance 0.040 m at t+1.50 s -> stop"
+    },
+    {
+      "t": 295.37371921539307,
+      "msg": "static tracks 13 (nearest 1.16 m), dynamic 1, align q 0.30"
+    },
+    {
+      "t": 296.07407212257385,
+      "msg": "dynamic track 669 (obstacle-sized): clearance 0.033 m at t+1.75 s -> follow"
+    },
+    {
+      "t": 297.4873616695404,
+      "msg": "static tracks 13 (nearest 1.39 m), dynamic 2, align q 0.24"
+    },
+    {
+      "t": 297.7120990753174,
+      "msg": "reverse finished after 0.43 m, re-planning and restarting"
+    },
+    {
+      "t": 297.7121560573578,
+      "msg": "REJOIN: lateral error -0.664 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 298.00605630874634,
+      "msg": "dynamic track 682 (rival-sized): clearance 0.122 m at t+2.00 s -> stop"
+    },
+    {
+      "t": 299.5435426235199,
+      "msg": "static tracks 13 (nearest 2.21 m), dynamic 2, align q 0.15"
+    },
+    {
+      "t": 299.91155982017517,
+      "msg": "REJOIN: back on the path at -0.142 m after 2.2 s"
+    },
+    {
+      "t": 300.84787249565125,
+      "msg": "dynamic track 669 (rival-sized): clearance -0.029 m at t+2.00 s -> stop"
+    },
+    {
+      "t": 301.6130392551422,
+      "msg": "REJOIN: lateral error 0.371 m past the 0.35 m trigger, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 301.8364613056183,
+      "msg": "static tracks 10 (nearest 1.29 m), dynamic 2, align q 0.30"
+    },
+    {
+      "t": 302.5219786167145,
+      "msg": "dynamic track 693 (obstacle-sized): clearance 0.104 m at t+0.00 s -> stop"
+    },
+    {
+      "t": 303.4846968650818,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 303.4855453968048,
+      "msg": "dynamic track 693 (obstacle-sized): clearance -0.150 m at t+0.00 s -> follow"
+    },
+    {
+      "t": 303.94598841667175,
+      "msg": "obstacle idx 663-670: pass left offset +0.53 m, obstacle clearance 0.257 m (plan 0.357 m), wall clearance 0.050 m, feasible=True [rollout], speed cap 0.68"
+    },
+    {
+      "t": 303.9975206851959,
+      "msg": "static tracks 11 (nearest 1.34 m), dynamic 1, align q 0.46"
+    },
+    {
+      "t": 304.01429557800293,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 305.7843129634857,
+      "msg": "obstacle idx 665-721: pass right offset -0.80 m, obstacle clearance 0.010 m (plan 0.301 m), wall clearance 0.100 m, feasible=False [rollout], speed cap 0.31"
+    },
+    {
+      "t": 306.11486053466797,
+      "msg": "REJOIN: back on the path at 0.129 m after 4.5 s"
+    },
+    {
+      "t": 306.31193113327026,
+      "msg": "dynamic track 693 (obstacle-sized): clearance 0.040 m at t+0.00 s -> stop"
+    },
+    {
+      "t": 306.37816524505615,
+      "msg": "static tracks 11 (nearest 2.37 m), dynamic 2, align q 0.65"
+    },
+    {
+      "t": 307.9150948524475,
+      "msg": "plan is 1.60 s old, past the 1.50 s stop threshold, holding"
+    },
+    {
+      "t": 308.9124047756195,
+      "msg": "static tracks 7 (nearest 2.34 m), dynamic 2, align q 0.21"
+    },
+    {
+      "t": 308.92651176452637,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 310.03886556625366,
+      "msg": "obstacle idx 701-725: pass left offset +0.76 m, obstacle clearance 0.013 m (plan 0.067 m), wall clearance 0.050 m, feasible=False [rollout], speed cap 0.32"
+    },
+    {
+      "t": 310.04259061813354,
+      "msg": "dynamic track 706 (rival-sized): clearance -0.399 m at t+1.50 s -> stop"
+    },
+    {
+      "t": 310.7587983608246,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 310.9619982242584,
+      "msg": "static tracks 8 (nearest 1.47 m), dynamic 0, align q 0.40"
+    },
+    {
+      "t": 312.97980761528015,
+      "msg": "static tracks 6 (nearest 1.64 m), dynamic 0, align q 0.11"
+    },
+    {
+      "t": 315.02722120285034,
+      "msg": "static tracks 6 (nearest 2.33 m), dynamic 0, align q 0.12"
+    },
+    {
+      "t": 317.07996344566345,
+      "msg": "static tracks 6 (nearest 3.33 m), dynamic 0, align q 0.13"
+    },
+    {
+      "t": 317.7192485332489,
+      "msg": "lap 3: 111.24 s, max |lateral error| 0.860 m"
+    }
+  ],
+  "samples": 3175
+}

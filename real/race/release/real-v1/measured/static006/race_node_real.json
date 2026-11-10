@@ -1,0 +1,543 @@
+{
+  "model": "SIM",
+  "hostname": "wj-OMEN-by-HP-Gaming-Laptop-16-n0xxx",
+  "config": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_heading_20261110_1601/real/config/default_PRO.yaml",
+  "date": "2026-11-10T16:23:00",
+  "sim": true,
+  "mode": "q2",
+  "map_name": "sim_track",
+  "path_meta": {
+    "created": "2026-11-10T02:12:00",
+    "created_epoch": "1794244321",
+    "geometry_version": "cell-centres-v1",
+    "map_yaml": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_heading_20261110_1601/real/race/maps/sim_track/map.yaml",
+    "map_image": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_heading_20261110_1601/real/race/maps/sim_track/map.pgm",
+    "map_sha256": "3fdcd48b2dd7f081e9ab8cc951b525cd4c411102bbaf5984bd3344c3f769711c",
+    "map_yaml_sha256": "64b31b82d52d7692362b4f2052403f881615a268d531ae81f846a3a9ee1ad497",
+    "model": "PRO",
+    "hostname": "wj-OMEN-by-HP-Gaming-Laptop-16-n0xxx",
+    "config": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/config/default_PRO.yaml",
+    "map_name": "sim_track",
+    "fast": "0",
+    "seed": "traj",
+    "seed_length_m": "47.908",
+    "points": "800",
+    "kappa_cap": "1.4000",
+    "seed_smooth": "15",
+    "recenter_rounds": "2",
+    "speed_max": "1.000",
+    "a_lat_max": "1.400",
+    "a_long_max": "0.600",
+    "half_width_plan_m": "0.155",
+    "body_length_m": "0.370",
+    "body_width_m": "0.310",
+    "body_mode": "sim",
+    "verdict": "PASS",
+    "warnings": "",
+    "build_seconds": "3.60"
+  },
+  "exit_reason": "completed 3 laps",
+  "run_time_s": 172.27202200889587,
+  "last_command": [
+    0.0,
+    0.0
+  ],
+  "started_wall_time": 1794295208.1859539,
+  "ended_wall_time": 1794295380.4579773,
+  "lap_count": 3,
+  "laps": [
+    {
+      "lap": 1,
+      "time_s": 59.158302545547485,
+      "max_abs_lat_err_m": 0.4835167259084644,
+      "mean_abs_lat_err_m": 0.048015444954827576
+    },
+    {
+      "lap": 2,
+      "time_s": 57.24972057342529,
+      "max_abs_lat_err_m": 0.22476530213708865,
+      "mean_abs_lat_err_m": 0.032056852133431506
+    },
+    {
+      "lap": 3,
+      "time_s": 55.735867977142334,
+      "max_abs_lat_err_m": 0.2633282995648521,
+      "mean_abs_lat_err_m": 0.029966786557110103
+    }
+  ],
+  "laps_requested": 3,
+  "selfcheck": {
+    "fails": [],
+    "notes": [
+      "/scan 7.6 Hz, 720 beams, 240.0 deg span",
+      "/odom 834 messages",
+      "map -> base_link fresh (0.000 s), pose (-0.00, -0.01, 0.00 rad)",
+      "map -> odom: 26 messages, single publisher",
+      "odom -> base_link: 834 messages, single publisher",
+      "sim: motion_mode and battery checks skipped",
+      "localization covariance xx -0.0000 yy -0.0000 aa 0.0000",
+      "wall clearance at the start pose 0.636 m",
+      "0.392 m from the global path"
+    ]
+  },
+  "selfcheck_ok": true,
+  "forced": false,
+  "speed_max": 0.8,
+  "a_lat_max": 1.2,
+  "avoid_enable": true,
+  "obs_untrusted_at_end": false,
+  "obs_max_cells": 120,
+  "body_footprint": {
+    "length": 0.37,
+    "width": 0.31,
+    "source": "simulator model"
+  },
+  "max_stop_s": 0.2637965679168701,
+  "stuck_attempts": 0,
+  "stuck_events": [],
+  "allow_reverse": false,
+  "detect_first_m": [
+    2.9097464886971047,
+    2.0149297837534292,
+    2.9638029238354555,
+    2.9385321950521353,
+    2.3639636757868283,
+    2.9818112437471136,
+    2.9447082595801652,
+    2.0642541776906915,
+    0.8296068200419887,
+    2.967094824261231,
+    2.9425035361664182
+  ],
+  "detect_confirm_m": [
+    2.7044323718190224,
+    2.8285717281760125,
+    2.779941480901945,
+    2.1626265076544926,
+    2.827578012627804,
+    2.795250954712587,
+    2.8059133555017026
+  ],
+  "detect_pairs": [
+    [
+      2.9097464886971047,
+      2.7044323718190224,
+      0.8033282233110237
+    ],
+    [
+      2.9638029238354555,
+      2.8285717281760125,
+      0.8004472658335073
+    ],
+    [
+      2.9385321950521353,
+      2.779941480901945,
+      0.8002815785362307
+    ],
+    [
+      2.3639636757868283,
+      2.1626265076544926,
+      0.8004269294937792
+    ],
+    [
+      2.9818112437471136,
+      2.827578012627804,
+      0.7988289538545761
+    ],
+    [
+      2.9447082595801652,
+      2.795250954712587,
+      0.7976335577933632
+    ],
+    [
+      2.967094824261231,
+      2.8059133555017026,
+      0.8006921387861503
+    ]
+  ],
+  "kappa_gate_rejects": 0,
+  "kappa_gate_enabled": false,
+  "lookahead_floor_enabled": false,
+  "lookahead_floor_m": 0.45,
+  "reverse_count": 0,
+  "reverse_used_m": 0.0,
+  "reverse_aborts": 0,
+  "reverse_step_cap_m": 0.3,
+  "no_forward_escape_events": 0,
+  "allow_reverse_requested": false,
+  "reverse_budget_m": 0.6,
+  "recovery_cycles": 0,
+  "reverse_events": [],
+  "reverse_min_obs_clear_m": null,
+  "rejoin_events": [
+    {
+      "t": 13.133756160736084,
+      "event": "forward_start",
+      "lat_err": 0.016811555114662508,
+      "cause": "blocked_plan"
+    },
+    {
+      "t": 13.261878490447998,
+      "event": "cleared",
+      "lat_err": 0.0038797220382051634,
+      "heading_err": -0.05100058581865197,
+      "held_s": 0.1285092830657959
+    },
+    {
+      "t": 72.55596899986267,
+      "event": "forward_start",
+      "lat_err": 0.02024039204675876,
+      "cause": "blocked_plan"
+    },
+    {
+      "t": 73.04481148719788,
+      "event": "cleared",
+      "lat_err": 0.008890966050091376,
+      "heading_err": -0.1651590328343675,
+      "held_s": 0.48836803436279297
+    },
+    {
+      "t": 130.06898069381714,
+      "event": "forward_start",
+      "lat_err": 0.005084920713719798,
+      "cause": "blocked_plan"
+    },
+    {
+      "t": 130.14094281196594,
+      "event": "cleared",
+      "lat_err": 0.0024655451785692006,
+      "heading_err": -0.12271955223825115,
+      "held_s": 0.0791008472442627
+    }
+  ],
+  "rejoin_rejected_targets": 22566,
+  "rejoin_count": 3,
+  "rejoin_cleared": 3,
+  "rejoin_handovers": 0,
+  "depart_events": [
+    {
+      "t": 13.1334068775177,
+      "lat_err": 0.016811555114662508,
+      "idx": 188
+    },
+    {
+      "t": 72.55565595626831,
+      "lat_err": 0.02024039204675876,
+      "idx": 199
+    },
+    {
+      "t": 130.06014013290405,
+      "lat_err": 0.005084920713719798,
+      "idx": 205
+    }
+  ],
+  "depart_over_0_6_m": 0,
+  "max_lat_err_seen": 0.4835167259084644,
+  "ghost_avoid_events": 0,
+  "plan_vs_rollout_gap": {
+    "n": 92,
+    "mean": 0.003683559411270704,
+    "max": 0.1900992442647638
+  },
+  "rollout_enabled": true,
+  "relax_stats": {
+    "tried0": 97,
+    "stage0": 92,
+    "rollout_reject0": 5,
+    "tried1": 5,
+    "rollout_reject1": 5,
+    "tried2": 5,
+    "rollout_reject2": 3
+  },
+  "relax_min_obs_clear": {
+    "stage3": 0.0,
+    "stage2": 0.08839333930151672
+  },
+  "plan_slowdown": 1,
+  "threads": 4,
+  "ctl_dt_max": 0.31292033195495605,
+  "ctl_late_count": 36,
+  "tick_dt_max": 0.08492159843444824,
+  "tick_late": 30,
+  "tick_dt_p99": 0.06378698348999023,
+  "tick_count": 5250,
+  "plan_age_max": 0.39013195037841797,
+  "tf_age_max": 0.0800000000000125,
+  "scan_cb_overruns": 8,
+  "rtf_min": 0.932168474079822,
+  "amcl_interval_ms_max": 3406.466245651245,
+  "scan_ms_max": 188.32993507385254,
+  "plan_ms_max": 77.94737815856934,
+  "align": {
+    "frames": 1344,
+    "applied_frac": 0.20684523809523808,
+    "quality_mean": 0.18708385737328123,
+    "abs_dx_mean": 0.06297433035714319,
+    "abs_dy_mean": 0.03818824404761908,
+    "abs_dyaw_mean": 0.01687756696428558,
+    "abs_dx_max": 0.15,
+    "abs_dyaw_max": 0.0873,
+    "yaw_sigma_mean": 0.06970769157970017
+  },
+  "tracks_seen": 11,
+  "lat_err_max_m": 0.4835167259084644,
+  "lat_err_mean_m": 0.03682157154475597,
+  "loc_err_samples": 5149,
+  "loc_err_mean_m": 0.04978702252795092,
+  "loc_err_max_m": 0.14550667820727783,
+  "loc_err_yaw_mean_rad": 0.010620039174181927,
+  "loc_err_yaw_max_rad": 0.0633141916276263,
+  "tf_watch": {
+    "odom -> base_link": {
+      "count": 42565,
+      "last": 190.012,
+      "bad": 0
+    },
+    "map -> odom": {
+      "count": 1371,
+      "last": 190.288,
+      "bad": 0
+    }
+  },
+  "scan_hz": 7.808207839270196,
+  "scan_count": 1372,
+  "odom_count": 43397,
+  "odom_topic": "/odom",
+  "limo_status_count": 0,
+  "gt_count": 43361,
+  "gt_topic": "/odom",
+  "scan_tf_missing": 0,
+  "lidar_mount": {
+    "x": 0.1236,
+    "y": 0.0,
+    "yaw": 0.0,
+    "from_tf": true
+  },
+  "events": [
+    {
+      "t": 0.0,
+      "msg": "lidar frame \"laser_link\" at base_link + (0.1236, 0.0000) m, yaw +0.0000 rad from /tf_static"
+    },
+    {
+      "t": 0.0370938777923584,
+      "msg": "holding, stop reasons: no_plan"
+    },
+    {
+      "t": 0.7104432582855225,
+      "msg": "holding, input quality: localization_untrusted; covariance=(0.5797226583374744, 0.056131772814301956, 0.05340083695425693), odom_age=0.0217740535736084"
+    },
+    {
+      "t": 1.2188489437103271,
+      "msg": "holding, input quality: localization_untrusted; covariance=(0.3233883066075865, 0.014122590545669209, 0.023020861424860317), odom_age=0.012250185012817383"
+    },
+    {
+      "t": 1.895648717880249,
+      "msg": "rejoin recovery armed: first join at 0.149 m"
+    },
+    {
+      "t": 11.025238990783691,
+      "msg": "static tracks 1 (nearest 2.70 m), dynamic 0, align q 0.05"
+    },
+    {
+      "t": 11.06492567062378,
+      "msg": "obstacle idx 201-203: pass left offset +0.24 m, obstacle clearance 0.364 m (plan 0.330 m), wall clearance 0.050 m, feasible=True [rollout], speed cap 0.80"
+    },
+    {
+      "t": 13.033974885940552,
+      "msg": "static tracks 1 (nearest 1.19 m), dynamic 0, align q 0.03"
+    },
+    {
+      "t": 13.120159387588501,
+      "msg": "dynamic track 1 (obstacle-sized): clearance 0.157 m at t+1.98 s -> stop"
+    },
+    {
+      "t": 13.13375473022461,
+      "msg": "REJOIN: blocked_plan, lateral error 0.017 m, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 13.167466163635254,
+      "msg": "holding, stop reasons: blocked, dynamic_stop, rejoin_blocked"
+    },
+    {
+      "t": 13.261877298355103,
+      "msg": "REJOIN: back on the path at 0.004 m after 0.1 s"
+    },
+    {
+      "t": 15.079361915588379,
+      "msg": "static tracks 1 (nearest 0.76 m), dynamic 0, align q 0.12"
+    },
+    {
+      "t": 17.128638982772827,
+      "msg": "static tracks 1 (nearest 0.67 m), dynamic 0, align q 0.16"
+    },
+    {
+      "t": 19.13966965675354,
+      "msg": "holding, input quality: localization_untrusted; covariance=(0.32456055408205486, 0.0134405878861239, 0.05584606834518546), odom_age=0.0035860538482666016"
+    },
+    {
+      "t": 20.837770700454712,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 39.27367305755615,
+      "msg": "static tracks 1 (nearest 2.83 m), dynamic 0, align q 0.14"
+    },
+    {
+      "t": 41.35223722457886,
+      "msg": "static tracks 1 (nearest 1.27 m), dynamic 0, align q 0.24"
+    },
+    {
+      "t": 44.08143734931946,
+      "msg": "holding, input quality: localization_untrusted; covariance=(2.591683646515861, 0.13155595986304292, 0.07077347236731973), odom_age=0.0013720989227294922"
+    },
+    {
+      "t": 59.15890550613403,
+      "msg": "lap 1: 59.16 s, max |lateral error| 0.484 m"
+    },
+    {
+      "t": 69.63822722434998,
+      "msg": "static tracks 1 (nearest 2.78 m), dynamic 0, align q 0.18"
+    },
+    {
+      "t": 69.6788272857666,
+      "msg": "obstacle idx 201-204: pass left offset +0.20 m, obstacle clearance 0.346 m (plan 0.322 m), wall clearance 0.100 m, feasible=True [rollout], speed cap 0.80"
+    },
+    {
+      "t": 71.67549777030945,
+      "msg": "static tracks 2 (nearest 1.23 m), dynamic 0, align q 0.04"
+    },
+    {
+      "t": 72.54640197753906,
+      "msg": "dynamic track 4 (obstacle-sized): clearance 0.086 m at t+1.98 s -> stop"
+    },
+    {
+      "t": 72.55596709251404,
+      "msg": "REJOIN: blocked_plan, lateral error 0.020 m, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 72.60349559783936,
+      "msg": "REJOIN: forward recovery blocked for 59.4 s and allow_reverse is false for mode q2, holding"
+    },
+    {
+      "t": 72.60363626480103,
+      "msg": "holding, stop reasons: blocked, dynamic_stop, rejoin_blocked"
+    },
+    {
+      "t": 73.04480981826782,
+      "msg": "REJOIN: back on the path at 0.009 m after 0.5 s"
+    },
+    {
+      "t": 73.74113154411316,
+      "msg": "static tracks 2 (nearest 0.63 m), dynamic 0, align q 0.14"
+    },
+    {
+      "t": 78.33377194404602,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 96.64968156814575,
+      "msg": "static tracks 1 (nearest 2.83 m), dynamic 0, align q 0.09"
+    },
+    {
+      "t": 98.69321799278259,
+      "msg": "static tracks 1 (nearest 1.27 m), dynamic 0, align q 0.26"
+    },
+    {
+      "t": 101.99492907524109,
+      "msg": "holding, input quality: localization_untrusted; covariance=(0.29269487274271455, 0.06522075780040915, 0.027087533887674566), odom_age=0.03127455711364746"
+    },
+    {
+      "t": 116.40848731994629,
+      "msg": "lap 2: 57.25 s, max |lateral error| 0.225 m"
+    },
+    {
+      "t": 126.87178587913513,
+      "msg": "static tracks 1 (nearest 2.80 m), dynamic 0, align q 0.10"
+    },
+    {
+      "t": 126.91169118881226,
+      "msg": "obstacle idx 201-204: pass left offset +0.24 m, obstacle clearance 0.358 m (plan 0.326 m), wall clearance 0.071 m, feasible=True [rollout], speed cap 0.80"
+    },
+    {
+      "t": 128.91672277450562,
+      "msg": "static tracks 1 (nearest 1.26 m), dynamic 0, align q 0.02"
+    },
+    {
+      "t": 130.02276754379272,
+      "msg": "dynamic track 7 (obstacle-sized): clearance 0.068 m at t+1.98 s -> stop"
+    },
+    {
+      "t": 130.0689787864685,
+      "msg": "REJOIN: blocked_plan, lateral error 0.005 m, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 130.09982585906982,
+      "msg": "REJOIN: forward recovery blocked for 116.9 s and allow_reverse is false for mode q2, holding"
+    },
+    {
+      "t": 130.10026717185974,
+      "msg": "holding, stop reasons: blocked, dynamic_stop, rejoin_blocked"
+    },
+    {
+      "t": 130.1409409046173,
+      "msg": "REJOIN: back on the path at 0.002 m after 0.1 s"
+    },
+    {
+      "t": 130.99216651916504,
+      "msg": "static tracks 1 (nearest 0.75 m), dynamic 0, align q 0.11"
+    },
+    {
+      "t": 134.03010058403015,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 152.47396564483643,
+      "msg": "static tracks 1 (nearest 2.81 m), dynamic 0, align q 0.19"
+    },
+    {
+      "t": 154.52741122245789,
+      "msg": "static tracks 1 (nearest 1.26 m), dynamic 0, align q 0.24"
+    },
+    {
+      "t": 156.58192038536072,
+      "msg": "static tracks 1 (nearest 1.05 m), dynamic 0, align q 0.41"
+    },
+    {
+      "t": 157.1576111316681,
+      "msg": "holding, input quality: localization_untrusted; covariance=(1.1855050138535717, 0.09411894965694323, 0.039917213509935635), odom_age=0.0037260055541992188"
+    },
+    {
+      "t": 158.6162371635437,
+      "msg": "static tracks 1 (nearest 2.60 m), dynamic 0, align q 0.32"
+    },
+    {
+      "t": 160.67150259017944,
+      "msg": "static tracks 1 (nearest 3.69 m), dynamic 0, align q 0.15"
+    },
+    {
+      "t": 162.72695398330688,
+      "msg": "static tracks 1 (nearest 4.69 m), dynamic 0, align q 0.12"
+    },
+    {
+      "t": 164.77166628837585,
+      "msg": "static tracks 1 (nearest 5.63 m), dynamic 0, align q 0.16"
+    },
+    {
+      "t": 166.80200719833374,
+      "msg": "static tracks 1 (nearest 6.79 m), dynamic 0, align q 0.17"
+    },
+    {
+      "t": 168.86355185508728,
+      "msg": "static tracks 1 (nearest 8.07 m), dynamic 0, align q 0.21"
+    },
+    {
+      "t": 170.94124364852905,
+      "msg": "static tracks 1 (nearest 9.46 m), dynamic 0, align q 0.04"
+    },
+    {
+      "t": 172.14750123023987,
+      "msg": "lap 3: 55.74 s, max |lateral error| 0.263 m"
+    }
+  ],
+  "samples": 5149
+}

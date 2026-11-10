@@ -1,0 +1,487 @@
+{
+  "model": "SIM",
+  "hostname": "wj-OMEN-by-HP-Gaming-Laptop-16-n0xxx",
+  "config": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_heading_20261110_1601/real/config/default_PRO.yaml",
+  "date": "2026-11-10T16:10:27",
+  "sim": true,
+  "mode": "q2",
+  "map_name": "sim_track",
+  "path_meta": {
+    "created": "2026-11-10T02:12:00",
+    "created_epoch": "1794244321",
+    "geometry_version": "cell-centres-v1",
+    "map_yaml": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_heading_20261110_1601/real/race/maps/sim_track/map.yaml",
+    "map_image": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_heading_20261110_1601/real/race/maps/sim_track/map.pgm",
+    "map_sha256": "3fdcd48b2dd7f081e9ab8cc951b525cd4c411102bbaf5984bd3344c3f769711c",
+    "map_yaml_sha256": "64b31b82d52d7692362b4f2052403f881615a268d531ae81f846a3a9ee1ad497",
+    "model": "PRO",
+    "hostname": "wj-OMEN-by-HP-Gaming-Laptop-16-n0xxx",
+    "config": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/config/default_PRO.yaml",
+    "map_name": "sim_track",
+    "fast": "0",
+    "seed": "traj",
+    "seed_length_m": "47.908",
+    "points": "800",
+    "kappa_cap": "1.4000",
+    "seed_smooth": "15",
+    "recenter_rounds": "2",
+    "speed_max": "1.000",
+    "a_lat_max": "1.400",
+    "a_long_max": "0.600",
+    "half_width_plan_m": "0.155",
+    "body_length_m": "0.370",
+    "body_width_m": "0.310",
+    "body_mode": "sim",
+    "verdict": "PASS",
+    "warnings": "",
+    "build_seconds": "3.60"
+  },
+  "exit_reason": "stalled: no movement for 8 s",
+  "run_time_s": 56.54833722114563,
+  "last_command": [
+    0.0,
+    0.0
+  ],
+  "started_wall_time": 1794294571.000995,
+  "ended_wall_time": 1794294627.5493343,
+  "lap_count": 0,
+  "laps": [],
+  "laps_requested": 3,
+  "selfcheck": {
+    "fails": [],
+    "notes": [
+      "/scan 7.6 Hz, 720 beams, 240.0 deg span",
+      "/odom 850 messages",
+      "map -> base_link fresh (0.000 s), pose (-0.00, -0.01, 0.00 rad)",
+      "map -> odom: 26 messages, single publisher",
+      "odom -> base_link: 850 messages, single publisher",
+      "sim: motion_mode and battery checks skipped",
+      "localization covariance xx -0.0000 yy -0.0000 aa 0.0000",
+      "wall clearance at the start pose 0.636 m",
+      "0.392 m from the global path"
+    ]
+  },
+  "selfcheck_ok": true,
+  "forced": false,
+  "speed_max": 0.8,
+  "a_lat_max": 1.2,
+  "avoid_enable": true,
+  "obs_untrusted_at_end": false,
+  "obs_max_cells": 120,
+  "body_footprint": {
+    "length": 0.37,
+    "width": 0.31,
+    "source": "simulator model"
+  },
+  "max_stop_s": 7.999698638916016,
+  "stuck_attempts": 0,
+  "stuck_events": [],
+  "allow_reverse": false,
+  "detect_first_m": [
+    2.985557838542057,
+    2.630769792337112,
+    2.982444214839776,
+    1.3921092167963023
+  ],
+  "detect_confirm_m": [
+    2.8025544165016014,
+    2.8185309218077164,
+    1.364535375802581
+  ],
+  "detect_pairs": [
+    [
+      2.985557838542057,
+      2.8025544165016014,
+      0.7997710576777769
+    ],
+    [
+      2.982444214839776,
+      2.8185309218077164,
+      0.7993335169062626
+    ],
+    [
+      1.3921092167963023,
+      1.364535375802581,
+      0.19862953098296843
+    ]
+  ],
+  "kappa_gate_rejects": 0,
+  "kappa_gate_enabled": false,
+  "lookahead_floor_enabled": false,
+  "lookahead_floor_m": 0.45,
+  "reverse_count": 0,
+  "reverse_used_m": 0.0,
+  "reverse_aborts": 0,
+  "reverse_step_cap_m": 0.3,
+  "no_forward_escape_events": 0,
+  "allow_reverse_requested": false,
+  "reverse_budget_m": 0.6,
+  "recovery_cycles": 0,
+  "reverse_events": [],
+  "reverse_min_obs_clear_m": null,
+  "rejoin_events": [
+    {
+      "t": 30.816542625427246,
+      "event": "forward_start",
+      "lat_err": 0.015138452355877286,
+      "cause": "blocked_plan"
+    },
+    {
+      "t": 31.081401586532593,
+      "event": "cleared",
+      "lat_err": 0.011147362290984687,
+      "heading_err": -0.07200811835225718,
+      "held_s": 0.26522302627563477
+    },
+    {
+      "t": 47.947283029556274,
+      "event": "forward_start",
+      "lat_err": -0.008420303936774398,
+      "cause": "blocked_plan"
+    }
+  ],
+  "rejoin_rejected_targets": 1318,
+  "rejoin_count": 2,
+  "rejoin_cleared": 1,
+  "rejoin_handovers": 0,
+  "depart_events": [
+    {
+      "t": 30.81615948677063,
+      "lat_err": 0.015138452355877286,
+      "idx": 384
+    },
+    {
+      "t": 47.947240114212036,
+      "lat_err": -0.008420303936774398,
+      "idx": 439
+    }
+  ],
+  "depart_over_0_6_m": 0,
+  "max_lat_err_seen": 0.49534870830209654,
+  "ghost_avoid_events": 0,
+  "plan_vs_rollout_gap": {
+    "n": 12,
+    "mean": 0.21342467523298791,
+    "max": 0.4659855538764293
+  },
+  "rollout_enabled": true,
+  "relax_stats": {
+    "tried0": 56,
+    "stage0": 3,
+    "rollout_reject0": 26,
+    "tried1": 53,
+    "rollout_reject1": 21,
+    "tried2": 52,
+    "rollout_reject2": 22,
+    "stage3": 8,
+    "no_feasible_plan": 8,
+    "stage2": 1
+  },
+  "relax_min_obs_clear": {
+    "stage2": 0.06497554299902505,
+    "stage3": -0.2052189604573031
+  },
+  "plan_slowdown": 1,
+  "threads": 4,
+  "ctl_dt_max": 1.2143845558166504,
+  "ctl_late_count": 13,
+  "tick_dt_max": 0.07744908332824707,
+  "tick_late": 8,
+  "tick_dt_p99": 0.062155961990356445,
+  "tick_count": 1786,
+  "plan_age_max": 1.2309448719024658,
+  "tf_age_max": 0.048000000000008924,
+  "scan_cb_overruns": 53,
+  "rtf_min": 0.9445815113559954,
+  "amcl_interval_ms_max": 3410.5520248413086,
+  "scan_ms_max": 187.33620643615723,
+  "plan_ms_max": 79.33616638183594,
+  "align": {
+    "frames": 425,
+    "applied_frac": 0.36,
+    "quality_mean": 0.20496181759942417,
+    "abs_dx_mean": 0.062205882352941194,
+    "abs_dy_mean": 0.04800000000000002,
+    "abs_dyaw_mean": 0.022509705882352904,
+    "abs_dx_max": 0.15,
+    "abs_dyaw_max": 0.0873,
+    "yaw_sigma_mean": 0.06940847978272145
+  },
+  "tracks_seen": 4,
+  "lat_err_max_m": 0.7617263709069764,
+  "lat_err_mean_m": 0.2375252500475963,
+  "loc_err_samples": 1684,
+  "loc_err_mean_m": 0.05786713103158057,
+  "loc_err_max_m": 0.11674301998504504,
+  "loc_err_yaw_mean_rad": 0.012522354115495142,
+  "loc_err_yaw_max_rad": 0.07016035207757776,
+  "tf_watch": {
+    "odom -> base_link": {
+      "count": 14620,
+      "last": 73.696,
+      "bad": 0
+    },
+    "map -> odom": {
+      "count": 465,
+      "last": 73.94,
+      "bad": 0
+    }
+  },
+  "scan_hz": 7.801794878870435,
+  "scan_count": 468,
+  "odom_count": 14852,
+  "odom_topic": "/odom",
+  "limo_status_count": 0,
+  "gt_count": 14842,
+  "gt_topic": "/odom",
+  "scan_tf_missing": 0,
+  "lidar_mount": {
+    "x": 0.1236,
+    "y": 0.0,
+    "yaw": 0.0,
+    "from_tf": true
+  },
+  "events": [
+    {
+      "t": 0.0,
+      "msg": "lidar frame \"laser_link\" at base_link + (0.1236, 0.0000) m, yaw +0.0000 rad from /tf_static"
+    },
+    {
+      "t": 0.03691434860229492,
+      "msg": "holding, stop reasons: no_plan"
+    },
+    {
+      "t": 0.6724996566772461,
+      "msg": "holding, input quality: localization_untrusted; covariance=(0.5775527301407123, 0.055959319897779164, 0.052944644971106306), odom_age=0.0008952617645263672"
+    },
+    {
+      "t": 1.2256765365600586,
+      "msg": "holding, input quality: localization_untrusted; covariance=(0.6224889777278213, 0.0857096512887808, 0.04697485092350165), odom_age=0.021427631378173828"
+    },
+    {
+      "t": 1.837646722793579,
+      "msg": "rejoin recovery armed: first join at 0.147 m"
+    },
+    {
+      "t": 3.675916910171509,
+      "msg": "static tracks 1 (nearest 2.80 m), dynamic 0, align q 0.10"
+    },
+    {
+      "t": 3.70617413520813,
+      "msg": "obstacle idx 96-99: pass left offset +0.16 m, obstacle clearance 0.342 m (plan 0.326 m), wall clearance 0.492 m, feasible=True [rollout], speed cap 0.80"
+    },
+    {
+      "t": 5.740208864212036,
+      "msg": "static tracks 1 (nearest 1.24 m), dynamic 0, align q 0.16"
+    },
+    {
+      "t": 7.158864498138428,
+      "msg": "dynamic track 1 (obstacle-sized): clearance 0.132 m at t+1.98 s -> stop"
+    },
+    {
+      "t": 7.167597770690918,
+      "msg": "holding, stop reasons: dynamic_stop"
+    },
+    {
+      "t": 7.788693904876709,
+      "msg": "static tracks 1 (nearest 0.56 m), dynamic 0, align q 0.21"
+    },
+    {
+      "t": 9.82814335823059,
+      "msg": "static tracks 1 (nearest 0.86 m), dynamic 0, align q 0.17"
+    },
+    {
+      "t": 11.881807804107666,
+      "msg": "static tracks 1 (nearest 1.11 m), dynamic 0, align q 0.04"
+    },
+    {
+      "t": 13.921880722045898,
+      "msg": "static tracks 1 (nearest 1.45 m), dynamic 0, align q 0.03"
+    },
+    {
+      "t": 13.923370361328125,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 16.006821632385254,
+      "msg": "static tracks 1 (nearest 2.94 m), dynamic 0, align q 0.06"
+    },
+    {
+      "t": 18.017467260360718,
+      "msg": "static tracks 1 (nearest 4.07 m), dynamic 0, align q 0.04"
+    },
+    {
+      "t": 20.066730499267578,
+      "msg": "static tracks 1 (nearest 4.63 m), dynamic 0, align q 0.18"
+    },
+    {
+      "t": 22.14217734336853,
+      "msg": "static tracks 1 (nearest 3.89 m), dynamic 0, align q 0.30"
+    },
+    {
+      "t": 24.179107666015625,
+      "msg": "static tracks 1 (nearest 3.63 m), dynamic 0, align q 0.24"
+    },
+    {
+      "t": 26.222145080566406,
+      "msg": "static tracks 1 (nearest 4.22 m), dynamic 0, align q 0.29"
+    },
+    {
+      "t": 28.26516342163086,
+      "msg": "static tracks 1 (nearest 5.81 m), dynamic 0, align q 0.26"
+    },
+    {
+      "t": 30.332939863204956,
+      "msg": "static tracks 1 (nearest 7.10 m), dynamic 0, align q 0.16"
+    },
+    {
+      "t": 30.608217477798462,
+      "msg": "obstacle idx 431-432: pass left offset +0.80 m, obstacle clearance 0.398 m (plan 0.343 m), wall clearance 0.100 m, feasible=True [rollout], speed cap 0.80"
+    },
+    {
+      "t": 30.81654119491577,
+      "msg": "REJOIN: blocked_plan, lateral error 0.015 m, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 30.891535758972168,
+      "msg": "holding: final command trajectory is unsafe or timed out (rejoin)"
+    },
+    {
+      "t": 31.081400394439697,
+      "msg": "REJOIN: back on the path at 0.011 m after 0.3 s"
+    },
+    {
+      "t": 32.37328314781189,
+      "msg": "static tracks 2 (nearest 2.20 m), dynamic 0, align q 0.13"
+    },
+    {
+      "t": 34.40220308303833,
+      "msg": "static tracks 1 (nearest 1.80 m), dynamic 0, align q 0.18"
+    },
+    {
+      "t": 36.48047590255737,
+      "msg": "static tracks 1 (nearest 1.45 m), dynamic 0, align q 0.20"
+    },
+    {
+      "t": 38.522369384765625,
+      "msg": "static tracks 1 (nearest 1.17 m), dynamic 0, align q 0.16"
+    },
+    {
+      "t": 40.567437171936035,
+      "msg": "static tracks 2 (nearest 1.00 m), dynamic 0, align q 0.22"
+    },
+    {
+      "t": 42.61936807632446,
+      "msg": "static tracks 2 (nearest 0.87 m), dynamic 0, align q 0.29"
+    },
+    {
+      "t": 44.65168118476868,
+      "msg": "static tracks 2 (nearest 0.70 m), dynamic 0, align q 0.40"
+    },
+    {
+      "t": 46.718799114227295,
+      "msg": "static tracks 2 (nearest 0.54 m), dynamic 0, align q 0.34"
+    },
+    {
+      "t": 47.15489220619202,
+      "msg": "holding, input quality: localization_untrusted; covariance=(0.392280560046963, 0.09609208917014866, 0.06245760026850784), odom_age=0.0016138553619384766"
+    },
+    {
+      "t": 47.932230949401855,
+      "msg": "dynamic track 4 (obstacle-sized): clearance 0.043 m at t+0.30 s -> stop"
+    },
+    {
+      "t": 47.94728207588196,
+      "msg": "REJOIN: blocked_plan, lateral error -0.008 m, forward recovery at 0.30 m/s"
+    },
+    {
+      "t": 47.98317503929138,
+      "msg": "holding, stop reasons: blocked, dynamic_stop, rejoin_blocked"
+    },
+    {
+      "t": 48.05658721923828,
+      "msg": "holding, input quality: localization_untrusted; covariance=(0.5170387990555074, 0.09124714668708833, 0.06544596190754742), odom_age=0.005102396011352539"
+    },
+    {
+      "t": 48.79824471473694,
+      "msg": "static tracks 1 (nearest 0.62 m), dynamic 1, align q 0.35"
+    },
+    {
+      "t": 49.025965452194214,
+      "msg": "dynamic track 4 (obstacle-sized): clearance 0.056 m at t+0.00 s -> stop"
+    },
+    {
+      "t": 49.26807904243469,
+      "msg": "holding, stop reasons: blocked, dynamic_stop, rejoin_blocked"
+    },
+    {
+      "t": 49.480729818344116,
+      "msg": "REJOIN: forward recovery blocked for 1.5 s and allow_reverse is false for mode q2, holding"
+    },
+    {
+      "t": 50.278629541397095,
+      "msg": "holding, stop reasons: blocked, rejoin_blocked"
+    },
+    {
+      "t": 50.96725606918335,
+      "msg": "static tracks 2 (nearest 0.53 m), dynamic 0, align q 0.31"
+    },
+    {
+      "t": 50.980079650878906,
+      "msg": "no progress but reverse is disabled for mode q2, forward recovery only (best forward arc 0.042 m)"
+    },
+    {
+      "t": 51.31247425079346,
+      "msg": "holding, stop reasons: blocked, rejoin_blocked"
+    },
+    {
+      "t": 52.343053102493286,
+      "msg": "holding, stop reasons: blocked, rejoin_blocked"
+    },
+    {
+      "t": 52.917625188827515,
+      "msg": "standstill has lasted 4.5 s, past the 4.5 s supervisor limit"
+    },
+    {
+      "t": 53.06891107559204,
+      "msg": "static tracks 2 (nearest 0.54 m), dynamic 0, align q 0.31"
+    },
+    {
+      "t": 53.376638889312744,
+      "msg": "holding, stop reasons: blocked, rejoin_blocked"
+    },
+    {
+      "t": 53.43050146102905,
+      "msg": "WARNING: standing still for more than 5 s - a real run would be judged as not fully autonomous"
+    },
+    {
+      "t": 54.37902092933655,
+      "msg": "holding, stop reasons: blocked, rejoin_blocked"
+    },
+    {
+      "t": 54.49902296066284,
+      "msg": "REJOIN: forward recovery blocked for 6.5 s and allow_reverse is false for mode q2, holding"
+    },
+    {
+      "t": 55.17143678665161,
+      "msg": "static tracks 2 (nearest 0.54 m), dynamic 0, align q 0.31"
+    },
+    {
+      "t": 55.39049172401428,
+      "msg": "holding, stop reasons: blocked, rejoin_blocked"
+    },
+    {
+      "t": 56.00304675102234,
+      "msg": "no progress but reverse is disabled for mode q2, forward recovery only (best forward arc 0.038 m)"
+    },
+    {
+      "t": 56.43652153015137,
+      "msg": "holding, stop reasons: rejoin_blocked"
+    },
+    {
+      "t": 56.43669152259827,
+      "msg": "stalled: no movement for 8 s"
+    }
+  ],
+  "samples": 1684
+}

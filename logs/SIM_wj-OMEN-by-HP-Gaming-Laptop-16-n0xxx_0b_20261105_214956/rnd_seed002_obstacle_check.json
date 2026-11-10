@@ -1,0 +1,53 @@
+{
+  "world": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/sim_worlds/generated/rand_seed002.world",
+  "csv": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/rb_01/race_raw.csv",
+  "pose_source": "gt",
+  "world_to_map": [
+    0.0016325857236948538,
+    -1.0098585595915384,
+    0.004567367022599736
+  ],
+  "frame": "map",
+  "samples": 1657,
+  "body_length": 0.19,
+  "body_width": 0.31,
+  "obstacles": [
+    {
+      "name": "gen_obstacle_1",
+      "x": 7.653953601644562,
+      "y": -0.6965914549526513,
+      "sx": 0.221,
+      "sy": 0.221,
+      "min_distance_m": 0.15905904685231334,
+      "at": {
+        "t": 137.3636,
+        "lap": 2,
+        "x": 8.0331,
+        "y": -0.9985,
+        "yaw": 0.63974
+      },
+      "contact": false
+    },
+    {
+      "name": "gen_obstacle_2",
+      "x": -3.3049728975465076,
+      "y": -0.6790335372860372,
+      "sx": 0.413,
+      "sy": 0.413,
+      "min_distance_m": 0.17729482025061294,
+      "at": {
+        "t": 57.6496,
+        "lap": 0,
+        "x": -3.0259,
+        "y": -0.1405,
+        "yaw": -0.42129
+      },
+      "contact": false
+    }
+  ],
+  "worst": {
+    "distance_m": 0.15905904685231334,
+    "obstacle": "gen_obstacle_1"
+  },
+  "any_contact": false
+}

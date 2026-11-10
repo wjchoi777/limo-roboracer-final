@@ -1,0 +1,382 @@
+{
+  "model": "SIM",
+  "hostname": "wj-OMEN-by-HP-Gaming-Laptop-16-n0xxx",
+  "config": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/config/default_PRO.yaml",
+  "date": "2026-11-05T20:00:24",
+  "sim": true,
+  "mode": "q1",
+  "map_name": "sim_track",
+  "path_meta": {
+    "created": "2026-11-05T19:32:49",
+    "created_epoch": "1793874769",
+    "map_yaml": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/maps/sim_track/map.yaml",
+    "map_image": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/race/maps/sim_track/map.pgm",
+    "map_sha256": "3fdcd48b2dd7f081e9ab8cc951b525cd4c411102bbaf5984bd3344c3f769711c",
+    "map_yaml_sha256": "64b31b82d52d7692362b4f2052403f881615a268d531ae81f846a3a9ee1ad497",
+    "model": "SIM",
+    "hostname": "wj-OMEN-by-HP-Gaming-Laptop-16-n0xxx",
+    "config": "/home/wj/LIMO_GAZEBO/ws_limo_humble/real/config/default_PRO.yaml",
+    "map_name": "sim_track",
+    "fast": "0",
+    "seed": "traj",
+    "seed_length_m": "47.908",
+    "points": "800",
+    "kappa_cap": "1.4000",
+    "seed_smooth": "15",
+    "recenter_rounds": "2",
+    "speed_max": "1.000",
+    "a_lat_max": "1.400",
+    "a_long_max": "0.600",
+    "half_width_plan_m": "0.155",
+    "verdict": "PASS",
+    "warnings": "",
+    "build_seconds": "3.49"
+  },
+  "exit_reason": "completed 3 laps",
+  "run_time_s": 133.98063802719116,
+  "lap_count": 3,
+  "laps": [
+    {
+      "lap": 1,
+      "time_s": 46.627690076828,
+      "max_abs_lat_err_m": 0.5135381936895875,
+      "mean_abs_lat_err_m": 0.07632480519160552
+    },
+    {
+      "lap": 2,
+      "time_s": 43.623658418655396,
+      "max_abs_lat_err_m": 0.20546561250117307,
+      "mean_abs_lat_err_m": 0.02214897632173891
+    },
+    {
+      "lap": 3,
+      "time_s": 43.6208598613739,
+      "max_abs_lat_err_m": 0.18281831005947266,
+      "mean_abs_lat_err_m": 0.020887978537028087
+    }
+  ],
+  "laps_requested": 3,
+  "selfcheck": {
+    "fails": [],
+    "notes": [
+      "/scan 7.8 Hz, 720 beams, 240.0 deg span",
+      "/odom 788 messages",
+      "map -> base_link fresh (0.016 s), pose (0.01, -0.03, 0.01 rad)",
+      "map -> odom: 65 messages, single publisher",
+      "odom -> base_link: 788 messages, single publisher",
+      "sim: motion_mode and battery checks skipped",
+      "no /amcl_pose covariance available (Cartographer publishes none)",
+      "wall clearance at the start pose 0.602 m",
+      "0.406 m from the global path"
+    ]
+  },
+  "selfcheck_ok": true,
+  "forced": false,
+  "speed_max": 1.0,
+  "a_lat_max": 1.4,
+  "avoid_enable": true,
+  "obs_untrusted_at_end": false,
+  "obs_max_cells": 120,
+  "lat_err_max_m": 0.5135381936895875,
+  "lat_err_mean_m": 0.040579765693731513,
+  "loc_err_samples": 1337,
+  "loc_err_mean_m": 0.07482010346727706,
+  "loc_err_max_m": 0.15426246566887444,
+  "loc_err_yaw_mean_rad": 0.02207205704798282,
+  "loc_err_yaw_max_rad": 0.17307554497681693,
+  "tf_watch": {
+    "odom -> base_link": {
+      "count": 34241,
+      "last": 164.664,
+      "bad": 0
+    },
+    "map -> odom": {
+      "count": 2346,
+      "last": 164.6,
+      "bad": 0
+    }
+  },
+  "scan_hz": 7.799022393188061,
+  "scan_count": 1070,
+  "odom_count": 34241,
+  "odom_topic": "/odom",
+  "limo_status_count": 0,
+  "gt_count": 34241,
+  "gt_topic": "/odom",
+  "lidar_mount": {
+    "x": 0.1236,
+    "y": 0.0,
+    "from_tf": true
+  },
+  "events": [
+    {
+      "t": 0.0,
+      "msg": "lidar frame \"laser_link\" at base_link + (0.1236, 0.0000) m from /tf_static"
+    },
+    {
+      "t": 0.3702676296234131,
+      "msg": "obstacle cells 2, nearest 3.70 m"
+    },
+    {
+      "t": 0.3706345558166504,
+      "msg": "obstacle on path idx 67-67: pass right, offset -0.16 m, feasible=True"
+    },
+    {
+      "t": 1.522799015045166,
+      "msg": "125 obstacle cells is over the 120 cell trust limit - the map or the pose must be off. Freezing the current offsets and capping speed at 0.35 m/s."
+    },
+    {
+      "t": 2.6758487224578857,
+      "msg": "obstacle cells back under the trust limit (117), avoidance re-enabled"
+    },
+    {
+      "t": 2.675884962081909,
+      "msg": "obstacle cells 117, nearest 0.57 m"
+    },
+    {
+      "t": 4.213087558746338,
+      "msg": "121 obstacle cells is over the 120 cell trust limit - the map or the pose must be off. Freezing the current offsets and capping speed at 0.35 m/s."
+    },
+    {
+      "t": 6.007556438446045,
+      "msg": "obstacle cells back under the trust limit (96), avoidance re-enabled"
+    },
+    {
+      "t": 6.007574558258057,
+      "msg": "obstacle cells 96, nearest 0.41 m"
+    },
+    {
+      "t": 8.057613134384155,
+      "msg": "obstacle cells 120, nearest 0.87 m"
+    },
+    {
+      "t": 9.080025434494019,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 10.104895114898682,
+      "msg": "obstacle cells 27, nearest 1.03 m"
+    },
+    {
+      "t": 12.156563997268677,
+      "msg": "obstacle cells 34, nearest 1.13 m"
+    },
+    {
+      "t": 14.848768949508667,
+      "msg": "obstacle cells 1, nearest 2.25 m"
+    },
+    {
+      "t": 14.849190711975098,
+      "msg": "obstacle on path idx 256-256: pass right, offset -0.04 m, feasible=True"
+    },
+    {
+      "t": 16.895253896713257,
+      "msg": "obstacle cells 4, nearest 0.56 m"
+    },
+    {
+      "t": 16.895548343658447,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 17.02349877357483,
+      "msg": "obstacle on path idx 266-266: pass left, offset +0.12 m, feasible=True"
+    },
+    {
+      "t": 17.15119981765747,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 18.04814648628235,
+      "msg": "obstacle on path idx 356-356: pass right, offset -0.03 m, feasible=True"
+    },
+    {
+      "t": 18.94624352455139,
+      "msg": "obstacle cells 6, nearest 1.47 m"
+    },
+    {
+      "t": 20.099793910980225,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 20.35394597053528,
+      "msg": "obstacle on path idx 394-394: pass right, offset -0.05 m, feasible=True"
+    },
+    {
+      "t": 20.99575448036194,
+      "msg": "obstacle cells 57, nearest 2.56 m"
+    },
+    {
+      "t": 23.045944452285767,
+      "msg": "obstacle cells 6, nearest 3.34 m"
+    },
+    {
+      "t": 23.046090841293335,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 25.09410333633423,
+      "msg": "obstacle cells 29, nearest 1.72 m"
+    },
+    {
+      "t": 36.74603056907654,
+      "msg": "obstacle cells 1, nearest 3.94 m"
+    },
+    {
+      "t": 38.796769857406616,
+      "msg": "obstacle cells 11, nearest 1.36 m"
+    },
+    {
+      "t": 46.22345161437988,
+      "msg": "obstacle cells 10, nearest 2.30 m"
+    },
+    {
+      "t": 46.2239408493042,
+      "msg": "obstacle on path idx 39-51: pass right, offset -0.14 m, feasible=True"
+    },
+    {
+      "t": 46.627891302108765,
+      "msg": "lap 1: 46.63 s, max |lateral error| 0.514 m"
+    },
+    {
+      "t": 48.27238726615906,
+      "msg": "obstacle cells 62, nearest 0.69 m"
+    },
+    {
+      "t": 48.65529465675354,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 58.2621796131134,
+      "msg": "obstacle cells 1, nearest 2.62 m"
+    },
+    {
+      "t": 58.39093852043152,
+      "msg": "obstacle on path idx 256-261: pass right, offset -0.04 m, feasible=True"
+    },
+    {
+      "t": 60.31055402755737,
+      "msg": "obstacle cells 4, nearest 0.66 m"
+    },
+    {
+      "t": 60.43864345550537,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 63.89594650268555,
+      "msg": "obstacle cells 7, nearest 3.23 m"
+    },
+    {
+      "t": 63.896398067474365,
+      "msg": "obstacle on path idx 390-394: pass right, offset -0.05 m, feasible=True"
+    },
+    {
+      "t": 65.94356155395508,
+      "msg": "obstacle cells 88, nearest 1.27 m"
+    },
+    {
+      "t": 66.84177303314209,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 67.48314189910889,
+      "msg": "obstacle on path idx 449-449: pass left, offset +0.14 m, feasible=True"
+    },
+    {
+      "t": 67.9938416481018,
+      "msg": "obstacle cells 28, nearest 2.27 m"
+    },
+    {
+      "t": 69.66031217575073,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 81.44275164604187,
+      "msg": "obstacle cells 2, nearest 4.04 m"
+    },
+    {
+      "t": 83.49014568328857,
+      "msg": "obstacle cells 3, nearest 2.06 m"
+    },
+    {
+      "t": 89.89214134216309,
+      "msg": "obstacle cells 3, nearest 1.78 m"
+    },
+    {
+      "t": 89.89261841773987,
+      "msg": "obstacle on path idx 57-59: pass right, offset -0.15 m, feasible=True"
+    },
+    {
+      "t": 90.25148725509644,
+      "msg": "lap 2: 43.62 s, max |lateral error| 0.205 m"
+    },
+    {
+      "t": 91.94154167175293,
+      "msg": "obstacle cells 21, nearest 1.33 m"
+    },
+    {
+      "t": 92.19782829284668,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 101.93203592300415,
+      "msg": "obstacle cells 2, nearest 2.35 m"
+    },
+    {
+      "t": 103.98435926437378,
+      "msg": "obstacle cells 1, nearest 1.07 m"
+    },
+    {
+      "t": 103.98469948768616,
+      "msg": "obstacle on path idx 266-266: pass left, offset +0.07 m, feasible=True"
+    },
+    {
+      "t": 104.23776459693909,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 107.43869638442993,
+      "msg": "obstacle cells 1, nearest 3.78 m"
+    },
+    {
+      "t": 107.69429183006287,
+      "msg": "obstacle on path idx 395-398: pass left, offset +0.10 m, feasible=True"
+    },
+    {
+      "t": 109.4861307144165,
+      "msg": "obstacle cells 99, nearest 1.26 m"
+    },
+    {
+      "t": 110.38195419311523,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 111.53481245040894,
+      "msg": "obstacle cells 13, nearest 2.56 m"
+    },
+    {
+      "t": 124.21147274971008,
+      "msg": "obstacle cells 1, nearest 3.84 m"
+    },
+    {
+      "t": 126.26348090171814,
+      "msg": "obstacle cells 2, nearest 2.95 m"
+    },
+    {
+      "t": 133.43472361564636,
+      "msg": "obstacle cells 3, nearest 3.09 m"
+    },
+    {
+      "t": 133.4350507259369,
+      "msg": "obstacle on path idx 59-62: pass right, offset -0.08 m, feasible=True"
+    },
+    {
+      "t": 133.56350421905518,
+      "msg": "obstacle passed, back to the global path"
+    },
+    {
+      "t": 133.87234544754028,
+      "msg": "lap 3: 43.62 s, max |lateral error| 0.183 m"
+    }
+  ],
+  "samples": 1337
+}
