@@ -1,0 +1,11 @@
+{
+  "repository": "https://github.com/minho0/limo_basic",
+  "commit": "e6b9adf87b868655089f5916e0fd7f83b77aa43e",
+  "path": "limo_ros2/limo_base/src/limo_driver.cpp",
+  "upstream_sha256": "1dd98fca8500a65f5ff7e3ef342c0331ced620a817dda923f752d49d060ec979",
+  "patched_sha256": "153e85ed734499228c19b9f61a89d9684559236a59d651bcf84d30282ad826a2",
+  "patch_sha256": "ce9540bdfbf36ce591bb4bc6a5b03788e8e1e171d91b1bf084d1f91e1d293588",
+  "applied_to_real_driver": false,
+  "header_path": "limo_ros2/limo_base/include/limo_base/limo_driver.h",
+  "header_sha256": "7f9c35ac668ada051bbd3f677e0d708ee0a47ecc2c0929353ebc1383eaa80759"
+}

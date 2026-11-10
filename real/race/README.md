@@ -7,31 +7,35 @@ Every script takes `--help`, prints the model, hostname and config it chose on
 the first line, has an overall `--timeout`, and accepts `--yes` wherever it would
 otherwise wait for you. Add `--sim` in Gazebo.
 
-## Recommended tag for the real robot
+## Revision and qualification
 
-**`sim-v4-candidate`.** Check it out for any real-robot session:
+The current working-tree safety fixes are **after `sim-v4-candidate`**. Checking
+out that tag does not include them. No new release tag has been created.
+`REPORT_0I.md` documents the historical 1–16/K5 fixes; `REPORT_0J.md`,
+`REPORT_0K.md` and `PREFLIGHT_STATUS.md` record follow-up work and measured limits.
+
+Q1 and process-level stop/recovery tests are separate from obstacle-race
+qualification. Dynamic and difficult static scenes still have failures. Do not
+interpret successful startup, unit tests, or a lap count alone as a race pass.
+The simulator harness requires three laps, measured standstill under 4.5 s,
+independent pose coverage, and a complete all-link physics contact stream.
+
+Before the first controlled real-car session, address the external driver's stop
+conversion described in `real/diag/driver_patch/README.md`. The prepared patch
+passed checks of the actual command methods and an isolated x86_64 ROS2 Humble
+package build. It has not been applied to the robot; Jetson ARM and device
+operation still need verification.
+
+Then use the provided 0.20 m/s profile after the physical direction/stop checks,
+mapping, and localization below:
 
 ```bash
-git checkout sim-v4-candidate
+python3 real/race/precompute_real.py --model PRO --config real/config/first_drive_PRO.yaml --map-name track_real
+python3 real/race/race_node_real.py --model PRO --config real/config/first_drive_PRO.yaml --map-name track_real --mode q1 --duration 20 --timeout 90
 ```
 
-It supersedes `sim-v3-candidate` on safety, not on lap count. A code review of
-`sim-v3-candidate` found, among others, five defects that could let the car keep
-driving after a stop was decided: the minimum-speed floor overrode every stop
-reason, shutdown and estop could be followed by a drive command, the collision
-check projected the car onto the wrong part of the lap, and non-finite commands
-were published unchecked. `REPORT_0I.md` has all of them with the tests that
-reproduce them. On the 20-world static batch the pass count is unchanged at
-7 of 20, but the car now does it with **zero** reverse manoeuvres where the
-previous tag used 100 of them over 52 m.
-
-It is a candidate rather than `sim-v3` because it does not meet its own
-acceptance target - 7 of 20 rule-compliant random worlds complete three laps,
-against a target of 18 - and it is not measurably better than `sim-v2` on the
-worlds `sim-v2` drove. It is still the tag to use: Q1 is clean at 131.16 s with
-zero corridor departures, and it carries the fixes from 0-F and the measurements
-from 0-G and 0-H that later work depends on. `REPORT_0F.md`, `REPORT_0G.md` and
-`REPORT_0H.md` say what is known to fail and why.
+Enter `go` only when the empty test area and physical emergency stop are ready.
+This profile keeps reverse off. Rebuild the path after changing body dimensions.
 
 Two experimental settings exist in the config and are **off by default** -
 `race.obs2.plan.kappa_gate_enable` and `race.control.lookahead_floor_enable`.
@@ -90,8 +94,10 @@ needs the Ackermann-mode and battery checks:
 [ -f ~/Documents/limo_basic_ws/install/setup.bash ] && source ~/Documents/limo_basic_ws/install/setup.bash
 ```
 
-Without it the self check reports `/limo_status` as missing and refuses to drive;
-`--force` overrides that, at the cost of not knowing the drive mode.
+Without it the self check reports `/limo_status` as missing and refuses to drive.
+`--force` only overrides startup checks; required runtime vehicle-status checks
+still hold zero. Source the message package and restore healthy status rather
+than using that flag as a way to drive without status.
 
 On the real robot do **not** start `ackermann_twist_adapter`. The driver reads
 `/cmd_vel angular.z` as a yaw rate already. The adapter is for Gazebo only.
@@ -338,11 +344,11 @@ Measuring how close the car came to an obstacle, from Gazebo ground truth:
 
 ```bash
 python3 real/race/tools/sim_obstacle_check.py --csv <logdir>/race_raw.csv \
-    --world <world> --map-name sim_track --body-length 0.19 --body-width 0.31
+    --world <world> --map-name sim_track --body-length 0.37 --body-width 0.31
 ```
 
-The body size differs between the simulator and the real car: Gazebo's collision
-box is 0.19 x 0.31 m, the real LIMO PRO is 0.322 x 0.220 m. `--sim` uses
+The body size differs between the simulator and the real car: the complete
+Gazebo envelope is 0.37 x 0.31 m, the configured real LIMO PRO is 0.322 x 0.220 m. `--sim` uses
 `body.sim_*` from the config automatically; the check tool needs it on the
 command line.
 
@@ -350,8 +356,102 @@ In Gazebo `/cmd_vel` still goes through the course's `ackermann_twist_adapter`,
 unchanged. Driving `complete/race_node.py` to generate the mapping lap is a
 simulator-only shortcut; on the real robot you drive the lap with teleop.
 
-## What is not here
+## Simulator validation
 
-Dynamic obstacles, obstacle tracking, gap threading narrower than the configured
-`narrow_gate`, and stuck recovery. `real/race/REPORT.md` section 8 lists what the
-current structure already supports and what each of those still needs.
+`run_sim.sh` records Gazebo ModelStates independently of localization and all
+physics contact pairs, including wheel contacts. Floor and wall contacts are
+excluded from obstacle contact by the world obstacle model names. Missing or
+lagged contact data cannot produce a passing obstacle-run verdict. The displayed
+rectangle distance is to the body box; the pass/fail contact decision covers all
+robot links.
+
+The complete simulator footprint is **0.37 × 0.31 m**, covering the wheels at all
+steering angles. The older 0.19 × 0.31 m dimensions described only the body box.
+Real dimensions remain **0.322 × 0.220 m** pending measurement on the actual car.
+`precompute_real.py --sim` now uses simulator dimensions; the path metadata
+records the body dimensions and startup rejects a path built for a smaller body.
+
+## Review follow-up fixes (working tree after sim-v4-candidate)
+
+Rebuild every saved global path once before running this version. The loader now
+requires `geometry_version=cell-centres-v1`, `verdict=PASS`, and both map hashes;
+body_length_m/body_width_m must cover the runtime body. Older NPZ files cannot
+prove that they used the same geometry and must be rebuilt.
+For example, after mapping the real circuit:
+
+```bash
+python3 real/race/precompute_real.py --model PRO --map-name track_real
+```
+
+Both keyboard `e` and `/race/estop` disarm the start state. After releasing the
+stop, enter `go` again. `--yes` only supplies the initial start; it still allows
+keyboard input when stdin is available. A headless process with closed stdin
+must be restarted after estop release. SIGINT/SIGTERM set stop flags; normal
+cleanup cancels timers and publishes the final zeros without taking a lock from
+inside the signal handler.
+
+Planning and recovery use one completed snapshot per control tick. Scan age is
+measured from acquisition, including a bounded 0.3 s wait for delayed TF. Missing
+lidar mounting TF now fails the real-robot self check. Rejoin validation rejects
+checker errors, checks rate-limited steering to the target, and predicts moving
+objects at trajectory times. Its candidate search has a 20 ms deadline; it holds
+when no candidate is validated. Reverse remains disabled by default. With the
+qualifying-only `--allow-reverse` flag, each tick checks the latest plan/scan and
+the curved reverse sweep including its stopping tail. These checks do not make
+reverse safe without current rear observations.
+
+`quick_calib` treats filtered odometry as optional, refuses motion without raw
+odometry, and writes INCOMPLETE on missing required input. Existing Docker
+containers are checked against local image ID, workspace mount, domain and RMW
+settings; use `--recreate` when these differ.
+
+Regression checks (inside a sourced ROS2 Humble environment):
+
+```bash
+python3 real/race/tests/test_safety.py
+python3 real/race/tests/test_obstacles.py
+ROS_DOMAIN_ID=219 python3 real/race/tests/test_review_regressions.py
+```
+
+The last suite substitutes command publishers and never spins a driving executor.
+See `REPORT_0J.md` for measured simulator results and remaining limits.
+
+The keyboard reader uses interruptible raw descriptor reads and is joined during
+shutdown; this avoids Python aborting while a daemon holds the stdin buffer.
+Covariance holds request AMCL stationary updates asynchronously at most once per
+second; they never bypass a stop or reset the initial pose. Nonfinite/bad scan
+geometry and predominantly invalid ranges stop output; +inf clear returns remain
+valid. Odometry freshness uses the header stamp, not only arrival time.
+
+Additional checks (no robot driver is launched):
+
+```bash
+python3 real/race/tests/test_tracking_collision.py
+python3 real/race/tests/test_preflight_tools.py
+python3 real/race/tools/test_ros_faults.py --path-npz <rebuilt-sim-path.npz> --outdir <new-logdir>
+```
+
+The fault tool uses DDS domain 224, localhost-only synthetic inputs and no
+`/clock`, and deliberately bypasses the absent vehicle-status check with
+`--force` inside its child fixture. That override is for this isolated test only.
+It verifies actual command messages and process exit, including sensor recovery,
+planner delay, estop rearming and SIGTERM.
+
+The real controller also monitors vehicle status during driving: required status
+must keep arriving (receipt watchdog 1 s), Ackermann mode must remain selected,
+and driver errors or invalid/low battery hold zero. `--force` does not disable
+runtime input watchdogs. Status loss/mode/error holds recover when healthy data
+returns. Both diagnostic motion tools abort to zero on stale stamps, nonfinite
+odometry or invalid quaternion, and handle repeated SIGTERM with ROS still alive
+for final stop publications.
+
+Moving-obstacle speed checks use the plan's permitted speed. The final control
+command is checked again at its actual selected speed, including a deceleration
+model and the fixed-target recovery route where applicable. A prediction timeout
+stops output. A dynamic stop never expires into forced creep.
+
+Gazebo clock rate is supplied as an initialization parameter (100 Hz); changing
+the parameter value after Gazebo creation alone does not recreate its timer.
+For repeatable tests, run the harness from an immutable source snapshot; changing
+an executing bash file can corrupt its unread command tail. Each run records
+source/world hashes, exact arguments and independent ground-truth evidence.

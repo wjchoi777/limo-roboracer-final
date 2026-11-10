@@ -1,0 +1,925 @@
+{
+  "selected_source": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_heading_20261110_1601",
+  "selection_kind": "Engineering choice of balanced measured driving baseline; not a universally best or obstacle-race-qualified release.",
+  "decision": "Retain original Q1 pace, prefer physically measured Q1/static006/static007/follow completion and basic stop/recovery validation. Among the complete eight-case screens inventoried, 1601 passes four; 1011 and1712 pass three and the later extensive changes perform worse. 1011 has broader static sampling and fewer observed contacts in this screen; the selection is a tradeoff, not a claim that1601 is safer in every scene.",
+  "comparison_limits": "No matched repeated global ranking across all original tags and changes exists. Historical and modern clocks, body checks, mover lifecycle, contact measurement and lap validation differ; scores from these groups are not directly comparable.",
+  "common_screen_matrix": [
+    {
+      "version": "1011",
+      "measured": 8,
+      "passes": 3,
+      "cases": {
+        "q1": {
+          "pass_run": true,
+          "independent_laps": 3,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 0.2604248523712158,
+          "run_time_s": 131.08586740493774,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_frozen1011_q1",
+          "summary_sha256": "da2db9113e8f4140036c9ea5c9eee635361be8328de0f9ffb97e9224450c00cf"
+        },
+        "static012": {
+          "pass_run": false,
+          "independent_laps": 1,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.803784370422363,
+          "run_time_s": 88.81832838058472,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_frozen1011_static_11",
+          "summary_sha256": "38263687c216de1980a33f1697e3fe8711b5384dad95ac37adcf8cf9547485ae"
+        },
+        "follow": {
+          "pass_run": false,
+          "independent_laps": 2,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.822340965270996,
+          "run_time_s": 227.62497997283936,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_frozen1011_follow",
+          "summary_sha256": "4933351639d71abed6c64bb90894ec6c3149dd3247e3bf6f0ea178c33bbcd853"
+        },
+        "static008": {
+          "pass_run": false,
+          "independent_laps": 1,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.823166608810425,
+          "run_time_s": 123.58076477050781,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_frozen1011_static_07",
+          "summary_sha256": "d5f02273ee1c825345c33a3639d71ecc25aecf3299e816bcd7b0ee3a148621a8"
+        },
+        "cross": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": true,
+          "coverage_ok": true,
+          "max_stop_s": 7.823074817657471,
+          "run_time_s": 39.438905477523804,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_frozen1011_cross",
+          "summary_sha256": "238fe5e1119a6d362065f6f4130c5401d25d94ea780db69c211db70bc0812015"
+        },
+        "shuttle": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.808313846588135,
+          "run_time_s": 30.64604949951172,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_frozen1011_shuttle",
+          "summary_sha256": "a8a4dbf60249885fbdc19b465e9a768f3f753c29d303c9b6ae509385021710ea"
+        },
+        "static007": {
+          "pass_run": true,
+          "independent_laps": 3,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 0.600430965423584,
+          "run_time_s": 197.96116137504578,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_frozen1011_static_06",
+          "summary_sha256": "008378c258429974e4f3561911737956a9f1b578c5f3effeb70e6067250b71e4"
+        },
+        "static006": {
+          "pass_run": true,
+          "independent_laps": 3,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 0.298797607421875,
+          "run_time_s": 186.67682552337646,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_frozen1011_static_05",
+          "summary_sha256": "8bb68926ee48ae1228aa0ce8e1b5198abcbf78157870fe255132b7cb6045f26d"
+        }
+      }
+    },
+    {
+      "version": "1405",
+      "measured": 6,
+      "passes": 2,
+      "cases": {
+        "q1": {
+          "pass_run": true,
+          "independent_laps": 3,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 0.30010414123535156,
+          "run_time_s": 131.72554874420166,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_search1405_q1",
+          "summary_sha256": "4ae2548ece9afd5fb87c4811c71465e0b770dc06cf5ebab0cfc2efd6a2dee0a4"
+        },
+        "static012": null,
+        "follow": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.842091083526611,
+          "run_time_s": 70.31234097480774,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_search1405_follow",
+          "summary_sha256": "89799188b7525f930bb79d750ea7c62449807c01bc61e8d1455993a3cc700330"
+        },
+        "static008": null,
+        "cross": {
+          "pass_run": false,
+          "independent_laps": 1,
+          "physics_contact": true,
+          "coverage_ok": true,
+          "max_stop_s": 11.98334288597107,
+          "run_time_s": 106.75084972381592,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_search1405_cross",
+          "summary_sha256": "ee7ce4341eb8a246918509ddd70f1080d57085f29285433c58f8ff15141c3982"
+        },
+        "shuttle": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": true,
+          "coverage_ok": true,
+          "max_stop_s": 6.5058653354644775,
+          "run_time_s": 18.56061363220215,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_search1405_shuttle",
+          "summary_sha256": "92ee1f2fd6925b1a84f1e66edb57c0f186c4983f83f6f639b78aad074719bebc"
+        },
+        "static007": {
+          "pass_run": true,
+          "independent_laps": 3,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 2.8212296962738037,
+          "run_time_s": 191.17643904685974,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_search1405_static007",
+          "summary_sha256": "abbc6b1cb0d947fc86c2d6c77689f6ca483ce45ee18315f64a3ee4786a7769b4"
+        },
+        "static006": {
+          "pass_run": false,
+          "independent_laps": 1,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.762808561325073,
+          "run_time_s": 81.69503092765808,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_search1405_static006",
+          "summary_sha256": "a1be82794c05a1f03175eb2545dcefa912601ba7b5276695268371ca46d63b2f"
+        }
+      }
+    },
+    {
+      "version": "1601",
+      "measured": 8,
+      "passes": 4,
+      "cases": {
+        "q1": {
+          "pass_run": true,
+          "independent_laps": 3,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 0.2793619632720947,
+          "run_time_s": 130.97570633888245,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_heading1601_q1",
+          "summary_sha256": "97ece582164da1f42ff6481532bdd5c2cb458a1cf71ca9cbde1a896025b6ef09"
+        },
+        "static012": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.802947998046875,
+          "run_time_s": 31.61955738067627,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_heading1601_static012",
+          "summary_sha256": "d0a897cb9c6acb9a1cd18f5a5d7cb50aa270eb26028e338c65f874884e7814c7"
+        },
+        "follow": {
+          "pass_run": true,
+          "independent_laps": 3,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 1.4604568481445312,
+          "run_time_s": 307.9676020145416,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_heading1601_follow",
+          "summary_sha256": "86382668eaf7804f7a1f208ad925fd8feda62e34362f5b970a9c1fa4567f89e6"
+        },
+        "static008": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.823193311691284,
+          "run_time_s": 56.54833722114563,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_heading1601_static008",
+          "summary_sha256": "0df2f3be897cdadc2c9d0c524d60595a76ce08b14d3e157a5585dadeabb1f9aa"
+        },
+        "cross": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": true,
+          "coverage_ok": true,
+          "max_stop_s": 7.763460159301758,
+          "run_time_s": 41.80913710594177,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_heading1601_cross",
+          "summary_sha256": "3a1bb0e17090e9f8fe996568976d5d3452721b9c0979abdfe9b30b6673951814"
+        },
+        "shuttle": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": true,
+          "coverage_ok": true,
+          "max_stop_s": 5.7624430656433105,
+          "run_time_s": 40.80400633811951,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_heading1601_shuttle",
+          "summary_sha256": "44c3ddcad1412ca03ecee8f95830de6b83db8bf00e57bd6f3195f11da55df4f5"
+        },
+        "static007": {
+          "pass_run": true,
+          "independent_laps": 3,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 2.8006234169006348,
+          "run_time_s": 192.4459707736969,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_heading1601_static007",
+          "summary_sha256": "3e8b698f9858e1910de957934bae3b59a288b460227c8189971fdfafaefaf774"
+        },
+        "static006": {
+          "pass_run": true,
+          "independent_laps": 3,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 0.29995274543762207,
+          "run_time_s": 172.27202200889587,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_heading1601_static006",
+          "summary_sha256": "5127161f798ce0b697a64ac73c9af53f0a5951f4769d77db891a35622d09a4cf"
+        }
+      }
+    },
+    {
+      "version": "1617",
+      "measured": 8,
+      "passes": 0,
+      "cases": {
+        "q1": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.761552810668945,
+          "run_time_s": 11.967409133911133,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_raw1617_q1",
+          "summary_sha256": "ca1cca24115b84ba3774fbaebf15f114fa7c93c20d6a7b03a4538cb8feca8d6d"
+        },
+        "static012": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 11.50284719467163,
+          "run_time_s": 17.688376903533936,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_raw1617_static012",
+          "summary_sha256": "87019cba0d6c128c910c43d3e2f18af067796114614a6dfa99ac3c3d457da6b3"
+        },
+        "follow": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.866645812988281,
+          "run_time_s": 15.798481941223145,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_raw1617_follow",
+          "summary_sha256": "a91c2209b5c89a6032c01ec9745318b8c58246c4178605b29bd438607edbf53e"
+        },
+        "static008": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.803241729736328,
+          "run_time_s": 14.452225923538208,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_raw1617_static008",
+          "summary_sha256": "e918760990c0ffc37c0782f2c1eade0378a857367336aa44f1fde763efd3505c"
+        },
+        "cross": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 10.90748405456543,
+          "run_time_s": 20.882912397384644,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_raw1617_cross",
+          "summary_sha256": "f289fc5506b33fc72663cac000eb613b47282ec5c81821cc35088beb690a9121"
+        },
+        "shuttle": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.786165952682495,
+          "run_time_s": 47.50493550300598,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_raw1617_shuttle",
+          "summary_sha256": "7ab91fca3e78fd6ef04c77fdd15f8d03c78b0774d62e519eca3b5ab267cfb748"
+        },
+        "static007": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.842304229736328,
+          "run_time_s": 16.957220792770386,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_raw1617_static007",
+          "summary_sha256": "564851eb160d0bab0e81bd78ec8489aa2bd1b54330a8b4f8a208eb28f0b4413e"
+        },
+        "static006": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.781979560852051,
+          "run_time_s": 42.8738055229187,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_raw1617_static006",
+          "summary_sha256": "1a04b13bef10a137578d2faa8d6309169884fe26866240d0fafcf94392c8e55e"
+        }
+      }
+    },
+    {
+      "version": "1712",
+      "measured": 8,
+      "passes": 3,
+      "cases": {
+        "q1": {
+          "pass_run": true,
+          "independent_laps": 3,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 0.2799530029296875,
+          "run_time_s": 135.11873292922974,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_rawcache1712_q1",
+          "summary_sha256": "784fd33fbb36eaf1f615482a7525253de0444eac3c607ba7c73dc3ae8732c7c5"
+        },
+        "static012": {
+          "pass_run": false,
+          "independent_laps": 1,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 8.044177055358887,
+          "run_time_s": 151.70834708213806,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_rawcache1712_static012",
+          "summary_sha256": "7997c67bb76369faab00ec2fbd4af80fdf373528a26559cd1f290d1f25b97a39"
+        },
+        "follow": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.82240104675293,
+          "run_time_s": 61.22439670562744,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_rawcache1712_follow",
+          "summary_sha256": "25f2abee90c1f39fbfd274653542b43a143de633ba5661be2bf0f1e52f18d2f0"
+        },
+        "static008": {
+          "pass_run": true,
+          "independent_laps": 3,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 2.8816308975219727,
+          "run_time_s": 208.3704376220703,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_rawcache1712_static008",
+          "summary_sha256": "5346dbbb9e40eaa43721e16bd465f65d436760fee0d3610ebcb34a2b5f56b2c5"
+        },
+        "cross": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": true,
+          "coverage_ok": true,
+          "max_stop_s": 7.847350120544434,
+          "run_time_s": 39.251007318496704,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_rawcache1712_cross",
+          "summary_sha256": "1569d33cf40ff97734792dad2b6b2f504aa85f6e2ef3f7394270a75b87780b52"
+        },
+        "shuttle": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": true,
+          "coverage_ok": true,
+          "max_stop_s": 7.983813047409058,
+          "run_time_s": 42.19395661354065,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_rawcache1712_shuttle",
+          "summary_sha256": "3179bbe1f4f844061958a11b5cb75df85a9742b99bc968db1b123f2d0e018d4a"
+        },
+        "static007": {
+          "pass_run": true,
+          "independent_laps": 3,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 1.5802311897277832,
+          "run_time_s": 191.9221601486206,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_rawcache1712_static007",
+          "summary_sha256": "08e9e0d4a0842b6822cee9d63449fa7f8ab4cb2b6f873aa17dbdfa9146ac5f3a"
+        },
+        "static006": {
+          "pass_run": false,
+          "independent_laps": 2,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 17.16599202156067,
+          "run_time_s": 148.52227473258972,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_rawcache1712_static006",
+          "summary_sha256": "5dea06043c299a00bfc82729bb8248f57616b165d162c6165eadb3b72f496774"
+        }
+      }
+    },
+    {
+      "version": "1742",
+      "measured": 8,
+      "passes": 2,
+      "cases": {
+        "q1": {
+          "pass_run": true,
+          "independent_laps": 3,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 3.3611791133880615,
+          "run_time_s": 139.5568027496338,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_speedpair1742_q1",
+          "summary_sha256": "12156de8061582ce8ed78e2eb6946bd78900fc4be78dedfa91bbc046fc797596"
+        },
+        "static012": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.763943195343018,
+          "run_time_s": 45.153075218200684,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_speedpair1742_static012",
+          "summary_sha256": "b74dae01b262208b403b214871141ecf34bd9aa265053b1733379c9f6388e685"
+        },
+        "follow": {
+          "pass_run": false,
+          "independent_laps": 1,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.803534269332886,
+          "run_time_s": 169.24536037445068,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_speedpair1742_follow",
+          "summary_sha256": "54f1708a3bc7fa64ec08c33dee4ca7c2230acd3ed28f0196d2581186c28b41ee"
+        },
+        "static008": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.803879737854004,
+          "run_time_s": 57.37255501747131,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_speedpair1742_static008",
+          "summary_sha256": "3541ba3acbaaca20a9590e7718780fecd2a9ee659ed69ee336bb83a93049a541"
+        },
+        "cross": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": true,
+          "coverage_ok": true,
+          "max_stop_s": 7.582870244979858,
+          "run_time_s": 41.20859670639038,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_speedpair1742_cross",
+          "summary_sha256": "e406f8ae0bac290d2e8b6205789c652f9c9da6a3c27b53a7207bbde55e4b2734"
+        },
+        "shuttle": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": true,
+          "coverage_ok": true,
+          "max_stop_s": 7.922760725021362,
+          "run_time_s": 47.59675669670105,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_speedpair1742_shuttle",
+          "summary_sha256": "76e6e9b2f3a908a9c09df5b62022dfcaee13ad9075de762e074c5c87f1a4e462"
+        },
+        "static007": {
+          "pass_run": true,
+          "independent_laps": 3,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 1.7604434490203857,
+          "run_time_s": 207.40386033058167,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_speedpair1742_static007",
+          "summary_sha256": "2387ac7923549889308ea9b753547667163f8c63d929b5d97e1adac7c88774c5"
+        },
+        "static006": {
+          "pass_run": false,
+          "independent_laps": 2,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 15.566145896911621,
+          "run_time_s": 164.47486567497253,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_speedpair1742_static006",
+          "summary_sha256": "df91dd943d166e71c88ab3e8c6502b659c90a1269aef18c25eb2c2e14c2a2878"
+        }
+      }
+    },
+    {
+      "version": "1750",
+      "measured": 8,
+      "passes": 2,
+      "cases": {
+        "q1": {
+          "pass_run": true,
+          "independent_laps": 3,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 0.2996969223022461,
+          "run_time_s": 134.26838374137878,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_profile1750_q1",
+          "summary_sha256": "16a5c7882b633b584daf09a7e4c835a0d5ee00990382da2aaf8d7bf30f1585ad"
+        },
+        "static012": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.80274224281311,
+          "run_time_s": 39.89721465110779,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_profile1750_static012",
+          "summary_sha256": "55c2c53864abf83302a3d4065ac4a9efc87bb8b7ab908212ae301c2ee205184d"
+        },
+        "follow": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.82299542427063,
+          "run_time_s": 65.35065984725952,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_profile1750_follow",
+          "summary_sha256": "fce3b5d090b80173dd1c8fb8d49e5b8493f3b1403299219e9d03fe65fa7533f9"
+        },
+        "static008": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.763870716094971,
+          "run_time_s": 50.808796405792236,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_profile1750_static008",
+          "summary_sha256": "b76c7b0e97a312ed401a05c7c4839dcc92d4d47498bd5f8f86b20bf33ee20beb"
+        },
+        "cross": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": true,
+          "coverage_ok": true,
+          "max_stop_s": 7.962807893753052,
+          "run_time_s": 41.60383224487305,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_profile1750_cross",
+          "summary_sha256": "9a53aa911e74908fc19bb1cebe920094e3a7ce97f20e6276d087e288eb2dcad0"
+        },
+        "shuttle": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": true,
+          "coverage_ok": true,
+          "max_stop_s": 16.807794094085693,
+          "run_time_s": 46.55063486099243,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_profile1750_shuttle",
+          "summary_sha256": "aaa4038ae48220374be06e01b25ac23d63115080ad0a33238efd3e4b8ca89b5f"
+        },
+        "static007": {
+          "pass_run": true,
+          "independent_laps": 3,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 0.5203301906585693,
+          "run_time_s": 198.1314833164215,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_profile1750_static007",
+          "summary_sha256": "bc469c368a4ab1292d52b14e78e46f67d3f397d5226111d3e2e3745b7f45c57c"
+        },
+        "static006": {
+          "pass_run": false,
+          "independent_laps": 1,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.822161912918091,
+          "run_time_s": 89.26584076881409,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_profile1750_static006",
+          "summary_sha256": "c85bffa780655fa00f5298a0ed4f78d8b44470f6257ab72ab84d52433c00ad7a"
+        }
+      }
+    },
+    {
+      "version": "1822",
+      "measured": 8,
+      "passes": 1,
+      "cases": {
+        "q1": {
+          "pass_run": true,
+          "independent_laps": 3,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 0.29970717430114746,
+          "run_time_s": 136.84883093833923,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_unified1822_q1",
+          "summary_sha256": "8ac1845b9334a1f4b6ff6278713951823bf46c0c031df5c8e2cd23c493e02e1d"
+        },
+        "static012": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.842891454696655,
+          "run_time_s": 37.42168998718262,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_unified1822_static012",
+          "summary_sha256": "bb04c2c76d1cfaf516e6bddcda9a89627a9d75c6256b0daca71276f1d1f19bd9"
+        },
+        "follow": {
+          "pass_run": false,
+          "independent_laps": 1,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.843441486358643,
+          "run_time_s": 127.78067398071289,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_unified1822_follow",
+          "summary_sha256": "229649210fe2f4ec9bee7ff538be926a5fe4d160af99936454abf1b9541884b1"
+        },
+        "static008": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.762462854385376,
+          "run_time_s": 56.915887117385864,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_unified1822_static008",
+          "summary_sha256": "288e2d39bf378fbb94e0bd718865bd4b950cc399979fc36652f7cde15a38fc4d"
+        },
+        "cross": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": true,
+          "coverage_ok": true,
+          "max_stop_s": 17.450488090515137,
+          "run_time_s": 74.36187148094177,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_unified1822_cross",
+          "summary_sha256": "8b9b3f1f7a917fc246b399e24cde3d45ee04cf6de259d3a17167897850fb2ece"
+        },
+        "shuttle": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": true,
+          "coverage_ok": true,
+          "max_stop_s": 10.067607879638672,
+          "run_time_s": 44.38300442695618,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_unified1822_shuttle",
+          "summary_sha256": "c74b42f4864578340b1aeb8a0d613c8fe1e148251c42dddf59c6292ccef5ee6d"
+        },
+        "static007": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.763702869415283,
+          "run_time_s": 52.856595039367676,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_unified1822_static007",
+          "summary_sha256": "5e97f4a02189fcaaadd108481ee2b2395fc2df86956660ffc26dee4ce30fc3ad"
+        },
+        "static006": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.863762855529785,
+          "run_time_s": 88.85034155845642,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_unified1822_static006",
+          "summary_sha256": "cab717d92c40ad0d0b0edf5074a97dbeedbc7f691053f4305c7271218eff0131"
+        }
+      }
+    },
+    {
+      "version": "1833",
+      "measured": 8,
+      "passes": 1,
+      "cases": {
+        "q1": {
+          "pass_run": true,
+          "independent_laps": 3,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 1.5003070831298828,
+          "run_time_s": 140.04820919036865,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_slowprofile1833_q1",
+          "summary_sha256": "ec944d187a1e49b2868d0a88607cc41c9f5dd9edca50cf3bbb0db44bd96c9186"
+        },
+        "static012": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.7430315017700195,
+          "run_time_s": 62.516033411026,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_slowprofile1833_static012",
+          "summary_sha256": "fce4cb6c8d822f104a1d859f6758075956784ec0c4d6a48a34a6fb669261d77b"
+        },
+        "follow": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 14.211189270019531,
+          "run_time_s": 63.682324171066284,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_slowprofile1833_follow",
+          "summary_sha256": "14a91dcba6d0754f07bcef48308405ef1d482f5a8380784482cd589696dfc22c"
+        },
+        "static008": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 12.685374736785889,
+          "run_time_s": 50.082253217697144,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_slowprofile1833_static008",
+          "summary_sha256": "caa24bcccad3d187a8c8a04a7e00f05182b114d68acddeb58c5b993d50c308a9"
+        },
+        "cross": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": true,
+          "coverage_ok": true,
+          "max_stop_s": 8.20224905014038,
+          "run_time_s": 41.80276083946228,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_slowprofile1833_cross",
+          "summary_sha256": "3f14ae541a37a9d509e565e75bb34a0d059500ad12340c4386201d2ed94ad1bf"
+        },
+        "shuttle": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": true,
+          "coverage_ok": true,
+          "max_stop_s": 16.805274724960327,
+          "run_time_s": 46.317641258239746,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_slowprofile1833_shuttle",
+          "summary_sha256": "6629c474963c27673c39db3b611268c721f40e8146e87e67d328c9dcddf5a91a"
+        },
+        "static007": {
+          "pass_run": false,
+          "independent_laps": 0,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 9.823194980621338,
+          "run_time_s": 33.47024846076965,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_slowprofile1833_static007",
+          "summary_sha256": "32f78d31a8e654014dddaf777a71af389c116c1adcac0b087ae3c2d64fd0b59e"
+        },
+        "static006": {
+          "pass_run": false,
+          "independent_laps": 2,
+          "physics_contact": false,
+          "coverage_ok": true,
+          "max_stop_s": 7.823715686798096,
+          "run_time_s": 155.98136472702026,
+          "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_slowprofile1833_static006",
+          "summary_sha256": "74f83a7fe9696962e27a6e30aec425d109148c4588b00aa0ca7cdb36149c3b27"
+        }
+      }
+    }
+  ],
+  "selected_results": {
+    "version": "1601",
+    "measured": 8,
+    "passes": 4,
+    "cases": {
+      "q1": {
+        "pass_run": true,
+        "independent_laps": 3,
+        "physics_contact": false,
+        "coverage_ok": true,
+        "max_stop_s": 0.2793619632720947,
+        "run_time_s": 130.97570633888245,
+        "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_heading1601_q1",
+        "summary_sha256": "97ece582164da1f42ff6481532bdd5c2cb458a1cf71ca9cbde1a896025b6ef09"
+      },
+      "static012": {
+        "pass_run": false,
+        "independent_laps": 0,
+        "physics_contact": false,
+        "coverage_ok": true,
+        "max_stop_s": 7.802947998046875,
+        "run_time_s": 31.61955738067627,
+        "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_heading1601_static012",
+        "summary_sha256": "d0a897cb9c6acb9a1cd18f5a5d7cb50aa270eb26028e338c65f874884e7814c7"
+      },
+      "follow": {
+        "pass_run": true,
+        "independent_laps": 3,
+        "physics_contact": false,
+        "coverage_ok": true,
+        "max_stop_s": 1.4604568481445312,
+        "run_time_s": 307.9676020145416,
+        "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_heading1601_follow",
+        "summary_sha256": "86382668eaf7804f7a1f208ad925fd8feda62e34362f5b970a9c1fa4567f89e6"
+      },
+      "static008": {
+        "pass_run": false,
+        "independent_laps": 0,
+        "physics_contact": false,
+        "coverage_ok": true,
+        "max_stop_s": 7.823193311691284,
+        "run_time_s": 56.54833722114563,
+        "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_heading1601_static008",
+        "summary_sha256": "0df2f3be897cdadc2c9d0c524d60595a76ce08b14d3e157a5585dadeabb1f9aa"
+      },
+      "cross": {
+        "pass_run": false,
+        "independent_laps": 0,
+        "physics_contact": true,
+        "coverage_ok": true,
+        "max_stop_s": 7.763460159301758,
+        "run_time_s": 41.80913710594177,
+        "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_heading1601_cross",
+        "summary_sha256": "3a1bb0e17090e9f8fe996568976d5d3452721b9c0979abdfe9b30b6673951814"
+      },
+      "shuttle": {
+        "pass_run": false,
+        "independent_laps": 0,
+        "physics_contact": true,
+        "coverage_ok": true,
+        "max_stop_s": 5.7624430656433105,
+        "run_time_s": 40.80400633811951,
+        "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_heading1601_shuttle",
+        "summary_sha256": "44c3ddcad1412ca03ecee8f95830de6b83db8bf00e57bd6f3195f11da55df4f5"
+      },
+      "static007": {
+        "pass_run": true,
+        "independent_laps": 3,
+        "physics_contact": false,
+        "coverage_ok": true,
+        "max_stop_s": 2.8006234169006348,
+        "run_time_s": 192.4459707736969,
+        "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_heading1601_static007",
+        "summary_sha256": "3e8b698f9858e1910de957934bae3b59a288b460227c8189971fdfafaefaf774"
+      },
+      "static006": {
+        "pass_run": true,
+        "independent_laps": 3,
+        "physics_contact": false,
+        "coverage_ok": true,
+        "max_stop_s": 0.29995274543762207,
+        "run_time_s": 172.27202200889587,
+        "result_dir": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_heading1601_static006",
+        "summary_sha256": "5127161f798ce0b697a64ac73c9af53f0a5951f4769d77db891a35622d09a4cf"
+      }
+    }
+  },
+  "static20_on_selected_source": "NOT RUN; do not reuse 1011 9/20 or1405 10/20.",
+  "selected_failures": "Cross and shuttle have measured obstacle contact. Static008 and012 stop and fail. Four of eight screen cases fail.",
+  "legacy_review": {
+    "original_v2": "Q1 131.05s, historical follow3; cross2/shuttle2. Less complete stop/thread fixes and older body-only measurements.",
+    "original_v3": "Q1 131.16s. Historical static7/20 under its own judge. Some purported dynamic3lap reports below have implausible3-5s laps and cannot establish physical completion; retain them as suspect data.",
+    "original_v4": "Q1 131.24s; historical static7/20, cross0/follow2. Not adopted over selected1601.",
+    "suspect_original_dynamic_reports": {
+      "vb_dyn_cross": {
+        "report": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/vb_dyn_cross/race_node_real.json",
+        "sha256": "7ef40a69527ee590e05849b6491f10ada6af5c1cf987800e5f2f9c7459ac96c1",
+        "reported_laps": 3,
+        "run_time_s": 46.56130599975586,
+        "lap_times_s": [
+          39.31436276435852,
+          3.7016806602478027,
+          3.4089624881744385
+        ],
+        "max_abs_lat_err_by_lap_m": [
+          128.60214547327186,
+          276.8560188097986,
+          509.5738812375701
+        ],
+        "loc_err_mean_m": 20.611986477307983
+      },
+      "vb_dyn_follow": {
+        "report": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/vb_dyn_follow/race_node_real.json",
+        "sha256": "0b74b7be6f85ebf4d91e7e4a5fcf5e26db840994687e9b914faea4d8c47e960d",
+        "reported_laps": 3,
+        "run_time_s": 90.61145758628845,
+        "lap_times_s": [
+          79.65845561027527,
+          5.000581979751587,
+          5.804194450378418
+        ],
+        "max_abs_lat_err_by_lap_m": [
+          45.76141091852328,
+          171.1198483949233,
+          391.8022526799754
+        ],
+        "loc_err_mean_m": 12.420429195467737
+      }
+    },
+    "important": "Do not generalize this finding into original driving never worked, or claim all later failures were caused by one identified change."
+  },
+  "validation": {
+    "frozen_files": 122,
+    "manifest_sha256": "e8a0811d8d5fbb2113a2ee0c9bcf70148a7e2eb78dfd6b6473755d607239d4c2",
+    "runtime_files": 67,
+    "byte_identical": true,
+    "python_ast": true,
+    "yaml_parse": true,
+    "first_drive_cap_mps": 0.2,
+    "first_drive_reverse": false,
+    "pure_tests": "Existing frozen-source run: safety122 + obstacle checks; review33; tracking16; verifier10 pass.",
+    "native_ros_faults_passed": 25,
+    "native_ros_faults_total": 25,
+    "patch": "clean d4354fe temporary apply and69managed file bytes/executable modes match"
+  },
+  "retained_limits": [
+    "Missing later raw-scan braking guard, plan-generation invalidation and unconditional actual-final-speed static/dynamic checking. No backports were mixed into the measured source.",
+    "Prepared external driver stop patch is separate and not installed. Jetson/device checks are pending.",
+    "Simulation path/map artifacts must not be reused on the robot. Rebuild with measured geometry and real map.",
+    "Automatic reverse remains off in all provided modes.",
+    "No control code tuning, hardware commands, commit, push, tag or deployment in this selection task."
+  ]
+}

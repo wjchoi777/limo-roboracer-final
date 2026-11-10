@@ -36,6 +36,10 @@ class Rig(Node):
     def __init__(self, session):
         super().__init__('limo_ackermann_test')
         self.session = session
+        self.stopping = False
+        self.odom_t = None
+        if session.sim:
+            self.set_parameters([rclpy.parameter.Parameter('use_sim_time',value=True)])
         t = session.cfg.get('topics', {})
         self.pub = self.create_publisher(Twist, t.get('cmd_vel', '/cmd_vel'), 1)
         self.odom = None
@@ -69,6 +73,16 @@ class Rig(Node):
     def _odom(self, m):
         self.odom = m
         self.odom_count += 1
+        stamp=m.header.stamp.sec+m.header.stamp.nanosec*1e-9
+        age=self.get_clock().now().nanoseconds*1e-9-stamp
+        p=m.pose.pose.position;q=m.pose.pose.orientation;t=m.twist.twist
+        values=(p.x,p.y,q.x,q.y,q.z,q.w,t.linear.x,t.angular.z)
+        valid=(all(math.isfinite(v) for v in values)
+               and abs(q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w-1.)<.1)
+        if valid and math.isfinite(age) and -.1<=age<=.5:
+            self.odom_t=time.time()-max(age,0.)
+        else:
+            self.odom_t=None
 
     def _filtered(self, m):
         self.odom_filtered = m
@@ -110,10 +124,19 @@ class Rig(Node):
         return False
 
     def publish(self, v, w):
+        reason=None
+        if not (math.isfinite(v) and math.isfinite(w)):
+            reason='nonfinite diagnostic command'
+        elif (abs(v)>1e-8 or abs(w)>1e-8) and (self.odom_t is None or time.time()-self.odom_t>.5):
+            reason='odometry missing or stale during diagnostic motion'
+        if self.stopping or reason:
+            v=w=0.
         msg = Twist()
         msg.linear.x = float(v)
         msg.angular.z = float(w)
         self.pub.publish(msg)
+        if reason:
+            raise Abort(reason)
 
     def halt(self, n=10):
         for _ in range(n):
@@ -585,7 +608,7 @@ def main():
     print('speed cap %.2f m/s, %.1fs per test, %.1fs between tests'
           % (args.max_speed, d.get('test_duration_s', 4.0), d.get('pause_between_s', 2.0)))
 
-    rclpy.init()
+    rclpy.init(signal_handler_options=rclpy.signals.SignalHandlerOptions.NO)
     rig = Rig(session)
     T = Tester(session, rig, args)
     report = {
@@ -595,13 +618,19 @@ def main():
         'speed_cap': args.max_speed, 'args': vars(args),
     }
 
+    received_signal=[None]
     def panic(signum, frame):
-        raise Abort('SIGINT')
+        rig.stopping=True
+        if received_signal[0] is None:
+            received_signal[0]=signum
+            raise Abort('signal %d' % signum)
     signal.signal(signal.SIGINT, panic)
+    signal.signal(signal.SIGTERM, panic)
 
     try:
         rig.spin(1.0)
-        rig.wait_for('/odom', lambda: rig.odom, 10.0)
+        if not rig.wait_for('/odom', lambda: rig.odom, 10.0):
+            raise Abort('no odometry; refusing diagnostic motion')
         if not rig.wait_for(rig.imu_topic, lambda: rig.imu, 5.0):
             alt = rig.resolve_imu()
             if alt:
@@ -712,7 +741,7 @@ def main():
         json.dump(report, fh, indent=2, default=str)
     write_summary(session, report)
     print('wrote %s' % session.logdir)
-    return 0
+    return 2 if any(report.get(k) for k in ('error', 'aborted', 'refused')) else 0
 
 
 def write_csv(session, rows):

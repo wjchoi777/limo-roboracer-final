@@ -1,0 +1,26 @@
+{
+  "base_commit": "d4354fe4163be4ddab9b0c33d1804c05d6a43a20",
+  "selected_snapshot": "preflight_heading_20261110_1601",
+  "patch_sha256": "0c5c535fab6f6dec9f8bc696a7a4ed4d5598aac225183e367efa1aa984b21b01",
+  "managed_files": 69,
+  "managed_hashes_match": true,
+  "managed_executable_modes_match": true,
+  "runtime_entries": 67,
+  "runtime_hashes_match": true,
+  "overlap_count": 66,
+  "managed_not_runtime": [
+    "real/race/sim_worlds/generated/dynamic.json",
+    "real/race/sim_worlds/generated/index.json",
+    "real/race/sim_worlds/generated_q2/index.json"
+  ],
+  "runtime_not_managed": [
+    "real/race/sim_worlds/midterm_q2.world"
+  ],
+  "added_unchanged_fixture": [
+    "real/race/sim_worlds/midterm_q2.world"
+  ],
+  "reason": "RUNTIME_SHA256.json excludes three tracked generated-world indexes and includes one ignored world; it is a67entry runtime manifest, not the69entry managed manifest. Both sets verified separately. No selected runtime file edited.",
+  "native_ros_faults": "25/25 historical exact-source checks; ROS_FAULTS_25.json. No new real-car or physical tests.",
+  "current_pure_checks": "All5suites passed on the patched real-v1 worktree; logs in checks/.",
+  "additional_files": "REAL_V1.md, release evidence/manifests, and copied driver_stop_kit with documentation-only no-apply policy. No historical69file overwritten."
+}

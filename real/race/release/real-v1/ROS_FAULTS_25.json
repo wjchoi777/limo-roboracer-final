@@ -1,0 +1,107 @@
+{
+  "domain": 224,
+  "use_sim_time": false,
+  "checks": [
+    {
+      "name": "real-clock startup without /clock",
+      "pass": true
+    },
+    {
+      "name": "scan loss stops output",
+      "pass": true
+    },
+    {
+      "name": "scan return clears the stop",
+      "pass": true
+    },
+    {
+      "name": "tf loss stops output",
+      "pass": true
+    },
+    {
+      "name": "tf return clears the stop",
+      "pass": true
+    },
+    {
+      "name": "odom loss stops output",
+      "pass": true
+    },
+    {
+      "name": "odom return clears the stop",
+      "pass": true
+    },
+    {
+      "name": "NaN scan stream stops despite fresh arrival",
+      "pass": true
+    },
+    {
+      "name": "NaN scan recovery restores driving",
+      "pass": true
+    },
+    {
+      "name": "old-stamped odometry stream stops despite fresh arrival",
+      "pass": true
+    },
+    {
+      "name": "old-stamped odometry recovery restores driving",
+      "pass": true
+    },
+    {
+      "name": "blocked planner leaves control running and stops stale plan",
+      "pass": true
+    },
+    {
+      "name": "fresh planner result restores driving",
+      "pass": true
+    },
+    {
+      "name": "untrusted covariance requests stationary AMCL update",
+      "pass": true
+    },
+    {
+      "name": "stationary AMCL recovery clears covariance hold",
+      "pass": true
+    },
+    {
+      "name": "estop assertion stops",
+      "pass": true
+    },
+    {
+      "name": "estop release remains disarmed",
+      "pass": true
+    },
+    {
+      "name": "new go rearms after estop",
+      "pass": true
+    },
+    {
+      "name": "SIGTERM exits promptly with final zero",
+      "pass": true
+    },
+    {
+      "name": "ackermann_test synthetic diagnostic reaches motion (odom_loss)",
+      "pass": true
+    },
+    {
+      "name": "ackermann_test odom_loss ends with zero and incomplete verdict",
+      "pass": true
+    },
+    {
+      "name": "ackermann_test synthetic diagnostic reaches motion (SIGTERM)",
+      "pass": true
+    },
+    {
+      "name": "ackermann_test SIGTERM ends with zero and incomplete verdict",
+      "pass": true
+    },
+    {
+      "name": "quick_calib synthetic diagnostic reaches motion (SIGTERM)",
+      "pass": true
+    },
+    {
+      "name": "quick_calib SIGTERM ends with zero and incomplete verdict",
+      "pass": true
+    }
+  ],
+  "pass": true
+}

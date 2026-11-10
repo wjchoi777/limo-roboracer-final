@@ -2,7 +2,8 @@
 C=limo_gazebo_humble
 WS=/home/wj/LIMO_GAZEBO/ws_limo_humble
 WORLD_ARG="${SIM_WORLD:+world:=$SIM_WORLD}"
-PAT='gzserver|gzclient|ros2 launch|ackermann_twist_adapter|robot_state_publisher|limo_ackermann|gazebo_ros|launch_amcl|launch_carto_loc|nav2_map_server|map_server|nav2_amcl/amcl|lifecycle_manager|cartographer_node|cartographer_occupancy|race_node_real|mapping_real'
+PARAMS_ARG="${SIM_PARAMS_FILE:+params_file:=$SIM_PARAMS_FILE}"
+PAT='gzserver|gzclient|ros2 launch|ackermann_twist_adapter|robot_state_publisher|limo_ackermann|gazebo_ros|launch_amcl|launch_carto_loc|nav2_map_server|map_server|nav2_amcl/amcl|lifecycle_manager|cartographer_node|cartographer_occupancy|race_node_real|mapping_real|dynamic_obstacle.py|sim_groundtruth.py|gz topic -e /gazebo/.*/physics/contacts -u'
 
 list_pids() {
   docker exec "$C" ps -eo pid,args --no-headers 2>/dev/null \
@@ -30,7 +31,7 @@ case "$1" in
   start)
     left=$(list_pids | tr '\n' ' ')
     if [ -n "${left// /}" ]; then echo "start refused: processes already running: $left"; exit 1; fi
-    docker exec -d "$C" bash -lc "cd $WS && source /opt/ros/humble/setup.bash && source install/setup.bash && exec ros2 launch limo_car roboracer_sim.launch.py rviz:=false gui:=false ${WORLD_ARG} > logs/tmp/sim_launch.log 2>&1"
+    docker exec -d "$C" bash -lc "cd $WS && source /opt/ros/humble/setup.bash && source install/setup.bash && exec ros2 launch limo_car roboracer_sim.launch.py rviz:=false gui:=false ${WORLD_ARG} ${PARAMS_ARG} > logs/tmp/sim_launch.log 2>&1"
     for i in $(seq 1 11); do
       n=$(docker exec "$C" bash -lc 'source /opt/ros/humble/setup.bash && ros2 topic list 2>/dev/null' | grep -xE '/scan|/odom' | wc -l)
       echo "  wait $i: /scan+/odom = $n"

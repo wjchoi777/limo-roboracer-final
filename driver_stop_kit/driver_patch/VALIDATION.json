@@ -1,0 +1,32 @@
+{
+  "before_passed": 10,
+  "before_total": 21,
+  "after_passed": 21,
+  "after_total": 21,
+  "source_sha256": "153e85ed734499228c19b9f61a89d9684559236a59d651bcf84d30282ad826a2",
+  "patch_applies_cleanly": true,
+  "full_ROS_driver_build_verified": true,
+  "actual_device_verified": false,
+  "evidence_directory": "logs/tmp/preflight_driver_contract",
+  "scope": "Actual command/serialization methods; stub serial sink; no ROS or hardware",
+  "build_platform": "x86_64",
+  "build_ROS_distribution": "humble",
+  "build_exit": 0,
+  "build_log": "logs/tmp/preflight_driver_contract/build_log/latest_build",
+  "binary_sha256": "f2e232961f9e41ae5ac4a8de29e065f47c6823848afc92812d840ad9593b7eaa",
+  "binary_launched": false,
+  "Jetson_ARM_build_verified": false,
+  "build_isolated_from_active_install": true,
+  "constants_from_actual_header": {
+    "wheelbase_": 0.2,
+    "track_": 0.172,
+    "max_inner_angle_": 0.48869,
+    "right_angle_scale_": 2.47,
+    "left_angle_scale_": 2.47
+  },
+  "header_sha256": "7f9c35ac668ada051bbd3f677e0d708ee0a47ecc2c0929353ebc1383eaa80759",
+  "exact_parameter_evidence": [
+    "logs/tmp/preflight_driver_contract/before_exact",
+    "logs/tmp/preflight_driver_contract/after_exact"
+  ]
+}

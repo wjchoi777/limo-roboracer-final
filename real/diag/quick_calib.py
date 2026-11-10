@@ -13,6 +13,31 @@ import ackermann_test as at
 import rclpy
 
 
+def finish_verdict(report, missing, warnings):
+    report.pop('fails', None)
+    fails = []
+    if report.get('error'):
+        fails.append('error: %s' % report['error'])
+    if report.get('aborted'):
+        fails.append('aborted: %s' % report['aborted'])
+    required_missing = [e['name'] for e in missing
+                        if e['name'] != '/odom/filtered'
+                        and e['name'] not in report.get('resolved_inputs', [])]
+    if required_missing:
+        fails.append('missing required input: %s' % ', '.join(required_missing))
+    if report.get('refused'):
+        fails.append('refused before measuring: %s' % report['refused'])
+    measured = [k for k in ('straight', 'kappa') if report.get(k) is not None]
+    if not measured:
+        fails.append('no measurement completed')
+    if fails:
+        report['fails'] = fails
+        report['verdict'] = 'FAIL' if report.get('error') else 'INCOMPLETE'
+    else:
+        report['verdict'] = 'OK' if not warnings else '%d WARNING(S)' % len(warnings)
+    return report
+
+
 def main():
     ap = diaglib.base_parser('ten-minute sanity check of the four numbers the race node trusts')
     ap.add_argument('--max-speed', type=float, default=None,
@@ -47,7 +72,7 @@ def main():
              float(warn.get('speed_ratio_min', 0.9)), float(warn.get('speed_ratio_max', 1.1)),
              float(warn.get('stop_distance_max_m', 0.15)), v_stop))
 
-    rclpy.init()
+    rclpy.init(signal_handler_options=rclpy.signals.SignalHandlerOptions.NO)
     rig = at.Rig(session)
     T = at.Tester(session, rig, args)
     report = {
@@ -58,17 +83,26 @@ def main():
     }
     warnings = []
 
+    received_signal=[None]
     def panic(signum, frame):
-        raise at.Abort('SIGINT')
+        rig.stopping=True
+        if received_signal[0] is None:
+            received_signal[0]=signum
+            raise at.Abort('signal %d' % signum)
     signal.signal(signal.SIGINT, panic)
+    signal.signal(signal.SIGTERM, panic)
 
     try:
         rig.spin(1.0)
-        rig.wait_for('/odom', lambda: rig.odom, 10.0)
+        if not rig.wait_for('/odom', lambda: rig.odom, 10.0):
+            raise at.Abort('no odometry; refusing diagnostic motion')
+        original_imu_topic = rig.imu_topic
         if not rig.wait_for(rig.imu_topic, lambda: rig.imu, 5.0):
             alt = rig.resolve_imu()
             if alt:
                 report['imu_topic_substituted'] = alt
+                if rig.imu is not None:
+                    report['resolved_inputs'] = [original_imu_topic]
         report['imu_topic'] = rig.imu_topic
         if rig.odom_filtered is None:
             session.note_missing('/odom/filtered', 'no message in the startup window')
@@ -201,23 +235,7 @@ def main():
                 rclpy.shutdown()
 
     report['warnings'] = warnings
-    fails = []
-    if report.get('error'):
-        fails.append('error: %s' % report['error'])
-    if report.get('aborted'):
-        fails.append('aborted: %s' % report['aborted'])
-    if session.missing:
-        fails.append('missing required input: %s' % ', '.join(session.missing))
-    if report.get('refused'):
-        fails.append('refused before measuring: %s' % report['refused'])
-    measured = [k for k in ('straight', 'kappa') if report.get(k) is not None]
-    if not measured:
-        fails.append('no measurement completed')
-    if fails:
-        report['fails'] = fails
-        report['verdict'] = 'FAIL' if report.get('error') else 'INCOMPLETE'
-    else:
-        report['verdict'] = 'OK' if not warnings else '%d WARNING(S)' % len(warnings)
+    finish_verdict(report, session.missing, warnings)
     at.write_csv(session, T.rows)
     os.replace(session.path('ackermann_raw.csv'), session.path('quick_calib_raw.csv'))
     with open(session.path('quick_calib.json'), 'w') as fh:

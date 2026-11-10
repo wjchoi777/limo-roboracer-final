@@ -1,0 +1,8 @@
+{
+  "driver_stop_kit/README.md": "72b8b5b4b4c4abf8d60940c6cf3f6aa28a91bbd40380e17189782ab4e77ac9a8",
+  "driver_stop_kit/check_driver_contract.py": "26918c7b5f0a3032afa56c01a8cd0c9f71f890d211e8235d9e180b4f59b521d8",
+  "driver_stop_kit/driver_patch/README.md": "d7f519fce58abb3c6b736e5155771ec879f1ec172f400b995eb426b9ac439483",
+  "driver_stop_kit/driver_patch/SOURCE.json": "2ca4df9a896a4659b93f48289e2e5d49b3173d5e0d550e35b64364a711ced27a",
+  "driver_stop_kit/driver_patch/VALIDATION.json": "df28b761f39929756556374dfee4d86849b41af1c00ac746a1fa5232692ff67d",
+  "driver_stop_kit/driver_patch/limo_driver_safety.patch": "ce9540bdfbf36ce591bb4bc6a5b03788e8e1e171d91b1bf084d1f91e1d293588"
+}

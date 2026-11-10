@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import math
+from bisect import bisect_left
 import os
 import sys
 import time
@@ -184,6 +185,9 @@ class Track:
         self.kind = 'unknown'
         self.origin = np.array([cluster['centre'][0], cluster['centre'][1]])
         self.displacement = 0.0
+        self.free_hits = 0
+        self.fast_hits = 0
+        self.motion_hint = False
 
     def predict(self, dt, cfg):
         F = np.array([[1.0, 0.0, dt, 0.0],
@@ -222,6 +226,12 @@ class Track:
                                              self.x[1] - self.origin[1]))
         moving = (self.speed >= float(cfg.get('dynamic_speed', 0.1))
                   and self.displacement > float(cfg.get('static_disp_max_m', 0.30)))
+        self.fast_hits = self.fast_hits+1 if self.speed>=float(cfg.get('dynamic_speed',.1)) else 0
+        # A confirmed crossing can hit the car before travelling the 0.30 m
+        # classification threshold. Keep its static occupancy, but also include
+        # sustained velocity in the safety prediction during classification.
+        self.motion_hint = bool(self.confirmed and self.hits>=int(cfg.get('dynamic_hits',4))
+                                and self.fast_hits>=2)
         if moving:
             self.slow_since = None
             if self.hits >= int(cfg.get('dynamic_hits', 4)):
@@ -258,7 +268,8 @@ class Track:
                 'speed': self.speed, 'static': bool(self.static),
                 'confirmed': bool(self.confirmed), 'hits': self.hits,
                 'size': [float(self.size[0]), float(self.size[1])],
-                'kind': self.kind}
+                'kind': self.kind, 'misses': self.misses, 'motion_hint': self.motion_hint,
+                't_first': self.t_first, 't_last': self.t_last}
 
 
 class Tracker:
@@ -270,6 +281,7 @@ class Tracker:
     def step(self, clusters, t):
         dt = 0.1 if self.t_last is None else max(1e-3, t - self.t_last)
         self.t_last = t
+        fixed = {tr.id: tr.x[:2].copy() for tr in self.tracks if tr.static}
         for tr in self.tracks:
             tr.predict(dt, self.cfg)
         gate = float(self.cfg.get('gate_m', 0.5))
@@ -298,6 +310,12 @@ class Tracker:
         for tr in self.tracks:
             if tr.t_last < t - 1e-9:
                 tr.misses += 1
+                # Velocity can be centroid motion from seeing another face. It
+                # must not move an occluded STATIC box for its 25 s memory TTL.
+                if tr.static and tr.id in fixed:
+                    tr.x[:2] = fixed[tr.id]
+                    if t-tr.t_last>.5:
+                        tr.motion_hint=False
             age = t - tr.t_last
             if tr.static:
                 limit = float(self.cfg.get('static_forget_s', 25.0))
@@ -309,6 +327,40 @@ class Tracker:
                 keep.append(tr)
         self.tracks = keep
         return self.tracks
+
+    def clear_visible_free(self, laser_pose, angles, ranges, range_min,
+                           range_max, t, padding=0.2, confirmations=2):
+        """Forget remembered boxes only after repeated full-cone free evidence.
+
+        A nearer return, missing ray, occlusion or out-of-view track never counts
+        as free. Freshly associated tracks are retained regardless of evidence.
+        """
+        ranges = np.asarray(ranges)
+        angles = np.asarray(angles)
+        keep = []
+        removed = 0
+        for tr in self.tracks:
+            if not tr.static or tr.t_last >= t - 1e-9:
+                tr.free_hits = 0
+                keep.append(tr)
+                continue
+            dx, dy = tr.x[0] - laser_pose[0], tr.x[1] - laser_pose[1]
+            distance = math.hypot(dx, dy)
+            radius = tr.radius() + padding
+            bearing = math.atan2(dy, dx) - laser_pose[2]
+            delta = np.arctan2(np.sin(angles - bearing), np.cos(angles - bearing))
+            cone = np.abs(delta) <= math.atan2(radius, max(distance, 1e-3))
+            rr = ranges[cone]
+            free = (len(rr) >= 3 and np.all(np.isfinite(rr))
+                    and np.all((rr > range_min) & (rr < range_max))
+                    and float(rr.min()) > distance + radius)
+            tr.free_hits = tr.free_hits + 1 if free else 0
+            if tr.free_hits >= confirmations:
+                removed += 1
+            else:
+                keep.append(tr)
+        self.tracks = keep
+        return removed
 
     def confirmed_tracks(self):
         return [t for t in self.tracks if t.confirmed]
@@ -344,6 +396,22 @@ def footprint_obstacle_distance(fp, obs_pts):
         return float('inf')
     d = np.sqrt(((fp[:, None, :] - np.asarray(obs_pts)[None, :, :]) ** 2).sum(axis=2))
     return float(d.min())
+
+
+def solid_body_obstacle_distance(pose, length, width, obs_pts):
+    """Point clearance from the solid body, including its interior."""
+    if not len(obs_pts):
+        return float('inf')
+    pts = np.asarray(obs_pts, dtype=float)
+    if (not np.isfinite(pts).all() or not all(math.isfinite(v) for v in pose)
+            or not math.isfinite(length) or not math.isfinite(width)
+            or min(length, width) <= 0.):
+        return -1.
+    dx, dy = pts[:, 0] - pose[0], pts[:, 1] - pose[1]
+    c, s = math.cos(pose[2]), math.sin(pose[2])
+    lx, ly = c * dx + s * dy, -s * dx + c * dy
+    return float(np.hypot(np.maximum(np.abs(lx) - length / 2., 0.),
+                         np.maximum(np.abs(ly) - width / 2., 0.)).min())
 
 
 def box_outline(cx, cy, sx, sy, yaw=0.0, n=14):
@@ -409,6 +477,10 @@ class AvoidPlanner:
         self.apex_outer_strict = float(c.get('apex_outer_strict', 0.6))
         self.kappa_reject = 0
         self.cur_idx = None
+        self.cur_lat_i = 0.
+        self.collision_obs = None
+        self.dynamic_obstacles = ()
+        self.obstacle_age = 0.
         self.coarse_step = float(c.get('coarse_step_m', 0.12))
         self.budget_s = float(c.get('budget_ms', 45.0)) / 1000.0
         self.checker = None
@@ -457,8 +529,13 @@ class AvoidPlanner:
         worst_obs = float('inf')
         if len(obs_pts):
             op = np.asarray(obs_pts)
-            d2 = ((flat[:, None, :] - op[None, :, :]) ** 2).sum(axis=2)
-            worst_obs = float(np.sqrt(d2.min()))
+            dx = op[None,:,0] - cx[:,None]
+            dy = op[None,:,1] - cy[:,None]
+            lx = c*dx + sn*dy
+            ly = -sn*dx + c*dy
+            ddx = np.maximum(np.abs(lx)-self.length/2., 0.)
+            ddy = np.maximum(np.abs(ly)-self.width/2., 0.)
+            worst_obs = float(np.hypot(ddx,ddy).min())
         return worst_obs, worst_wall
 
     def _profile(self, n_idx, ja, jb, value, ramp_in_pts, ramp_out_pts):
@@ -473,23 +550,11 @@ class AvoidPlanner:
             w[mo] = 0.5 + 0.5 * np.cos(np.pi * (k[mo] - jb) / ramp_out_pts)
         return w * value
 
-    def _coarse_fine(self, mag_limit, idxs, ja, jb, ramp_in_pts, ramp_out_pts, pts):
-        coarse = np.arange(0.0, mag_limit + 1e-9, self.coarse_step)
-        if len(coarse) == 0 or coarse[-1] < mag_limit - 1e-9:
-            coarse = np.append(coarse, mag_limit)
-        best_m, best_score = None, None
-        for m in coarse:
-            prof = self._profile(len(idxs), ja, jb, m, ramp_in_pts, ramp_out_pts)
-            do, dw = self._clear_for_offset(idxs, prof, pts)
-            sc = (min(do, self.obs_clear_want), min(dw, self.wall_clear_min))
-            if best_score is None or sc > best_score:
-                best_score, best_m = sc, m
-        if best_m is None:
-            return coarse
-        lo = max(0.0, best_m - self.coarse_step)
-        hi = min(mag_limit, best_m + self.coarse_step)
-        fine = np.arange(lo, hi + 1e-9, self.offset_step)
-        return np.unique(np.concatenate([np.array([best_m]), fine]))
+    def _offset_magnitudes(self, mag_limit):
+        # Include the first feasible offset, not only a fine window around the
+        # largest geometric clearance. PP can cut that wider route into a wall.
+        return np.unique(np.r_[np.arange(0., mag_limit + 1e-9, self.offset_step),
+                               mag_limit])
 
     def relax_ladder(self):
         out = [(self.obs_clear_min, self.wall_clear_min, 0)]
@@ -524,10 +589,9 @@ class AvoidPlanner:
             mag_limit = abs(limit)
             if mag_limit < 1e-6:
                 continue
-            mags = self._coarse_fine(mag_limit, idxs, ja, jb, ramp_in_pts,
-                                     ramp_out_pts, pts)
+            mags = self._offset_magnitudes(mag_limit)
             for m in mags:
-                if time.time() > t_budget:
+                if time.monotonic() > t_budget:
                     break
                 value = sign * m
                 if not self._reachable(value, idxs, ja, n_back, ramp_in_pts):
@@ -540,6 +604,7 @@ class AvoidPlanner:
                     cand = {'side': name, 'offset': value, 'obs_clear': do,
                             'wall_clear': dw, 'profile': prof, 'score': score,
                             'feasible': True}
+                    per_side.setdefault(name + '_entry', cand)
                     if name not in per_side or score > per_side[name]['score']:
                         per_side[name] = cand
                     if best is None or score > best['score']:
@@ -556,7 +621,7 @@ class AvoidPlanner:
         return best, per_side
 
     def _fallback_stage(self, idxs, ja, jb, ramp_in_pts, ramp_out_pts, pts,
-                        hi_off, lo_off, need_wall):
+                        hi_off, lo_off, need_wall, deadline=None):
         fallback = None
         for sign, name, limit in ((1.0, 'left', hi_off), (-1.0, 'right', lo_off)):
             mag_limit = abs(limit)
@@ -564,6 +629,8 @@ class AvoidPlanner:
             if len(mags) == 0:
                 mags = np.array([0.0])
             for m in mags:
+                if deadline is not None and time.monotonic() >= deadline:
+                    return fallback
                 value = sign * m
                 prof = self._profile(len(idxs), ja, jb, value, ramp_in_pts, ramp_out_pts)
                 do, dw = self._clear_for_offset(idxs, prof, pts)
@@ -584,23 +651,31 @@ class AvoidPlanner:
         return full
 
     def _rollout_clear(self, pose, v, kappa0, idxs, prof, obs_pts, reach_m=None,
-                       start_idx=None):
+                       start_idx=None, deadline=None):
+        if deadline is not None and time.monotonic() >= deadline:
+            return None
         if self.checker is None or pose is None:
             return None
         full = self._full_offset(idxs, prof)
         vv = max(v, 0.15)
         hz = None if reach_m is None else self.checker.horizon_for(reach_m, vv)
-        traj = self.checker.rollout(pose, vv, kappa0, full, horizon=hz,
-                                    start_idx=start_idx)
-        do, dw = self.checker.clearances(traj, obs_pts)
+        traj = self.checker.rollout_fast(pose, vv, kappa0, full, horizon=hz,
+                                    start_idx=start_idx, deadline=deadline, initial_lat_i=self.cur_lat_i)
+        if traj is None:
+            return None
+        do, dw = self.checker.clearances(
+            traj, obs_pts if self.collision_obs is None else self.collision_obs,
+            dynamic_obstacles=self.dynamic_obstacles, age=self.obstacle_age)
+        if deadline is not None and time.monotonic() >= deadline:
+            return None
         return {'obs_clear': do, 'wall_clear': dw, 'traj': traj, 'horizon_s': hz}
 
     def _rollout_pick(self, shortlist, pose, v, kappa0, idxs, pts, reach,
-                      need_obs, need_wall, prev_sign):
+                      need_obs, need_wall, prev_sign, deadline=None):
         graded = []
         for cand in shortlist:
             rr = self._rollout_clear(pose, v, kappa0, idxs, cand['profile'], pts,
-                                     reach_m=reach, start_idx=self.cur_idx)
+                                     reach_m=reach, start_idx=self.cur_idx, deadline=deadline)
             if rr is None:
                 continue
             c2 = dict(cand)
@@ -624,22 +699,62 @@ class AvoidPlanner:
 
     def _shortlist(self, best, per_side):
         shortlist = []
+        def put(candidate):
+            if candidate is not None and all(candidate is not c for c in shortlist):
+                shortlist.append(candidate)
+        put(best)
         if best is not None:
-            shortlist.append(best)
-        for nm, cand in per_side.items():
-            if cand is not best:
-                shortlist.append(cand)
-        extra = sorted([c for c in per_side.values() if c not in shortlist],
-                       key=lambda c: -c['score'][0])
-        return (shortlist + extra)[:max(1, self.rollout_candidates)]
+            put(per_side.get(best['side'] + '_entry'))
+        for side in ('left', 'right'):
+            put(per_side.get(side))
+            put(per_side.get(side + '_entry'))
+        return shortlist[:max(1, self.rollout_candidates)]
 
     def plan(self, start_idx, n_ahead, n_back, obs_pts, prev_offset, speed_max,
-             pose=None, v=0.0, kappa0=0.0):
+             pose=None, v=0.0, kappa0=0.0, prev_cap=None, static_obs=None,
+             dynamic_obstacles=(), obstacle_age=0., initial_lat_i=0.):
+        self.cur_lat_i = initial_lat_i
+        self.collision_obs = static_obs
+        self.dynamic_obstacles = dynamic_obstacles
+        self.obstacle_age = obstacle_age
+        started = time.monotonic()
         self.cur_idx = int(start_idx)
         idxs = (start_idx + np.arange(-n_back, n_ahead)) % self.n
         off = np.zeros(len(idxs))
         cap = np.full(len(idxs), speed_max)
         info = []
+        # A validated plan is a commitment, not a per-scan lateral step. Keep
+        # its entry/exit ramps while they remain safe from the CURRENT pose.
+        # Classification changes or a temporarily invisible obstacle must not
+        # reset an executing avoidance to the global centreline.
+        deadline = started + self.budget_s + self.relax_budget_s
+        old = np.asarray(prev_offset)[idxs]
+        current_cap = 0. if prev_cap is None else max(self.relaxed_speed_min,float(prev_cap[start_idx]))
+        if (self.checker is not None and pose is not None and current_cap > 1e-6
+                and np.any(np.abs(old) > .02)):
+            reach = max(self.ramp_out_m, float(np.max(np.where(np.abs(old)>.02)[0]))*self.mean_ds)
+            velocities = {max(v,.15), max(current_cap,.15), self.relaxed_speed_min}
+            checks = [self._rollout_clear(pose,vv,kappa0,idxs,old,obs_pts,
+                                         reach_m=reach,start_idx=start_idx,deadline=deadline)
+                      for vv in sorted(velocities)]
+            if all(c is not None for c in checks):
+                oc = min(c['obs_clear'] for c in checks)
+                wc = min(c['wall_clear'] for c in checks)
+                if oc >= self.obs_clear_floor and wc >= self.wall_clear_floor:
+                    relaxed = oc < self.obs_clear_min or wc < self.wall_clear_min
+                    previous_caps = np.asarray(prev_cap)[idxs]
+                    caps = np.minimum(np.where(previous_caps>1e-6,previous_caps,
+                                               self.relaxed_speed_min),speed_max)
+                    if relaxed:
+                        caps = np.minimum(caps,self.relaxed_speed_min)
+                    info.append(dict(idx_a=int(idxs[0]),idx_b=int(idxs[-1]),side='committed',
+                                     offset=float(old[np.argmax(np.abs(old))]),obs_clear=oc,
+                                     wall_clear=wc,feasible=True,rollout=True,held=True,
+                                     relax_stage=2 if relaxed else 0,
+                                     need_obs=self.obs_clear_floor if relaxed else self.obs_clear_min,
+                                     need_wall=self.wall_clear_floor if relaxed else self.wall_clear_min,
+                                     speed_cap=float(caps.min()),reason='validated_commitment'))
+                    return idxs,old.copy(),caps,info
         seg = self._segment(idxs, obs_pts)
         if seg is None:
             return idxs, off, cap, info
@@ -651,7 +766,7 @@ class AvoidPlanner:
         groups = np.split(np.arange(len(j)), cuts)
         ramp_in_pts = max(2, int(round(self.ramp_in_m / self.mean_ds)))
         ramp_out_pts = max(2, int(round(self.ramp_out_m / self.mean_ds)))
-        plan_deadline = time.time() + self.budget_s
+        plan_deadline = started + self.budget_s
         relax_deadline = plan_deadline + self.relax_budget_s
         live = [g for g in groups if len(g) > 0]
         n_live = max(1, len(live))
@@ -674,8 +789,8 @@ class AvoidPlanner:
             need_obs = self.obs_clear_min
             need_wall = self.wall_clear_min
             relax_stage = 0
-            seg_share = max(0.0, plan_deadline - time.time()) / max(1, n_live - gi)
-            t_budget = time.time() + seg_share
+            seg_share = max(0.0, plan_deadline - time.monotonic()) / max(1, n_live - gi)
+            t_budget = time.monotonic() + seg_share
             ladder = self.relax_ladder()
             reach = (jb + ramp_out_pts) * self.mean_ds
             use_rollout = self.checker is not None and pose is not None
@@ -686,8 +801,8 @@ class AvoidPlanner:
                 if si == 0:
                     stage_budget = t_budget
                 else:
-                    left = max(0.0, relax_deadline - time.time())
-                    stage_budget = time.time() + left / max(
+                    left = max(0.0, relax_deadline - time.monotonic())
+                    stage_budget = time.monotonic() + left / max(
                         1, (n_live - gi) * (len(ladder) - si))
                 key = 'tried%d' % stg
                 self.relax_stats[key] = self.relax_stats.get(key, 0) + 1
@@ -700,7 +815,7 @@ class AvoidPlanner:
                 if best is not None:
                     checked, graded = self._rollout_pick(
                         self._shortlist(best, per_side), pose, v, kappa0, idxs, pts,
-                        reach, need_obs, need_wall, prev_sign)
+                        reach, need_obs, need_wall, prev_sign, deadline=relax_deadline)
                     if checked is not None:
                         break
                     if graded:
@@ -712,16 +827,16 @@ class AvoidPlanner:
                     key = 'rollout_reject%d' % stg
                     self.relax_stats[key] = self.relax_stats.get(key, 0) + 1
                     best = None
-                if time.time() > relax_deadline:
+                if time.monotonic() > relax_deadline:
                     break
             if checked is None and best is None:
                 relax_stage = 3
                 best = self._fallback_stage(idxs, ja, jb, ramp_in_pts, ramp_out_pts,
-                                            pts, hi_off, lo_off, need_wall)
+                                            pts, hi_off, lo_off, need_wall, deadline=relax_deadline)
                 if best is not None and use_rollout:
                     checked, graded = self._rollout_pick(
                         self._shortlist(best, {}), pose, v, kappa0, idxs, pts,
-                        reach, need_obs, need_wall, prev_sign)
+                        reach, need_obs, need_wall, prev_sign, deadline=relax_deadline)
                     if checked is None:
                         best = near_miss if near_miss is not None else best
                         if best is not None:
@@ -730,6 +845,12 @@ class AvoidPlanner:
             if checked is not None:
                 best = checked
             if best is None:
+                cap[:] = 0.
+                info.append(dict(idx_a=int(idxs[ja]), idx_b=int(idxs[jb]),
+                                 side='hold', offset=0., obs_clear=0., wall_clear=0.,
+                                 feasible=False, relax_stage=3, speed_cap=0.,
+                                 need_obs=need_obs, need_wall=need_wall,
+                                 reason='budget_or_no_candidate'))
                 continue
             best['relax_stage'] = relax_stage
             best['need_obs'] = need_obs
@@ -769,6 +890,35 @@ class AvoidPlanner:
         return idxs, off, cap, info
 
 
+def moving_trajectory_safety(traj, objects, length, width, margin, age=0.):
+    """Check time-matched moving circles against a solid vehicle rectangle."""
+    if traj is None or len(traj)<2:
+        return False,-1.,0.,0
+    if not len(objects):
+        return True,float('inf'),0.,0
+    objects=np.asarray(objects,dtype=float)
+    if (not np.isfinite(objects).all() or not np.isfinite(np.asarray(traj)).all()
+            or np.any(objects[:,4]<0.)):
+        return False,-1.,0.,0
+    states = np.asarray(traj)
+    tt,x,y,yaw = states.T
+    ox = objects[None,:,0] + (tt[:,None]+age)*objects[None,:,2]
+    oy = objects[None,:,1] + (tt[:,None]+age)*objects[None,:,3]
+    dx,dy = ox-x[:,None],oy-y[:,None]
+    c,sn = np.cos(yaw)[:,None],np.sin(yaw)[:,None]
+    lx,ly = c*dx+sn*dy,-sn*dx+c*dy
+    gaps = np.hypot(np.maximum(np.abs(lx)-length/2,0.),
+                    np.maximum(np.abs(ly)-width/2,0.))-np.maximum(objects[None,:,4],.1)
+    # Already-close objects may be escaped only without moving closer,
+    # and with the full margin restored by the end of the rollout.
+    need = np.minimum(margin, np.maximum(gaps[0], 0.))
+    safe = bool(np.all(gaps.min(axis=0) >= need-1e-8)
+                and np.all(gaps[-1] >= margin)
+                and np.all(gaps[0] > 0.))
+    k,j = np.unravel_index(np.argmin(gaps),gaps.shape)
+    return safe,float(gaps[k,j]),float(tt[k]),int(j)
+
+
 class DynamicGuard:
     def __init__(self, path, cfg, body):
         self.path_xy = path['path_xy']
@@ -804,6 +954,41 @@ class DynamicGuard:
             out.append((t, x, y, float(self.heading[i])))
             t += self.dt
         return out
+
+    def assess_motion(self, ego_factory, requested_speed, tracks, age=0.0):
+        """Choose a speed on actual-pose rollouts against time-matched tracks."""
+        dyn = [t for t in tracks if t.confirmed and (not t.static or getattr(t,'motion_hint',False))]
+        res = dict(action='none', min_clear=float('inf'), speed_cap=None,
+                   track_id=None, kind=None, conflict=False, follow=False,
+                   min_t=None, motion_verified=True)
+        if not dyn:
+            return res
+        objects = np.array([(*t.pos(), *t.vel(), max(t.radius(), .1)) for t in dyn])
+
+        def grade(traj):
+            return moving_trajectory_safety(traj,objects,self.length,self.width,self.clear_min,age)
+
+        speeds = sorted(set([requested_speed, requested_speed*.75, requested_speed*.5,
+                             requested_speed*.25, min(self.creep_speed,requested_speed),0.]),reverse=True)
+        worst = None
+        for speed in speeds:
+            trajectories = ego_factory(speed)
+            graded = [grade(traj) for traj in trajectories if traj is not None]
+            if len(graded) != len(trajectories) or not graded:
+                continue
+            worst = min(graded,key=lambda v:v[1])
+            if all(g[0] for g in graded):
+                res.update(min_clear=worst[1],min_t=worst[2],track_id=dyn[worst[3]].id,
+                           kind=dyn[worst[3]].kind)
+                if speed < requested_speed-1e-6:
+                    res.update(action='slow' if speed>1e-6 else 'stop',
+                               speed_cap=speed, conflict=True)
+                return res
+        res.update(action='stop',speed_cap=0.,conflict=True)
+        if worst is not None:
+            res.update(min_clear=worst[1],min_t=worst[2],track_id=dyn[worst[3]].id,
+                       kind=dyn[worst[3]].kind)
+        return res
 
     def assess(self, idx, v, offset_full, tracks):
         res = {'conflict': False, 'min_clear': float('inf'), 'min_t': None,
@@ -883,6 +1068,12 @@ class TrajectoryChecker:
         self.kappa_rate = float(ctl.get('kappa_rate_limit', 5.0))
         self.lat_i_gain = float(ctl.get('lat_i_gain', 0.08))
         self.lat_i_clamp = float(ctl.get('lat_i_clamp', 0.15))
+        self.lat_i_leak = float(ctl.get('lat_i_leak_s', 2.0))
+        self.avoid_ctl = dict(ctl.get('avoid_control', {}))
+        # Fixed circuit geometry, cached as scalars for the control guard.
+        self._xy_tuples=tuple(map(tuple,self.path_xy.tolist()))
+        self._normal_tuples=tuple(map(tuple,self.normals.tolist()))
+        self._s_tuple=tuple(self.path_s.tolist())
 
     def lookahead(self, v):
         return max(self.ld_min, self.ld_base + self.ld_gain * max(v, 0.0))
@@ -902,11 +1093,19 @@ class TrajectoryChecker:
         need = (float(distance_m) + self.reach_pad_m) / max(float(v), 0.1)
         return float(min(max(need, self.horizon), self.max_horizon))
 
-    def rollout(self, pose, v, kappa0, offset_full, horizon=None, start_idx=None):
+    def rollout(self, pose, v, kappa0, offset_full, horizon=None, start_idx=None, deadline=None, v_target=None, accel=0.6, initial_lat_i=0., lookahead_speed=None, avoiding=None):
         horizon = self.horizon if horizon is None else horizon
         x, y, yaw = float(pose[0]), float(pose[1]), float(pose[2])
         kappa = float(kappa0)
-        lat_i = 0.0
+        lat_i = initial_lat_i
+        if avoiding is None:
+            avoiding = bool(np.any(np.abs(offset_full) > .02))
+        ac = self.avoid_ctl if avoiding else {}
+        ld_base = float(ac.get('lookahead_base_m', self.ld_base))
+        ld_gain = float(ac.get('lookahead_gain', self.ld_gain))
+        ld_min = float(ac.get('lookahead_min_m', self.ld_min))
+        i_gain = float(ac.get('lat_i_gain', self.lat_i_gain))
+        i_clamp = float(ac.get('lat_i_clamp', self.lat_i_clamp))
         if start_idx is None:
             idx = self.nearest_global(x, y)
         else:
@@ -914,8 +1113,10 @@ class TrajectoryChecker:
         out = [(0.0, x, y, yaw)]
         steps = max(1, int(round(horizon / self.dt)))
         for k in range(steps):
+            if deadline is not None and k % 8 == 0 and time.monotonic() >= deadline:
+                return None
             idx = self.nearest(x, y, idx)
-            ld = self.lookahead(v)
+            ld = max(ld_min,ld_base+ld_gain*max(v,0. if lookahead_speed is None else lookahead_speed))
             s = (self.path_s[idx] + ld) % self.total_s
             t_idx = int(np.searchsorted(self.path_s, s) % self.n)
             o = float(offset_full[t_idx])
@@ -928,32 +1129,115 @@ class TrajectoryChecker:
             k_pp = 0.0 if ld2 < 1e-6 else 2.0 * ly / ld2
             nrm = self.normals[idx]
             lat = ((x - self.path_xy[idx, 0]) * nrm[0] + (y - self.path_xy[idx, 1]) * nrm[1])
-            lat_i += -self.lat_i_gain * (lat - float(offset_full[idx])) * self.dt
-            lat_i = max(-self.lat_i_clamp, min(self.lat_i_clamp, lat_i))
+            lat_i += -i_gain * (lat - float(offset_full[idx])) * self.dt
+            lat_i -= lat_i * (self.dt / max(self.lat_i_leak,1e-3))
+            lat_i = max(-i_clamp, min(i_clamp, lat_i))
             k_cmd = max(-self.kappa_max, min(self.kappa_max, k_pp + lat_i))
             step_lim = self.kappa_rate * self.dt
             k_cmd = max(kappa - step_lim, min(kappa + step_lim, k_cmd))
             kappa = k_cmd
+            if v_target is not None:
+                v = max(v-accel*self.dt,min(v+accel*self.dt,v_target))
             x += v * math.cos(yaw) * self.dt
             y += v * math.sin(yaw) * self.dt
             yaw = wrap_angle(yaw + v * kappa * self.dt)
             out.append(((k + 1) * self.dt, x, y, yaw))
         return out
 
-    def clearances(self, traj, obs_pts, stride=2):
-        worst_obs = float('inf')
-        worst_wall = float('inf')
-        for i in range(0, len(traj), stride):
-            _, x, y, yaw = traj[i]
-            fp = footprint(x, y, yaw, self.length, self.width, n_side=3)
-            w = float(self.field.clearance_pts(fp).min())
-            if w < worst_wall:
-                worst_wall = w
-            if len(obs_pts):
-                d = footprint_obstacle_distance(fp, obs_pts)
-                if d < worst_obs:
-                    worst_obs = d
-        return worst_obs, worst_wall
+    def rollout_fast(self, pose, v, kappa0, offset_full, horizon=None, start_idx=None, deadline=None, v_target=None, accel=0.6, initial_lat_i=0., lookahead_speed=None, avoiding=None):
+        horizon = self.horizon if horizon is None else horizon
+        # Keep the same PP/acceleration recurrence, but avoid releasing the
+        # GIL to NumPy for every tiny nearest-point query. A concurrent planner
+        # otherwise repeatedly preempts the 12 ms control-guard budget.
+        xy=self._xy_tuples;normal=self._normal_tuples;s_path=self._s_tuple
+        n=self.n
+        def near_scalar(px,py,hint):
+            best=None;distance=float('inf')
+            for j in range(hint-10,hint+40):
+                i=j%n
+                d=math.hypot(xy[i][0]-px,xy[i][1]-py)
+                if d<distance:best=i;distance=d
+            return best
+        x, y, yaw = float(pose[0]), float(pose[1]), float(pose[2])
+        kappa = float(kappa0)
+        lat_i = initial_lat_i
+        if avoiding is None:
+            avoiding = bool(np.any(np.abs(offset_full) > .02))
+        ac = self.avoid_ctl if avoiding else {}
+        ld_base = float(ac.get('lookahead_base_m', self.ld_base))
+        ld_gain = float(ac.get('lookahead_gain', self.ld_gain))
+        ld_min = float(ac.get('lookahead_min_m', self.ld_min))
+        i_gain = float(ac.get('lat_i_gain', self.lat_i_gain))
+        i_clamp = float(ac.get('lat_i_clamp', self.lat_i_clamp))
+        if start_idx is None:
+            idx = min(range(n),key=lambda i:math.hypot(xy[i][0]-x,xy[i][1]-y))
+        else:
+            idx = near_scalar(x,y,int(start_idx))
+        out = [(0.0, x, y, yaw)]
+        steps = max(1, int(round(horizon / self.dt)))
+        for k in range(steps):
+            if deadline is not None and k % 8 == 0 and time.monotonic() >= deadline:
+                return None
+            idx = near_scalar(x,y,idx)
+            ld = max(ld_min,ld_base+ld_gain*max(v,0. if lookahead_speed is None else lookahead_speed))
+            s = (s_path[idx] + ld) % self.total_s
+            t_idx = bisect_left(s_path,s)%n
+            o = float(offset_full[t_idx])
+            tx = xy[t_idx][0] + normal[t_idx][0] * o
+            ty = xy[t_idx][1] + normal[t_idx][1] * o
+            dx, dy = tx - x, ty - y
+            lx = math.cos(-yaw) * dx - math.sin(-yaw) * dy
+            ly = math.sin(-yaw) * dx + math.cos(-yaw) * dy
+            ld2 = lx * lx + ly * ly
+            k_pp = 0.0 if ld2 < 1e-6 else 2.0 * ly / ld2
+            nrm = normal[idx]
+            lat = ((x - xy[idx][0]) * nrm[0] + (y - xy[idx][1]) * nrm[1])
+            lat_i += -i_gain * (lat - float(offset_full[idx])) * self.dt
+            lat_i -= lat_i * (self.dt / max(self.lat_i_leak,1e-3))
+            lat_i = max(-i_clamp, min(i_clamp, lat_i))
+            k_cmd = max(-self.kappa_max, min(self.kappa_max, k_pp + lat_i))
+            step_lim = self.kappa_rate * self.dt
+            k_cmd = max(kappa - step_lim, min(kappa + step_lim, k_cmd))
+            kappa = k_cmd
+            if v_target is not None:
+                v = max(v-accel*self.dt,min(v+accel*self.dt,v_target))
+            x += v * math.cos(yaw) * self.dt
+            y += v * math.sin(yaw) * self.dt
+            yaw = wrap_angle(yaw + v * kappa * self.dt)
+            out.append(((k + 1) * self.dt, x, y, yaw))
+        return out
+
+    def clearances(self, traj, obs_pts, stride=2, dynamic_obstacles=(), age=0.0):
+        if not traj:
+            return -1.0, -1.0
+        states = np.asarray(traj, dtype=float)[::stride]
+        if not np.isfinite(states).all():
+            return -1.0, -1.0
+        t, x, y, yaw = states.T
+        c, sn = np.cos(yaw), np.sin(yaw)
+        local = footprint(0., 0., 0., self.length, self.width, n_side=3)
+        fx = x[:, None] + c[:, None]*local[:, 0] - sn[:, None]*local[:, 1]
+        fy = y[:, None] + sn[:, None]*local[:, 0] + c[:, None]*local[:, 1]
+        wall = float(self.field.clearance(fx.ravel(), fy.ravel()).min())
+
+        def solid_distance(px, py, radii=0.):
+            dx, dy = px-x[:,None], py-y[:,None]
+            lx = c[:,None]*dx + sn[:,None]*dy
+            ly = -sn[:,None]*dx + c[:,None]*dy
+            ddx = np.maximum(np.abs(lx)-self.length/2., 0.)
+            ddy = np.maximum(np.abs(ly)-self.width/2., 0.)
+            return float((np.hypot(ddx,ddy)-radii).min())
+
+        obs = float('inf')
+        if len(obs_pts):
+            points = np.asarray(obs_pts)
+            obs = solid_distance(points[None,:,0], points[None,:,1])
+        if len(dynamic_obstacles):
+            dyn = np.asarray(dynamic_obstacles,dtype=float)
+            px = dyn[None,:,0] + (t[:,None]+age)*dyn[None,:,2]
+            py = dyn[None,:,1] + (t[:,None]+age)*dyn[None,:,3]
+            obs = min(obs,solid_distance(px,py,dyn[None,:,4]))
+        return obs, wall
 
 
 def wrap_angle(a):

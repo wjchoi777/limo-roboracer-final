@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Pure/unit verification only. Launches no driver, simulator, or real-car motion.
+set -euo pipefail
+TASK_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+TASK_PYTHON="${PYTHON:-/usr/bin/python3}"
+TASK_CHECK_LOG="${1:-$TASK_REPO/logs/tmp/checks_$(date +%Y%m%d_%H%M%S)_$$}"
+mkdir -p "$TASK_CHECK_LOG"
+set +u
+source /opt/ros/humble/setup.bash
+set -u
+export ROS_DOMAIN_ID=219 ROS_LOCALHOST_ONLY=1
+export PYTHONPYCACHEPREFIX="$TASK_CHECK_LOG/pycache"
+cd "$TASK_REPO"
+for suite in test_safety test_obstacles test_review_regressions test_tracking_collision test_preflight_tools; do
+  "$TASK_PYTHON" "real/race/tests/$suite.py" > "$TASK_CHECK_LOG/$suite.log" 2>&1 || {
+    cat "$TASK_CHECK_LOG/$suite.log"; exit 1;
+  }
+  echo "$suite: PASS"
+done
+"$TASK_PYTHON" -m compileall -q real/race real/diag
+bash -n docker/run_robot.sh real/race/tools/run_sim.sh real/race/tools/simctl.sh real/race/tools/run_checks.sh
+git diff --check
+echo "checks passed; logs $TASK_CHECK_LOG"
