@@ -1,0 +1,6 @@
+{
+  "source": "logs/tmp/preflight_unified1822_static012/control_debug_14.npz",
+  "sha256": "968982caf0c52a16ab767b5aabca10fbefbf1cc84cc7d63fdf4e987deeeb883b",
+  "source_manifest": "logs/tmp/preflight_unified_20261110_1822/freeze_manifest.json",
+  "scope": "Actual failed run;0 independent laps;no physics contact; sustained rejoin_blocked. Captured input, NOT driving qualification."
+}

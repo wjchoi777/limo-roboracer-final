@@ -4,7 +4,14 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RACE="$(cd "$HERE/.." && pwd)"
 REPO="$(cd "$RACE/../.." && pwd)"
-LOCK="$REPO/logs/tmp/sim_lock"
+if [ -n "${SIM_LOCK_PATH:-}" ]; then
+  LOCK="$SIM_LOCK_PATH"
+elif [ -n "${SIM_CONTAINER:-}" ] && [ "$SIM_CONTAINER" != limo_gazebo_humble ]; then
+  [[ "$SIM_CONTAINER" =~ ^[[:alnum:]][[:alnum:]_.-]*$ ]] || exit 2
+  LOCK="$REPO/logs/tmp/sim_lock_$SIM_CONTAINER"
+else
+  LOCK="$REPO/logs/tmp/sim_lock"
+fi
 PIDDIR="$REPO/logs/tmp/pids"
 mkdir -p "$(dirname "$LOCK")" "$PIDDIR"
 

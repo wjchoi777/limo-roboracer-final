@@ -1,0 +1,7 @@
+{
+  "source": "logs/tmp/preflight_trace1726_static012/control_debug_10.npz",
+  "sha256": "77d34f2098bb985f42d7eec1b13cb8c22baad98a5a5f47667dd812b88bb8b3c6",
+  "scope": "Actual blocked control input, first lap complete then standstill. Offline regression only; NOT a passing Gazebo run.",
+  "original_result": "FAIL;1 independent lap; no physics contact; max standstill7.784356s; full physics coverage",
+  "source_manifest": "logs/tmp/preflight_trace_20261110_1726/freeze_manifest.json"
+}

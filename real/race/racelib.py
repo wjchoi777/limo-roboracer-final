@@ -1034,6 +1034,7 @@ def path_meta(map_yaml, map_image, extra=None):
     meta = {
         'created': time.strftime('%Y-%m-%dT%H:%M:%S'),
         'created_epoch': '%.0f' % time.time(),
+        'geometry_version': 'cell-centres-v1',
         'map_yaml': os.path.abspath(map_yaml),
         'map_image': os.path.abspath(map_image),
         'map_sha256': file_sha256(map_image),

@@ -45,7 +45,9 @@ topics:
 body:
   length_m: 0.322
   width_m: 0.22
-  sim_length_m: 0.19
+  # Whole vehicle envelope, including wheels at any steering angle.
+  # wheelbase .24 + 2*hypot(wheel radius .045, wheel length .045) = .3673 m.
+  sim_length_m: 0.37
   sim_width_m: 0.31
   half_width_measured_m: 0.11
   half_width_plan_m: 0.155
@@ -106,6 +108,7 @@ race:
     lookahead_floor_enable: false
     lookahead_floor_m: 0.45
     kappa_max: 2.0
+    sim_kappa_max: 1.8
     kappa_rate_limit: 5.0
     lat_i_gain: 0.08
     lat_i_clamp: 0.15
@@ -284,10 +287,11 @@ race:
       project_forward_idx: 46
       trigger_lat_err_m: 0.35
       clear_lat_err_m: 0.15
+      clear_heading_err_rad: 0.25
       speed_mps: 0.3
       lookahead_m: 0.22
       search_ahead_m: 3.0
-      rollout_horizon_s: 2.5
+      rollout_horizon_s: 5.0
       footprint_clear_m: 0.03
       obstacle_clear_m: 0.10
       block_handover_s: 1.5

@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 import csv
+import copy
+from collections import deque
 import json
 import math
 import os
+import queue
+import select
 import signal
 import sys
 import threading
 import time
+import traceback
 
 import numpy as np
 import yaml
@@ -27,6 +32,7 @@ from rosgraph_msgs.msg import Clock
 from nav_msgs.msg import Odometry, Path
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool
+from std_srvs.srv import Empty
 from visualization_msgs.msg import Marker
 from tf2_msgs.msg import TFMessage
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
@@ -50,7 +56,7 @@ CSV_COLS = ['t', 'lap', 'mode', 'state', 'map_x', 'map_y', 'map_yaw', 'tf_age',
             'wall_clear', 'dyn_action', 'dyn_clear', 'stuck_state', 'progress_m',
             'scan_ms', 'plan_ms', 'loop_dt', 'idx_jump',
             'plan_age', 'rtf', 'amcl_ms', 'scan_valid_frac', 'scan_below_min',
-            'scan_near_m', 'body_wall_clr', 'relax_stage']
+            'scan_near_m', 'body_wall_clr', 'relax_stage', 'stop_reasons']
 
 
 class Keyboard(threading.Thread):
@@ -59,17 +65,36 @@ class Keyboard(threading.Thread):
         self.lines = []
         self.lock = threading.Lock()
         self.auto = auto
+        self.stopping = threading.Event()
 
     def run(self):
-        if self.auto:
+        # input() in a daemon can own stdin's buffered-reader lock when CPython
+        # finalizes after SIGTERM, aborting the otherwise clean shutdown.
+        try:
+            fd = sys.stdin.fileno()
+        except (AttributeError, ValueError, OSError):
             return
-        while True:
+        pending = b''
+        while not self.stopping.is_set():
             try:
-                line = input()
-            except (EOFError, KeyboardInterrupt):
+                readable, _, _ = select.select([fd], [], [], .1)
+                if not readable:
+                    continue
+                chunk = os.read(fd, 4096)
+            except (ValueError, OSError):
                 return
-            with self.lock:
-                self.lines.append(line.strip().lower())
+            if not chunk:
+                return
+            pending += chunk
+            while b'\n' in pending:
+                line, pending = pending.split(b'\n', 1)
+                with self.lock:
+                    self.lines.append(line.decode('utf-8',errors='ignore').strip().lower())
+            if len(pending)>4096:
+                pending=b''
+
+    def stop(self):
+        self.stopping.set()
 
     def take(self):
         with self.lock:
@@ -80,11 +105,15 @@ class Keyboard(threading.Thread):
 
 class PlanSnapshot(object):
     __slots__ = ('offset', 'cap', 'dyn', 'scan_t', 'pose_t', 'done_t', 'info',
-                 'obs_pts')
+                 'obs_pts', 'dynamic_obstacles', 'avoiding')
 
     def __init__(self, offset, cap, dyn, scan_t, pose_t, done_t, info,
-                 obs_pts=None):
-        self.obs_pts = np.empty((0, 2)) if obs_pts is None else obs_pts
+                 obs_pts=None, dynamic_obstacles=()):
+        self.obs_pts = np.array([] if obs_pts is None else obs_pts,
+                                dtype=float).reshape(-1, 2).copy()
+        self.obs_pts.setflags(write=False)
+        offset.setflags(write=False)
+        cap.setflags(write=False)
         self.offset = offset
         self.cap = cap
         self.dyn = dyn
@@ -92,17 +121,19 @@ class PlanSnapshot(object):
         self.pose_t = pose_t
         self.done_t = done_t
         self.info = info
+        self.dynamic_obstacles = tuple(tuple(o) for o in dynamic_obstacles)
+        self.avoiding = bool(np.any(np.abs(offset) > 0.02))
 
 
 def build_snapshot(n_path, idxs, off, cap, speed_max, dyn, scan_t, pose_t,
-                   done_t, info, obs_pts=None):
+                   done_t, info, obs_pts=None, dynamic_obstacles=()):
     new_off = np.zeros(n_path)
     new_cap = np.full(n_path, speed_max)
     if idxs is not None and len(idxs):
         new_off[idxs] = off
         new_cap[idxs] = np.minimum(cap, speed_max)
-    return PlanSnapshot(new_off, new_cap, dict(dyn), scan_t, pose_t, done_t, info,
-                        obs_pts)
+    return PlanSnapshot(new_off, new_cap, copy.deepcopy(dyn), scan_t, pose_t,
+                        done_t, copy.deepcopy(info), obs_pts, dynamic_obstacles)
 
 
 def yaw_from_quat(x, y, z, w):
@@ -150,37 +181,66 @@ def reverse_distance(rear_clear, stop_dist, step_cap, used_m, budget_m):
     return max(0.0, min(usable, step_cap, left))
 
 
-def arc_to_target(pose, tx, ty, n=10):
-    dx, dy = tx - pose[0], ty - pose[1]
-    c, sn = math.cos(pose[2]), math.sin(pose[2])
-    lx = dx * c + dy * sn
-    ly = -dx * sn + dy * c
-    d2 = lx * lx + ly * ly
-    if d2 < 1e-9:
-        return []
-    kappa = 2.0 * ly / d2
-    length = math.sqrt(d2)
-    ds = length / n
-    x, y, yaw = pose[0], pose[1], pose[2]
-    out = []
-    for _ in range(n):
-        yaw = rl.wrap(yaw + kappa * ds)
-        x += math.cos(yaw) * ds
-        y += math.sin(yaw) * ds
-        out.append((0.0, x, y, yaw))
-    return out
+def integrate_arc(x, y, yaw, distance, kappa):
+    turn = distance * kappa
+    if abs(kappa) < 1e-9:
+        return x + distance * math.cos(yaw), y + distance * math.sin(yaw), yaw
+    return (x + (math.sin(yaw + turn) - math.sin(yaw)) / kappa,
+            y - (math.cos(yaw + turn) - math.cos(yaw)) / kappa,
+            rl.wrap(yaw + turn))
 
 
-def rejoin_path_clear(checker, pose, tgt_xy, obs_pts):
-    traj = arc_to_target(pose, tgt_xy[0], tgt_xy[1])
+def target_trajectory(checker, pose, target, v, kappa0, horizon, require_reach=True,
+                      v_target=None, accel=.6, deadline=None):
+    # Match the fixed-target rejoin controller, including steering slew.
+    x, y, yaw = pose
+    if require_reach and math.hypot(target[0] - x, target[1] - y) > v * horizon + 0.03:
+        return None
+    kappa = kappa0
+    dt = min(checker.dt, 0.05)
+    traj = [(0.0, x, y, yaw)]
+    for j in range(int(math.ceil(horizon / dt))):
+        if deadline is not None and j%8==0 and time.monotonic()>=deadline:
+            return None
+        dx, dy = target[0] - x, target[1] - y
+        d2 = dx * dx + dy * dy
+        if d2 <= 0.03 ** 2 and require_reach:
+            return traj
+        ly = -math.sin(yaw) * dx + math.cos(yaw) * dy
+        # The actual controller keeps commanding speed and selects another
+        # target next tick. Never model an instantaneous stop at this target.
+        pp = 0.0 if d2 < 1e-6 else 2.0 * ly / d2
+        want = max(-checker.kappa_max, min(checker.kappa_max, pp))
+        kappa = max(kappa - checker.kappa_rate * dt,
+                    min(kappa + checker.kappa_rate * dt, want))
+        if v_target is not None:
+            v=max(v-accel*dt,min(v+accel*dt,v_target))
+        x, y, yaw = integrate_arc(x, y, yaw, v * dt, kappa)
+        traj.append(((j + 1) * dt, x, y, yaw))
+    return traj if not require_reach or math.hypot(target[0] - x, target[1] - y) <= 0.03 else None
+
+
+def trajectory_clearances(checker, traj, obs_pts, dynamic_obstacles=(), age=0.0):
     if not traj:
-        return float('inf'), float('inf')
-    return checker.clearances(traj, obs_pts)
+        return -1.0, -1.0
+    return checker.clearances(traj, obs_pts, stride=1,
+                              dynamic_obstacles=dynamic_obstacles, age=age)
+
+
+def rejoin_path_clear(checker, pose, tgt_xy, obs_pts, v=0.3, kappa0=0.0,
+                      horizon=9.0, dynamic_obstacles=(), age=0.0, deadline=None):
+    traj = target_trajectory(checker, pose, tgt_xy, v, kappa0, horizon,
+                             deadline=deadline)
+    return trajectory_clearances(checker, traj, obs_pts, dynamic_obstacles, age)
 
 
 def rejoin_is_safe(obs_clear, wall_clear, obs_margin, wall_margin,
                    cur_obs_clear=None, tol=0.02):
-    if not math.isfinite(obs_clear):
+    if (math.isnan(obs_clear) or obs_clear <= 0. or not math.isfinite(wall_clear)
+            or (cur_obs_clear is not None and
+                (math.isnan(cur_obs_clear) or cur_obs_clear < 0.))):
+        return False
+    if obs_clear == float('inf'):
         obs_ok = True
     else:
         need = obs_margin
@@ -190,10 +250,58 @@ def rejoin_is_safe(obs_clear, wall_clear, obs_margin, wall_margin,
     return bool(obs_ok and wall_clear >= wall_margin)
 
 
+def rejoin_future_is_safe(checker, pose, target, obs_pts, speed, measured_speed,
+                          kappa0, horizon, obs_margin, wall_margin, current_clear,
+                          dynamic_obstacles=(), dynamic_margin=.18, age=0.,
+                          accel=.6, deadline=None):
+    """A reachable target must also have a safe continuation after reaching it."""
+    trajectories = [
+        target_trajectory(checker, pose, target, speed, kappa0, horizon,
+                          require_reach=False, deadline=deadline),
+        target_trajectory(checker, pose, target, abs(measured_speed), kappa0,
+                          horizon, require_reach=False, v_target=speed,
+                          accel=accel, deadline=deadline)]
+    for trajectory in trajectories:
+        if trajectory is None:
+            return False
+        oc, wc = trajectory_clearances(checker, trajectory, obs_pts)
+        if not rejoin_is_safe(oc, wc, obs_margin, wall_margin,
+                              cur_obs_clear=current_clear):
+            return False
+        if not ob.moving_trajectory_safety(trajectory, dynamic_obstacles,
+                checker.length, checker.width, dynamic_margin, age)[0]:
+            return False
+    return deadline is None or time.monotonic() < deadline
+
+
+def profile_rejoin_is_safe(checker, pose, offset, start_idx, speed, measured_speed,
+                           kappa0, horizon, obs_pts, obs_margin, wall_margin,
+                           current_clear, dynamic_obstacles=(), dynamic_margin=.18,
+                           age=0., accel=.6, avoiding=False, deadline=None):
+    """Verify recovery along the complete offset route, with no integral term."""
+    if offset is None or speed<=0. or not all(math.isfinite(float(v)) for v in
+            (*pose,speed,measured_speed,kappa0,horizon,age,accel)):
+        return False
+    for initial,limited in ((speed,False),(abs(measured_speed),True)):
+        trajectory=checker.rollout_fast(pose,initial,kappa0,offset,horizon=horizon,
+            start_idx=start_idx,deadline=deadline,v_target=speed if limited else None,
+            accel=accel,lookahead_speed=max(speed,abs(measured_speed)),
+            avoiding=avoiding,integral_enabled=False)
+        if trajectory is None:
+            return False
+        oc,wc=trajectory_clearances(checker,trajectory,obs_pts)
+        if not rejoin_is_safe(oc,wc,obs_margin,wall_margin,cur_obs_clear=current_clear):
+            return False
+        if not ob.moving_trajectory_safety(trajectory,dynamic_obstacles,
+                checker.length,checker.width,dynamic_margin,age)[0]:
+            return False
+    return deadline is None or time.monotonic()<deadline
+
+
 def plan_age_of(snap, now):
     if snap is None or snap.scan_t is None:
         return None
-    return now - snap.scan_t
+    return max(now-snap.scan_t,now-snap.pose_t if snap.pose_t is not None else float('inf'))
 
 
 def resolve_speed(v_plan, v_min, v_gain, stop_reasons):
@@ -203,6 +311,10 @@ def resolve_speed(v_plan, v_min, v_gain, stop_reasons):
 
 
 def decide_speed(st):
+    required = ('v_arc','speed_max','plan_cap','v_min','v_gain','tf_age')
+    if (any(not math.isfinite(float(st[k])) for k in required)
+            or (st['dyn_cap'] is not None and not math.isfinite(float(st['dyn_cap'])))):
+        return 0., ['nonfinite_input']
     reasons = []
     v = min(st['v_arc'], st['speed_max'])
     recovering = bool(st['rejoining']) and bool(st['rejoin_reachable'])
@@ -213,12 +325,7 @@ def decide_speed(st):
     if st['dyn_cap'] is not None:
         v = min(v, st['dyn_cap'])
     if st['dyn_action'] == 'stop':
-        if st['dyn_held_s'] > st['dyn_stop_hold_s']:
-            v = max(v, st['dyn_creep'])
-            if st['dyn_min_clear'] <= 0.02:
-                reasons.append('dynamic_contact')
-        else:
-            reasons.append('dynamic_stop')
+        reasons.append('dynamic_stop')
     if st['tf_age'] > st['tf_slow']:
         v *= st['tf_slow_factor']
     if st['tf_age'] > st['tf_stop']:
@@ -235,12 +342,20 @@ def decide_speed(st):
     if st['rejoining']:
         v = min(v, st['rejoin_speed'])
         if not st['rejoin_reachable']:
-            v = min(v, st['v_min'])
+            reasons.append('rejoin_blocked')
     if st['estop']:
         reasons.append('estop')
     if st['halted']:
         reasons.append('halted')
-    return resolve_speed(v, st['v_min'], st['v_gain'], reasons), reasons
+    speed = resolve_speed(v, st['v_min'], st['v_gain'], reasons)
+    upper = st['speed_max']
+    if not recovering:
+        upper = min(upper, st['plan_cap'])
+    if st['dyn_cap'] is not None:
+        upper = min(upper, st['dyn_cap'])
+    if st['rejoining']:
+        upper = min(upper, st['rejoin_speed'])
+    return float(max(0., min(speed, upper))), reasons
 
 
 def finite_cmd(v, omega):
@@ -249,8 +364,55 @@ def finite_cmd(v, omega):
     return float(v), float(omega), True
 
 
+def scan_is_usable(msg):
+    # +inf is a valid no-return beam. NaN, -inf, zero and malformed geometry
+    # cannot turn a blind lidar into an obstacle-free fresh plan.
+    geometry=(msg.angle_min,msg.angle_max,msg.angle_increment,msg.range_min,msg.range_max)
+    if (not all(math.isfinite(v) for v in geometry) or len(msg.ranges)<3
+            or abs(msg.angle_increment)<1e-8 or msg.range_min<0.
+            or msg.range_max<=msg.range_min):
+        return False
+    if abs(msg.angle_max-msg.angle_min-(len(msg.ranges)-1)*msg.angle_increment) > 2*abs(msg.angle_increment):
+        return False
+    values=np.asarray(msg.ranges)
+    usable=np.isposinf(values) | (np.isfinite(values) & (values>msg.range_min)
+                                 & (values<=msg.range_max))
+    return bool(usable.mean()>=.2)
+
+
+def vehicle_status_issues(status, received_t, now, cfg):
+    check=cfg.get('race',{}).get('selfcheck',{})
+    if status is None:
+        return ['vehicle_status_missing'] if check.get('require_limo_status',True) else []
+    issues=[]
+    if received_t is None or now-received_t>1.:
+        issues.append('vehicle_status_stale')
+    if getattr(status,'motion_mode',None)!=cfg.get('limo_status',{}).get('ackermann_motion_mode',1):
+        issues.append('wrong_motion_mode')
+    if getattr(status,'error_code',0):
+        issues.append('vehicle_error')
+    battery=getattr(status,'battery_voltage',None)
+    if battery is not None and (not math.isfinite(float(battery)) or
+                               float(battery)<float(check.get('battery_min_v',10.))):
+        issues.append('battery_untrusted')
+    return issues
+
+
+def effective_race_config(config, sim):
+    cfg=copy.deepcopy(config)
+    if sim:
+        ctl=cfg.setdefault('race',{}).setdefault('control',{})
+        # Pinned Gazebo adapter/model: center steering .42 rad, wheelbase .24m.
+        limit=float(ctl.get('sim_kappa_max',1.8))
+        if not math.isfinite(limit) or not 0.<limit<=math.tan(.42)/.24:
+            raise ValueError('sim_kappa_max exceeds the simulator steering envelope')
+        ctl['kappa_max']=min(float(ctl.get('kappa_max',2.)),limit)
+    return cfg
+
+
 class RaceNodeReal(Node):
     def __init__(self, session, args, bundle):
+        cfg=effective_race_config(session.cfg,session.sim)
         super().__init__('race_node_real')
         if session.sim:
             self.set_parameters([rclpy.parameter.Parameter('use_sim_time', value=True)])
@@ -265,9 +427,16 @@ class RaceNodeReal(Node):
         self.halted = False
         self.last_cmd = None
         self.last_scan_t = None
+        self.scan_usable = None
+        self.pending_scans = deque(maxlen=4)
+        self.raw_scan_pending = deque(maxlen=4)
+        self.raw_scan_snapshot = None
+        self.raw_odom_pose = None
+        self.raw_debug_queue = queue.Queue(maxsize=1)
+        self.control_debug_queue = queue.Queue(maxsize=1)
+        self.scan_tf_wait_s = 0.3
         self.stop_reasons = []
         self.nonfinite_blocked = 0
-        cfg = session.cfg
         self.cfg = cfg
         topics = cfg.get('topics', {})
         rc = cfg.get('race', {})
@@ -278,8 +447,6 @@ class RaceNodeReal(Node):
         mode = rc.get('modes', {}).get(args.mode, {})
         self.allow_reverse = reverse_allowed(args.mode,
                                             bool(getattr(args, 'allow_reverse', False)))
-        if getattr(args, 'allow_reverse', False) and not self.allow_reverse:
-            self.log('--allow-reverse refused for mode %s' % args.mode)
 
         self.body_half = float(cfg.get('body', {}).get('half_width_plan_m', 0.155))
         self.speed_max = float(mode.get('speed_max', cfg.get('limits', {}).get('speed_max_mps', 1.0)))
@@ -375,6 +542,7 @@ class RaceNodeReal(Node):
         self.rollout_enable = bool(rcfg.get('enable', True))
         ctl_roll = dict(ctl)
         ctl_roll['lookahead_min'] = float(ctl.get('lookahead_min_m', 0.12))
+        ctl_roll['avoid_control'] = dict(o2.get('avoid_control', {}))
         self.checker = ob.TrajectoryChecker(
             bundle, self.field, ctl_roll,
             {'length': self.body_len, 'width': self.body_wid}, rcfg)
@@ -389,10 +557,11 @@ class RaceNodeReal(Node):
         self.proj_fwd = int(rj.get('project_forward_idx', 46))
         self.rejoin_trigger = float(rj.get('trigger_lat_err_m', 0.35))
         self.rejoin_clear = float(rj.get('clear_lat_err_m', 0.15))
+        self.rejoin_clear_heading = float(rj.get('clear_heading_err_rad', .25))
         self.rejoin_speed = float(rj.get('speed_mps', 0.3))
         self.rejoin_ld = float(rj.get('lookahead_m', 0.22))
         self.rejoin_search_m = float(rj.get('search_ahead_m', 3.0))
-        self.rejoin_horizon = float(rj.get('rollout_horizon_s', 2.5))
+        self.rejoin_horizon = float(rj.get('rollout_horizon_s', 5.0))
         self.rejoin_margin = float(rj.get('footprint_clear_m', 0.03))
         self.rejoin_obs_margin = float(rj.get('obstacle_clear_m', 0.10))
         self.rejoin_rejects = 0
@@ -440,6 +609,8 @@ class RaceNodeReal(Node):
         self.plan_stamp = None
         self.plan = None
         self.pose_t = None
+        self.planning_input = None
+        self.planning_epoch = 0
         self.plan_age_now = 0.0
         self.plan_age_max = 0.0
         self.plan_slowdown = max(1, int(getattr(args, 'plan_slowdown', 1) or 1))
@@ -527,6 +698,7 @@ class RaceNodeReal(Node):
         self.trail_step = float(st.get('trail_step_m', 0.05))
         self.trail_max = int(st.get('trail_points', 120))
         self.stuck_attempts = 0
+        self.forward_blocked_since = None
         self.stuck_since = None
         self.stuck_from = None
         self.stuck_dir = 1.0
@@ -549,6 +721,10 @@ class RaceNodeReal(Node):
         self.create_subscription(LaserScan, topics.get('scan', '/scan'), self.on_scan, SENSOR,
                                  callback_group=self.cb_plan)
         self.create_subscription(Bool, '/race/estop', self.on_estop, 10)
+        self.nomotion_client = self.create_client(Empty, '/request_nomotion_update',
+                                                  callback_group=self.cb_sensor)
+        self.nomotion_future = None
+        self.nomotion_last = float('-inf')
         self.odom_topic = bundle['odom_topic']
         self.create_subscription(Odometry, self.odom_topic, self.on_odom, SENSOR,
                                  callback_group=self.cb_sensor)
@@ -557,6 +733,8 @@ class RaceNodeReal(Node):
 
         self.status_type = None
         self.status = None
+        self.last_status_t = None
+        self.vehicle_state = (None,None)
         self.status_count = 0
         st = topics.get('limo_status', '/limo_status')
         try:
@@ -580,6 +758,7 @@ class RaceNodeReal(Node):
         self.scan_t0 = None
         self.odom = None
         self.odom_count = 0
+        self.last_odom_t = None
         self.v_meas = 0.0
         self.lidar_x = float(cfg.get('body', {}).get('lidar_x_m', 0.124))
         self.lidar_y = 0.0
@@ -616,6 +795,8 @@ class RaceNodeReal(Node):
         self.kb = Keyboard(args.yes)
         self.kb.start()
         self.publish_path()
+        self.scan_timer = self.create_timer(0.02, self.process_pending_scan,
+                                            callback_group=self.cb_plan)
         self.timer = self.create_timer(1.0 / self.rate_hz, self.control_step,
                                        callback_group=self.cb_control)
 
@@ -643,6 +824,10 @@ class RaceNodeReal(Node):
         self.odom = msg
         self.odom_count += 1
         self.v_meas = float(msg.twist.twist.linear.x)
+        stamp=msg.header.stamp.sec+msg.header.stamp.nanosec*1e-9
+        age=self.get_clock().now().nanoseconds*1e-9-stamp
+        if math.isfinite(age) and -.1<=age<=.5:
+            self.last_odom_t = time.time()-max(age,0.)
 
     def on_gt(self, msg):
         p = msg.pose.pose.position
@@ -652,18 +837,39 @@ class RaceNodeReal(Node):
     def on_status(self, msg):
         self.status = msg
         self.status_count += 1
+        self.last_status_t = time.time()
+        self.vehicle_state = (msg,self.last_status_t)
+
+    def set_estop(self, engaged=None, source='keyboard'):
+        with self.out_lock:
+            want = not self.estop if engaged is None else bool(engaged)
+            if want == self.estop:
+                return
+            # Disarm before releasing estop; no publish can interleave.
+            self.started = False
+            self.estop = want
+            self.kappa_prev = 0.
+            self.lat_i = 0.
+            self.last_ctl = None
+            out = Twist()
+            self.cmd_pub.publish(out)
+            self.last_cmd = (0.0, 0.0)
+            # Publish zero before waiting on any plan lock. Keep output locked
+            # until invalidation finishes, so release+go cannot reuse old work.
+            RaceNodeReal.invalidate_plan(self)
+        self.log('estop %s from %s; type go after release to restart'
+                 % ('ENGAGED' if want else 'released', source))
 
     def on_estop(self, msg):
-        want = bool(msg.data)
-        if want == self.estop:
-            return
-        self.estop = want
-        if want:
-            self.halt()
-            self.log('estop ENGAGED from /race/estop, zero published')
-        else:
-            self.started = False
-            self.log('estop released from /race/estop, type go then Enter to restart')
+        self.set_estop(msg.data, '/race/estop')
+
+    def invalidate_plan(self):
+        # Only a stop transition advances the epoch. Ordinary control ticks
+        # must not invalidate an otherwise healthy in-flight planner result.
+        with self.plan_lock:
+            self.planning_epoch += 1
+            self.planning_input = None
+            self.plan = None
 
     def on_tf(self, msg):
         for tr in msg.transforms:
@@ -676,6 +882,16 @@ class RaceNodeReal(Node):
             if rec['last'] is not None and stamp <= rec['last'] - 1e-9:
                 rec['bad'] += 1
             rec['last'] = stamp
+            if key == ('odom', 'base_link'):
+                p,q=tr.transform.translation,tr.transform.rotation
+                age=self.get_clock().now().nanoseconds*1e-9-stamp
+                if (all(math.isfinite(v) for v in (p.x,p.y,q.x,q.y,q.z,q.w,stamp,age))
+                        and abs(q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w-1.)<=.1
+                        and age>=-.1):
+                    prior=self.raw_odom_pose
+                    if prior is None or stamp>=prior[4]:
+                        self.raw_odom_pose=(float(p.x),float(p.y),
+                            yaw_from_quat(q.x,q.y,q.z,q.w),time.time()-max(0.,age),stamp)
 
     def map_pose(self):
         try:
@@ -686,6 +902,10 @@ class RaceNodeReal(Node):
         pose = [float(t.x), float(t.y), float(rl.yaw_from_quat(tr.transform.rotation))]
         stamp = tr.header.stamp.sec + tr.header.stamp.nanosec * 1e-9
         now = self.get_clock().now().nanoseconds * 1e-9
+        if not all(math.isfinite(v) for v in (*pose,stamp,now)):
+            return None, None
+        if now-stamp < -.1:
+            return None,None
         return pose, max(0.0, now - stamp)
 
     def laser_pose_at(self, stamp):
@@ -723,20 +943,126 @@ class RaceNodeReal(Node):
                  % (frame, self.lidar_x, self.lidar_y, self.lidar_yaw))
 
     def on_scan(self, msg):
-        _t_scan0 = time.time()
+        received = time.time()
         self.scan = msg
-        self.last_scan_t = _t_scan0
         self.scan_count += 1
         if self.scan_t0 is None:
-            self.scan_t0 = time.time()
+            self.scan_t0 = received
         if not self.lidar_from_tf:
             self.resolve_lidar()
-        if not self.initialized or self.state in ('wait', 'estop', 'tf_lost'):
+        stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        age = self.get_clock().now().nanoseconds * 1e-9 - stamp
+        if not math.isfinite(age) or age < -0.1 or age > self.scan_stop_after:
             return
-        if not self.avoid_enable:
+        scan_t = received - max(age, 0.0)
+        if self.last_scan_t is not None and scan_t <= self.last_scan_t:
             return
-        pose = self.pose
-        if pose is None:
+        self.scan_usable=scan_is_usable(msg)
+        if not self.scan_usable:
+            return
+        self.last_scan_t = scan_t
+        raw_pending=getattr(self,'raw_scan_pending',None)
+        if raw_pending is not None:
+            raw_pending.append((msg,scan_t,received))
+        if not self.initialized or not self.started or self.estop:
+            self.pending_scans.clear()
+            return
+        if self.avoid_enable:
+            self.pending_scans.append((msg, scan_t, received))
+
+    def process_pending_scan(self):
+        RaceNodeReal.process_pending_raw_scan(self)
+        if not self.started or self.estop or self.halted or self.finished:
+            self.pending_scans.clear()
+            return
+        while self.pending_scans:
+            msg, scan_t, received = self.pending_scans[0]
+            if time.time() - scan_t > self.scan_stop_after:
+                self.pending_scans.popleft()
+                continue
+            lp = self.laser_pose_at(rclpy.time.Time.from_msg(msg.header.stamp))
+            if lp is None:
+                if time.time() - received < self.scan_tf_wait_s:
+                    return
+                self.scan_tf_missing += 1
+                self.pending_scans.popleft()
+                continue
+            self.pending_scans.popleft()
+            try:
+                self.process_scan(msg, scan_t, lp)
+            except Exception as exc:
+                self.exit_reason = 'planner error: %s: %s' % (type(exc).__name__,exc)
+                self.finished = True
+                self.request_stop(self.exit_reason)
+                traceback.print_exc()
+            return
+
+    def cache_raw_scan(self, msg, scan_t):
+        if not self.lidar_from_tf or msg.header.frame_id!=self.lidar_frame:
+            return False
+        try:
+            tr=self.buf.lookup_transform('odom','base_link',
+                                         rclpy.time.Time.from_msg(msg.header.stamp))
+        except (LookupException,ConnectivityException,ExtrapolationException):
+            return False
+        p,q=tr.transform.translation,tr.transform.rotation
+        if (not all(math.isfinite(v) for v in (p.x,p.y,q.x,q.y,q.z,q.w))
+                or abs(q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w-1.)>.1):
+            return False
+        yaw=yaw_from_quat(q.x,q.y,q.z,q.w);c,s=math.cos(yaw),math.sin(yaw)
+        points=[]
+        for i,r in enumerate(msg.ranges):
+            if not math.isfinite(r) or not msg.range_min<r<=msg.range_max:
+                continue
+            a=msg.angle_min+i*msg.angle_increment+self.lidar_yaw
+            x=self.lidar_x+r*math.cos(a);y=self.lidar_y+r*math.sin(a)
+            points.append((float(p.x+c*x-s*y),float(p.y+s*x+c*y)))
+        self.raw_scan_snapshot=(tuple(points),scan_t,msg.header.frame_id)
+        return True
+
+    def process_pending_raw_scan(self):
+        pending=getattr(self,'raw_scan_pending',None)
+        while pending:
+            msg,scan_t,received=pending[0]
+            if time.time()-scan_t>self.scan_stop_after:
+                pending.popleft();continue
+            if not RaceNodeReal.cache_raw_scan(self,msg,scan_t):
+                if time.time()-received<self.scan_tf_wait_s:
+                    break
+                pending.popleft();continue
+            pending.popleft()
+        for prefix in ('raw','control'):
+            debug=getattr(self,prefix+'_debug_queue',None)
+            if debug is None:continue
+            try:data=debug.get_nowait()
+            except queue.Empty:continue
+            try:
+                index=data.pop('index')
+                snap=data.pop('snapshot',None)
+                if snap is not None:
+                    data.update(offset=snap.offset,cap=snap.cap,obs_pts=snap.obs_pts,
+                        dynamic_objects=np.asarray(snap.dynamic_obstacles).reshape(-1,5),
+                        info=json.dumps(snap.info),dyn=json.dumps(snap.dyn),scan_t=snap.scan_t,
+                        path_xy=self.path_xy,path_normals=self.path_normals,
+                        path_heading=self.path_heading,path_ds=np.diff(np.r_[self.path_s,self.path_len]),
+                        path_kappa=self.planner.kappa,left_b=self.left_b,right_b=self.right_b,
+                        field_free=self.field.free,resolution=self.field.resolution,
+                        origin=self.field.origin,cfg=json.dumps(self.cfg))
+                filename=self.session.path('%s_debug_%02d.npz'%(prefix,index))
+                temporary=filename+'.tmp.npz'
+                np.savez_compressed(temporary,**data)
+                os.replace(temporary,filename)
+            except (OSError,ValueError) as exc:
+                self.log('%s debug export failed: %s'%(prefix,exc))
+    def process_scan(self, msg, scan_t, lp):
+        _t_scan0 = time.time()
+        # Read the whole control state once. NumPy releases the GIL during
+        # clustering; later independent reads could otherwise mix control ticks.
+        state = self.planning_input
+        if state is None:
+            return
+        pose,pose_t,_plan_idx,measured_v,_plan_kappa,_plan_lat_i,epoch = state
+        if not math.isfinite(measured_v):
             return
         now = time.time()
 
@@ -756,14 +1082,6 @@ class RaceNodeReal(Node):
         self.scan_valid_frac = float(valid_all.mean()) if len(r) else 0.0
         self.scan_below_min = int((fin & (r <= msg.range_min)).sum())
         self.scan_near_m = float(r[valid_all].min()) if bool(valid_all.any()) else 0.0
-        lp = self.laser_pose_at(msg.header.stamp)
-        if lp is None:
-            self.scan_tf_missing += 1
-            if time.time() - getattr(self, '_ltf_log', 0.0) > 2.0:
-                self._ltf_log = time.time()
-                self.log('no map -> base_link transform at the scan stamp, '
-                         'skipping this scan')
-            return
         clusters = []
         if np.any(ok):
             lx, ly, lyaw = lp
@@ -794,7 +1112,11 @@ class RaceNodeReal(Node):
                                    'yaw_sigma': yaw_sigma,
                                    'points': self.last_align.get('points', 0)})
 
-        tracks = self.tracker.step(clusters, now)
+        self.tracker.step(clusters, scan_t)
+        self.tracker.clear_visible_free(
+            lp, ang, r, msg.range_min, msg.range_max, scan_t,
+            padding=0.2 + self.cur_detect_range * math.tan(min(yaw_sigma, self.yaw_sigma_max)))
+        tracks = self.tracker.tracks
         if pose is not None:
             for tr in tracks:
                 pp = tr.pos()
@@ -809,6 +1131,7 @@ class RaceNodeReal(Node):
         confirmed = [t for t in tracks if t.confirmed]
         statics = [t for t in confirmed if t.static]
         dynamics = [t for t in confirmed if not t.static]
+        motion_tracks = [t for t in confirmed if not t.static or t.motion_hint]
         self.n_tracks = len(tracks)
         self.n_static = len(statics)
         self.n_dynamic = len(dynamics)
@@ -838,22 +1161,50 @@ class RaceNodeReal(Node):
                 sp = float(np.hypot(v[0], v[1]))
                 if sp > 1e-3 and float(np.dot(v / sp, heading_vec)) >= self.dyn_same_cos:
                     continue
-                for tt in (0.0, 0.5, 1.0, 1.5):
+                for tt in (0.0,):
                     p = t.predict_at(tt)
                     dyn_pts.append(ob.box_outline(p[0], p[1],
                                                   max(t.size[0], self.obs_cell),
                                                   max(t.size[1], self.obs_cell), n=5))
         plan_obs = np.vstack([obs] + dyn_pts) if dyn_pts else obs
+        _plan_v = max(abs(measured_v), 0.2)
+        _prev_offset = self.offset_full
+        _prev_cap = self.speed_cap_full
         _t_plan0 = time.time()
         idxs, off, cap, info = self.planner.plan(
-            self.nearest_idx, n_ahead, 5, plan_obs, self.offset_full, self.speed_max,
-            pose=pose, v=max(abs(self.v_meas), 0.2), kappa0=self.kappa_prev)
+            _plan_idx, n_ahead, 5, plan_obs, _prev_offset, self.speed_max,
+            pose=pose, v=_plan_v, kappa0=_plan_kappa, prev_cap=_prev_cap,
+            static_obs=obs, obstacle_age=max(0.,time.time()-scan_t),
+            dynamic_obstacles=[t.motion_state() for t in motion_tracks],
+            initial_lat_i=_plan_lat_i)
         self.plan_ms = 1000.0 * (time.time() - _t_plan0)
         self.plan_ms_max = max(self.plan_ms_max, self.plan_ms)
+        if getattr(self.args, 'debug_plans', False) and any(not i['feasible'] for i in info):
+            count = getattr(self, '_debug_count', 0)
+            if count < 8 and time.time() - getattr(self, '_debug_last', 0.0) > 2.0:
+                self._debug_count = count + 1
+                self._debug_last = time.time()
+                np.savez_compressed(
+                    self.session.path('plan_debug_%02d.npz' % count),
+                    path_xy=self.path_xy, path_normals=self.path_normals,
+                    path_heading=self.path_heading, path_ds=np.diff(np.r_[self.path_s, self.path_len]),
+                    path_kappa=self.planner.kappa, left_b=self.left_b, right_b=self.right_b,
+                    field_free=self.field.free, resolution=self.field.resolution,
+                    origin=self.field.origin, pose=pose, start_idx=_plan_idx,
+                    n_ahead=n_ahead, v=_plan_v, kappa0=_plan_kappa, initial_lat_i=_plan_lat_i,
+                    prev_offset=_prev_offset, prev_cap=_prev_cap, speed_max=self.speed_max,
+                    obs=obs, plan_obs=plan_obs, tracks=json.dumps([t.as_dict() for t in tracks]),
+                    info=json.dumps(info), cfg=json.dumps(self.cfg))
         if self.plan_slowdown > 1:
             time.sleep(0.001 * self.plan_ms * (self.plan_slowdown - 1))
             self.plan_ms *= self.plan_slowdown
             self.plan_ms_max = max(self.plan_ms_max, self.plan_ms)
+        if len(cap)>5 and cap[5]<=1e-6 and any(not i['feasible'] for i in info):
+            # A stop updates perception/caps, not the committed steering path.
+            # That path may resume only after a fresh rollout validates it.
+            off = np.asarray(_prev_offset)[idxs].copy()
+            for item in info:
+                item['executed_offset_source'] = 'retained_while_stopped'
         new_off = np.zeros(self.n_path)
         new_off[idxs] = off
         new_cap = np.full(self.n_path, self.speed_max)
@@ -862,7 +1213,7 @@ class RaceNodeReal(Node):
         self.obs_clear_now = min([i['obs_clear'] for i in info], default=float('inf'))
         self.relax_stage_now = max([int(i.get('relax_stage', 0)) for i in info], default=0)
         for i in info:
-            if i.get('rollout'):
+            if i.get('rollout') and 'plan_obs_clear' in i:
                 self.plan_clear_gap.append(i['plan_obs_clear'] - i['obs_clear'])
             st = int(i.get('relax_stage', 0))
             if st > 0:
@@ -891,10 +1242,21 @@ class RaceNodeReal(Node):
             self.log('obstacle passed, back to the global path')
         self.avoiding = active
 
-        if self.dyn_enable and dynamics:
-            new_dyn = self.dynguard.assess(self.nearest_idx,
-                                           max(abs(self.v_meas), 0.1),
-                                           new_off, confirmed)
+        if self.dyn_enable and motion_tracks:
+            def ego_factory(speed):
+                return [self.checker.rollout_fast(pose, speed, _plan_kappa, new_off,
+                                            horizon=self.dynguard.horizon_s, start_idx=_plan_idx,
+                                            initial_lat_i=_plan_lat_i),
+                        self.checker.rollout_fast(pose, abs(measured_v), _plan_kappa, new_off,
+                                            horizon=self.dynguard.horizon_s, start_idx=_plan_idx,
+                                            v_target=speed, accel=float(self.cfg['limits']['a_long_max']),
+                                            initial_lat_i=_plan_lat_i)]
+            plan_limit=float(new_cap[_plan_idx])
+            intended=min(float(self.path_speed[_plan_idx]),self.speed_max,plan_limit)
+            intended=min(max(intended,self.v_min)*self.v_gain,self.speed_max,plan_limit)
+            new_dyn = self.dynguard.assess_motion(
+                ego_factory,max(0.,intended),
+                confirmed,age=max(0.,time.time()-scan_t))
             self.dyn = new_dyn
             if self.dyn['conflict'] and now - getattr(self, '_dyn_log', 0.0) > 1.0:
                 self._dyn_log = now
@@ -907,9 +1269,12 @@ class RaceNodeReal(Node):
                        'follow': False}
             self.dyn = new_dyn
         snap = build_snapshot(self.n_path, idxs, off, cap, self.speed_max, new_dyn,
-                              scan_t=_t_scan0, pose_t=self.pose_t, done_t=time.time(),
-                              info=info, obs_pts=plan_obs)
+                              scan_t=scan_t, pose_t=pose_t, done_t=time.time(),
+                              info=info, obs_pts=obs,
+                              dynamic_obstacles=[t.motion_state() for t in motion_tracks])
         with self.plan_lock:
+            if epoch != self.planning_epoch:
+                return
             self.plan = snap
             self.offset_full = snap.offset
             self.speed_cap_full = snap.cap
@@ -998,6 +1363,83 @@ class RaceNodeReal(Node):
                 self.cmd_pub.publish(out)
                 self.last_cmd = (0.0, 0.0)
 
+    def raw_scan_guard(self, speed, kappa):
+        """Read coherent producer snapshots; no TF query or NumPy on control."""
+        deadline=time.monotonic()+.008
+        self.raw_guard_context=None
+        snapshot=self.raw_scan_snapshot
+        current=self.raw_odom_pose
+        if self.scan_usable is False:
+            return False,'raw_scan_invalid'
+        if snapshot is None:
+            return False,'raw_scan_pending'
+        if current is None:
+            return False,'raw_odom_tf_missing'
+        now=time.time();raw_age=now-snapshot[1];tf_age=now-current[3]
+        if not math.isfinite(raw_age) or raw_age<-.1 or raw_age>self.scan_stop_after:
+            return False,'raw_scan_stale'
+        if not math.isfinite(tf_age) or tf_age<-.1 or tf_age>self.tf_stop:
+            return False,'raw_scan_tf_stale'
+        if self.scan is not None and self.scan.header.frame_id!=snapshot[2]:
+            return False,'raw_scan_mount_missing'
+        cx,cy,cyaw=current[:3];c,s=math.cos(cyaw),math.sin(cyaw)
+        points=[]
+        for j,(x,y) in enumerate(snapshot[0]):
+            if j%64==0 and time.monotonic()>=deadline:
+                return False,'raw_guard_timeout'
+            dx,dy=x-cx,y-cy
+            points.append((c*dx+s*dy,-s*dx+c*dy))
+        odom=self.odom
+        measured=float(odom.twist.twist.linear.x)
+        yaw_rate=float(odom.twist.twist.angular.z)
+        if not all(math.isfinite(v) for v in (measured,yaw_rate)):
+            return False,'raw_odom_invalid'
+        actual_kappa=yaw_rate/measured if abs(measured)>1e-3 else 0.
+        curvatures=tuple(dict.fromkeys((0.,float(kappa),actual_kappa)))
+        decel=float(self.cfg.get('limits',{}).get('a_long_max',.6))
+        margin=float(self.cfg.get('race',{}).get('obs2',{}).get('plan',{}).get(
+            'obs_clear_floor_m',.06))
+        reaction=.15+max(0.,raw_age,tf_age)
+        if getattr(getattr(self,'args',None),'debug_plans',False):
+            self.raw_guard_context=dict(points=tuple(points),speed=speed,
+                measured_speed=measured,kappa=kappa,actual_kappa=actual_kappa,
+                body_length=self.body_len,body_width=self.body_wid,decel=decel,
+                margin=margin,reaction_s=reaction,scan_age=raw_age,tf_age=tf_age,
+                wall_time=now,pose_odom=current[:3])
+        safe=all(ob.braking_sweep_is_safe(points,max(abs(measured),speed),curvature,
+            self.body_len,self.body_wid,decel,reaction_s=reaction,margin=margin,
+            deadline=deadline) for curvature in curvatures)
+        return safe,('' if safe else 'raw_guard_timeout' if time.monotonic()>=deadline
+                     else 'raw_obstacle')
+
+    def queue_raw_debug(self, reason):
+        data=getattr(self,'raw_guard_context',None)
+        if data is None or not getattr(self.args,'debug_plans',False):
+            return
+        now=time.monotonic();count=getattr(self,'_raw_debug_count',0)
+        if now-getattr(self,'_raw_debug_last',float('-inf'))<2.:
+            return
+        data=dict(data,index=count%16,sequence=count,reason=reason,wall_time=time.time())
+        try:self.raw_debug_queue.put_nowait(data)
+        except queue.Full:return
+        self._raw_debug_count=count+1;self._raw_debug_last=now
+
+    def queue_control_debug(self, snapshot, pose, idx, kappa_start, lat_i_start,
+                            target, heading_error):
+        if snapshot is None or not getattr(self.args,'debug_plans',False):return
+        now=time.monotonic();count=getattr(self,'_control_debug_count',0)
+        if now-getattr(self,'_control_debug_last',float('-inf'))<2.:return
+        data=dict(index=count%16,sequence=count,snapshot=snapshot,pose=tuple(pose),start_idx=idx,
+            v=float(self.v_meas),kappa0=kappa_start,initial_lat_i=lat_i_start,
+            target=tuple(target),heading_error=heading_error,wall_time=time.time(),
+            dynamic_age=self.recovery_dynamic_age,body_length=self.body_len,
+            body_width=self.body_wid,rejoin_state=self.rejoin_state,
+            stop_reasons=json.dumps(self.stop_reasons),
+            command_candidates=json.dumps(getattr(self,'last_command_candidates',[])))
+        try:self.control_debug_queue.put_nowait(data)
+        except queue.Full:return
+        self._control_debug_count=count+1;self._control_debug_last=now
+
     def scan_hz(self):
         if self.scan_t0 is None or self.scan_count < 2:
             return 0.0
@@ -1011,6 +1453,8 @@ class RaceNodeReal(Node):
         hz = self.scan_hz()
         if self.scan is None:
             fails.append('no /scan message at all')
+        elif not scan_is_usable(self.scan):
+            fails.append('malformed or unusable /scan data')
         elif hz < want_hz:
             fails.append('/scan at %.1f Hz, under the %.1f Hz minimum' % (hz, want_hz))
         else:
@@ -1018,8 +1462,8 @@ class RaceNodeReal(Node):
                          % (hz, len(self.scan.ranges),
                             math.degrees(self.scan.angle_max - self.scan.angle_min)))
         if not self.lidar_from_tf:
-            notes.append('lidar mount not found in TF, using the config value x=%.3f m'
-                         % self.lidar_x)
+            (notes if self.session.sim else fails).append(
+                'lidar mount not found in TF (config fallback x=%.3f m)' % self.lidar_x)
         if self.odom_count == 0:
             fails.append('no message on %s' % self.odom_topic)
         else:
@@ -1070,7 +1514,9 @@ class RaceNodeReal(Node):
         if cov is not None:
             cxy = float(self.sck.get('cov_xy_max', 0.25))
             caa = float(self.sck.get('cov_yaw_max', 0.20))
-            if cov[0] > cxy or cov[1] > cxy:
+            if not all(math.isfinite(v) for v in cov):
+                fails.append('nonfinite localization covariance')
+            elif cov[0] > cxy or cov[1] > cxy:
                 fails.append('localization position covariance (%.4f, %.4f) over %.2f'
                              % (cov[0], cov[1], cxy))
             elif cov[2] > caa:
@@ -1108,6 +1554,17 @@ class RaceNodeReal(Node):
             self.amcl_ms_max = max(self.amcl_ms_max, self.amcl_ms)
         self.amcl_last_wall = w
 
+    def refresh_localization_while_stopped(self, now):
+        # AMCL's motion threshold can otherwise make a covariance stop permanent:
+        # no movement -> no measurement update -> covariance never recovers.
+        # Request a stationary scan update asynchronously, keeping output at zero.
+        if now-self.nomotion_last < 1. or not self.nomotion_client.service_is_ready():
+            return
+        if self.nomotion_future is not None and not self.nomotion_future.done():
+            return
+        self.nomotion_last=now
+        self.nomotion_future=self.nomotion_client.call_async(Empty.Request())
+
     def find_nearest(self, pose, globally=False):
         if globally:
             d = np.hypot(self.path_xy[:, 0] - pose[0], self.path_xy[:, 1] - pose[1])
@@ -1129,18 +1586,21 @@ class RaceNodeReal(Node):
     def handle_keys(self):
         for line in self.kb.take():
             if line in ('go', 'g', 'start'):
-                if not self.started:
-                    self.started = True
+                with self.out_lock:
+                    can_start = not (self.started or self.estop or self.halted)
+                    if can_start:
+                        self.started = True
+                if can_start:
                     self.log('GO')
             elif line in ('e', 'estop', 'stop'):
-                self.estop = not self.estop
-                self.log('estop %s from the keyboard' % ('ENGAGED' if self.estop else 'released'))
+                self.set_estop(source='keyboard')
             elif line in ('q', 'quit'):
                 self.exit_reason = 'operator quit'
                 self.finished = True
 
     def control_step(self):
         _tick = time.time()
+        self.last_command_candidates=[]
         if self.tick_prev is not None:
             self.tick_dt = _tick - self.tick_prev
             self.tick_dt_max = max(self.tick_dt_max, self.tick_dt)
@@ -1216,6 +1676,9 @@ class RaceNodeReal(Node):
             return
 
         if pose is None or age is None or age > self.tf_stop:
+            if not getattr(self,'_tf_hold',False):
+                RaceNodeReal.invalidate_plan(self)
+            self._tf_hold=True
             self.state = 'tf_lost'
             self.halt()
             self.kappa_prev = 0.0
@@ -1227,8 +1690,48 @@ class RaceNodeReal(Node):
             self.record(pose, age, 0.0, 0.0, 0.0, 0.0)
             self.check_stall(now, 0.0)
             return
+        self._tf_hold=False
 
-        idx = self.find_nearest(pose)
+        candidate_idx=self.find_nearest(pose)
+        quality = ([] if self.session.sim else vehicle_status_issues(
+            *self.vehicle_state,now,self.cfg))
+        if self.scan_usable is False:
+            quality.append('scan_invalid')
+        cov = self.localization_cov()
+        if cov is not None and (not all(math.isfinite(v) for v in cov)
+                or cov[0] > float(self.sck.get('cov_xy_max', .25))
+                or cov[1] > float(self.sck.get('cov_xy_max', .25))
+                or cov[2] > float(self.sck.get('cov_yaw_max', .20))):
+            quality.append('localization_untrusted')
+        if self.last_odom_t is None or now-self.last_odom_t > .5:
+            quality.append('odom_stale')
+        if not math.isfinite(self.v_meas):
+            quality.append('odom_nonfinite')
+        if quality:
+            if getattr(self,'_last_quality_stop',None) is None:
+                RaceNodeReal.invalidate_plan(self)
+            if quality != getattr(self, '_last_quality_stop', None):
+                self.log('holding, input quality: %s; covariance=%r, odom_age=%r'
+                         % (','.join(quality),cov,None if self.last_odom_t is None
+                            else now-self.last_odom_t))
+            self._last_quality_stop=quality
+            self.state = 'input_lost'
+            self.stop_reasons = quality
+            self.halt()
+            if 'localization_untrusted' in quality:
+                self.refresh_localization_while_stopped(now)
+            self.lat_i = 0.
+            self.kappa_prev = 0.
+            self.record(pose,age,0.,0.,0.,0.)
+            self.check_stall(now,0.)
+            return
+        self._last_quality_stop=None
+        with self.plan_lock:
+            if self.started and not self.estop and not self.halted:
+                self.planning_input=(tuple(pose),self.pose_t,candidate_idx,float(self.v_meas),
+                                     float(self.kappa_prev),float(self.lat_i),self.planning_epoch)
+
+        idx = candidate_idx
         d = (idx - self.nearest_idx) % self.n_path
         if d > self.n_path // 2:
             d -= self.n_path
@@ -1270,9 +1773,23 @@ class RaceNodeReal(Node):
             self.path_progress_m += step * self.planner.mean_ds
         self.last_prog_idx = idx
 
-        if self.stuck_tick(now, pose):
+        with self.plan_lock:
+            snap = self.plan
+        kappa_at_tick_start=float(self.kappa_prev)
+        lat_i_at_tick_start=float(self.lat_i)
+        self.rejoin_obs_pts = np.empty((0, 2)) if snap is None else snap.obs_pts
+        self.rejoin_snap_off = None if snap is None else snap.offset
+        self.rejoin_avoiding = bool(snap is not None and
+            (snap.avoiding or snap.dyn.get('action','none')!='none'))
+        self.recovery_dynamic = () if snap is None else snap.dynamic_obstacles
+        self.recovery_dynamic_age = (0. if snap is None or snap.scan_t is None
+                                     else max(0., now - snap.scan_t))
+        self.plan_age_now = plan_age_of(snap, now)
+        scan_age = None if self.last_scan_t is None else now - self.last_scan_t
+        if self.stuck_tick(now, pose, snap, scan_age):
             self.lat_i = 0.0
             self.record(pose, age, 0.0, 0.0, self.kappa_prev, self.stuck_v_cmd)
+            self.check_stall(now, self.stuck_v_cmd)
             return
 
         nrm = self.path_normals[idx]
@@ -1285,34 +1802,42 @@ class RaceNodeReal(Node):
             self.body_wall_clr = float(self.field.clearance_pts(_fp).min())
         except Exception:
             self.body_wall_clr = -1.0
-        with self.plan_lock:
-            _snap_pre = self.plan
-        self.rejoin_obs_pts = (np.empty((0, 2)) if _snap_pre is None
-                               else _snap_pre.obs_pts)
-        self.rejoin_snap_off = None if _snap_pre is None else _snap_pre.offset
         try:
-            _fp2 = ob.footprint(pose[0], pose[1], pose[2], self.body_len,
-                                self.body_wid, n_side=3)
-            self.body_obs_clr = (float('inf') if not len(self.rejoin_obs_pts)
-                                 else float(ob.footprint_obstacle_distance(
-                                     _fp2, self.rejoin_obs_pts)))
+            self.body_obs_clr = ob.solid_body_obstacle_distance(
+                pose, self.body_len, self.body_wid, self.rejoin_obs_pts)
         except Exception:
-            self.body_obs_clr = float('inf')
-        rejoin = self.rejoin_tick(now, pose, lat_err)
+            self.body_obs_clr = -1.0
+        tracking_err = lat_err - (0.0 if snap is None else float(snap.offset[idx]))
+        nominal_blocked = bool(
+            snap is not None and float(snap.cap[idx]) <= 1e-6
+            and any(not item.get('feasible', False) for item in snap.info)
+            and self.plan_age_now is not None and self.plan_age_now <= self.plan_stop_after
+            and scan_age is not None and scan_age <= self.scan_stop_after
+            and age <= self.tf_stop)
+        # The tangent of the offset route includes its entry/exit ramps.
+        behind, ahead = (idx - 1) % self.n_path, (idx + 1) % self.n_path
+        tangent = self.path_xy[ahead] - self.path_xy[behind]
+        if snap is not None:
+            tangent = tangent + self.path_normals[ahead] * snap.offset[ahead] \
+                              - self.path_normals[behind] * snap.offset[behind]
+        route_heading = math.atan2(float(tangent[1]), float(tangent[0]))
+        rejoin_heading_error = (rl.wrap(pose[2] - route_heading)
+                                 if math.hypot(*tangent) > 1e-6 else float('inf'))
+        rejoin = self.rejoin_tick(now, pose, tracking_err, nominal_blocked,
+                                  rejoin_heading_error)
         self.rejoin_rejects_total += self.rejoin_rejects
         self.lat_abs.append(abs(lat_err))
         self.lap_lat_abs.append(abs(lat_err))
 
-        dt = 1.0 / self.rate_hz if self.last_ctl is None else max(1e-3, now - self.last_ctl)
+        dt = min(.2,max(1e-3,self.tick_dt if self.tick_dt > 0. else 1.0/self.rate_hz))
         self.last_ctl = now
 
-        with self.plan_lock:
-            snap = self.plan
         snap_off = self.offset_full if snap is None else snap.offset
         snap_cap = self.speed_cap_full if snap is None else snap.cap
         dyn = self.dyn if snap is None else snap.dyn
         rejoining = self.rejoin_state != 'off'
-        avoid_now = bool(self.avoiding) or dyn.get('action', 'none') != 'none'
+        profile_rejoin=bool(rejoining and rejoin and rejoin.get('profile'))
+        avoid_now = bool(snap is not None and snap.avoiding) or dyn.get('action', 'none') != 'none'
         ld_base = self.av_ld_base if avoid_now else self.ld_base
         ld_gain = self.av_ld_gain if avoid_now else self.ld_gain
         ld_min = self.av_ld_min if avoid_now else self.ld_min
@@ -1323,33 +1848,40 @@ class RaceNodeReal(Node):
         if dyn_cap_pre is not None:
             v_ref = min(v_ref, max(float(dyn_cap_pre), self.v_min))
         v_ref = max(min(v_ref, self.speed_max), max(abs(self.v_meas), self.v_min))
-        lookahead = max(ld_min, ld_base + ld_gain * v_ref)
-        if rejoining:
-            lookahead = self.rejoin_ld
-        if self.ld_floor_enable:
-            lookahead = max(lookahead, self.ld_floor)
-        self.lookahead_now = lookahead
-        tgt = self.target_index(idx, lookahead)
-        if rejoining and rejoin and rejoin.get('reachable'):
-            tgt = int(rejoin['idx'])
-        if rejoining and rejoin is not None and rejoin.get('reachable'):
-            off_tgt = 0.0
-        else:
-            off_tgt = float(snap_off[tgt])
-        tx = self.path_xy[tgt, 0] + self.path_normals[tgt, 0] * off_tgt
-        ty = self.path_xy[tgt, 1] + self.path_normals[tgt, 1] * off_tgt
-        if self.field.clearance_at(tx, ty) < 0.5 * self.body_half:
-            tx = float(self.path_xy[tgt, 0])
-            ty = float(self.path_xy[tgt, 1])
-            if now - getattr(self, '_tgt_log', 0.0) > 1.0:
-                self._tgt_log = now
-                self.log('lookahead target at idx %d sits in a wall cell, falling back to '
-                         'the global path point' % tgt)
-        dx, dy = tx - pose[0], ty - pose[1]
-        local_x = math.cos(-pose[2]) * dx - math.sin(-pose[2]) * dy
-        local_y = math.sin(-pose[2]) * dx + math.cos(-pose[2]) * dy
-        ld2 = local_x * local_x + local_y * local_y
-        kappa_pp = 0.0 if ld2 < 1e-6 else 2.0 * local_y / ld2
+        def pursuit_at_speed(reference):
+            reference=max(float(reference),abs(self.v_meas),self.v_min)
+            ld=max(ld_min,ld_base+ld_gain*reference)
+            if rejoining and not profile_rejoin:
+                ld=self.rejoin_ld
+            if self.ld_floor_enable:
+                ld=max(ld,self.ld_floor)
+            target_idx=self.target_index(idx,ld)
+            if rejoining and not profile_rejoin and rejoin and rejoin.get('reachable'):
+                target_idx=int(rejoin['idx'])
+            offset=float(snap_off[target_idx])
+            x=float(self.path_xy[target_idx,0]+self.path_normals[target_idx,0]*offset)
+            y=float(self.path_xy[target_idx,1]+self.path_normals[target_idx,1]*offset)
+            if self.field.clearance_at(x,y)<.5*self.body_half:
+                if profile_rejoin:
+                    # The profile proof follows these offset points. A fallback
+                    # to a different global target would invalidate that proof.
+                    return None
+                x,y=map(float,self.path_xy[target_idx])
+                if now-getattr(self,'_tgt_log',0.)>1.:
+                    self._tgt_log=now
+                    self.log('lookahead target at idx %d sits in a wall cell, falling back to '
+                             'the global path point' % target_idx)
+            dx,dy=x-pose[0],y-pose[1]
+            ly=-math.sin(pose[2])*dx+math.cos(pose[2])*dy
+            d2=dx*dx+dy*dy
+            pp=0. if d2<1e-6 else 2.*ly/d2
+            return reference,ld,target_idx,x,y,pp
+        initial_pursuit=pursuit_at_speed(v_ref)
+        if initial_pursuit is None:
+            # Only the final speed-specific target can authorize profile motion.
+            initial_pursuit=(v_ref,self.rejoin_ld,idx,float(pose[0]),float(pose[1]),0.)
+        v_ref,lookahead,tgt,tx,ty,kappa_pp=initial_pursuit
+        self.lookahead_now=lookahead
 
         dyn_action = dyn.get('action', 'none')
         if dyn_action == 'stop':
@@ -1370,7 +1902,7 @@ class RaceNodeReal(Node):
               'speed_max': self.speed_max,
               'plan_cap': float(snap_cap[idx]),
               'dyn_cap': None if dyn_cap is None else float(dyn_cap),
-              'dyn_action': dyn_action,
+              'dyn_action': dyn_action, 'dyn_verified': dyn.get('motion_verified', False),
               'dyn_min_clear': float(dyn.get('min_clear', 9.9)),
               'dyn_held_s': dyn_held,
               'dyn_stop_hold_s': self.dynguard.stop_hold_s,
@@ -1382,10 +1914,18 @@ class RaceNodeReal(Node):
               'plan_slow_after': self.plan_slow_after,
               'plan_slow_factor': self.plan_slow_factor,
               'scan_age': scan_age, 'scan_stop_after': self.scan_stop_after,
-              'rejoining': rejoining, 'rejoin_speed': self.rejoin_speed,
+              'rejoining': rejoining, 'rejoin_speed': min(self.rejoin_speed,
+                  float(rejoin.get('speed',self.rejoin_speed)) if rejoin else self.rejoin_speed),
               'rejoin_reachable': (rejoin is None or bool(rejoin.get('reachable'))),
               'v_min': self.v_min, 'v_gain': self.v_gain,
               'estop': bool(self.estop), 'halted': bool(self.halted)}
+        if (rejoining and rejoin is not None and rejoin.get('reachable')
+                and snap is not None and snap.dynamic_obstacles):
+            # The global-path speed verdict describes another trajectory. The
+            # fixed-target rejoin was checked above and its FINAL speed is
+            # checked again below against both acceleration models.
+            st['dyn_action']='none'
+            st['dyn_cap']=None
         v_cmd, stop_reasons = decide_speed(st)
         self.stop_reasons = stop_reasons
         plan_stale = 'plan_stale' in stop_reasons or 'no_plan' in stop_reasons
@@ -1399,7 +1939,7 @@ class RaceNodeReal(Node):
             self._was_avoiding = avoid_now
         i_gain = self.av_lat_i_gain if avoid_now else self.lat_i_gain
         i_clamp = self.av_lat_i_clamp if avoid_now else self.lat_i_clamp
-        if abs(v_cmd) > 1e-3 and not self.estop:
+        if abs(v_cmd) > 1e-3 and not self.estop and not rejoining:
             target_off = snap_off[idx]
             self.lat_i += -i_gain * (lat_err - target_off) * dt
             self.lat_i -= self.lat_i * (dt / max(self.lat_i_leak, 1e-3))
@@ -1411,9 +1951,161 @@ class RaceNodeReal(Node):
         kappa = max(-self.kappa_max, min(self.kappa_max, kappa))
         max_step = self.kappa_rate * dt
         kappa = max(self.kappa_prev - max_step, min(self.kappa_prev + max_step, kappa))
+        if abs(v_cmd) < 1e-6:
+            kappa = 0.
         self.kappa_prev = kappa
 
+        def check_actual_motion(speed,curvature,pursuit,deadline):
+            if snap is None:
+                return ''
+            prefix='rejoin' if rejoining else 'dynamic' if snap.dynamic_obstacles else 'static'
+            if snap.scan_t is None:
+                return 'no_plan'
+            horizon=self.rejoin_horizon if profile_rejoin else self.dynguard.horizon_s
+            accel=float(self.cfg['limits']['a_long_max'])
+            def rollout(initial,limited):
+                if rejoining and not profile_rejoin:
+                    return target_trajectory(self.checker,pose,(pursuit[3],pursuit[4]),
+                        initial,curvature,horizon,require_reach=False,
+                        v_target=speed if limited else None,accel=accel,deadline=deadline)
+                return self.checker.rollout_fast(pose,initial,curvature,snap_off,horizon=horizon,
+                    start_idx=idx,deadline=deadline,v_target=speed if limited else None,
+                    accel=accel,initial_lat_i=self.lat_i,lookahead_speed=pursuit[0],
+                    avoiding=avoid_now,integral_enabled=not profile_rejoin)
+            trajectories=[rollout(speed,False),rollout(abs(self.v_meas),True)]
+            if any(t is None for t in trajectories) or time.monotonic()>=deadline:
+                return prefix+'_guard_timeout'
+            motion_age=max(0.,time.time()-snap.scan_t)
+            moving_safe=all(ob.moving_trajectory_safety(t,snap.dynamic_obstacles,self.body_len,
+                        self.body_wid,self.dynguard.clear_min,motion_age)[0] for t in trajectories)
+            obs_margin=self.rejoin_obs_margin if rejoining else self.planner.obs_clear_floor
+            wall_margin=self.rejoin_margin if rejoining else self.planner.wall_clear_floor
+            static_safe=True
+            for trajectory in trajectories:
+                oc,wc=trajectory_clearances(self.checker,trajectory,snap.obs_pts)
+                if not rejoin_is_safe(oc,wc,obs_margin,wall_margin,
+                                      cur_obs_clear=self.body_obs_clr):
+                    static_safe=False
+                    break
+            if time.monotonic()>=deadline:
+                return prefix+'_guard_timeout'
+            if not moving_safe:
+                return ('rejoin' if rejoining else 'dynamic')+'_actual_blocked'
+            if not static_safe:
+                return ('rejoin' if rejoining else 'static')+'_actual_blocked'
+            return ''
+
+        if v_cmd>1e-6:
+            planned_speed=v_cmd
+            selection_start=time.monotonic()
+            # Preserve the existing 12ms raw-selection and 12ms final-motion
+            # budgets cumulatively across candidates, not once per speed.
+            raw_spent=motion_spent=0.
+            candidates=sorted({min(v_cmd,max(self.v_min,v_cmd*f))
+                                for f in (1.,.75,.5,.25)},reverse=True)
+            failure='raw_guard_timeout'
+            had_raw_failure=False
+            v_cmd=0.
+            for candidate in candidates:
+                raw_start=time.monotonic()
+                if raw_start-selection_start>=.024:
+                    failure='command_guard_timeout'
+                    break
+                if raw_spent>=.012:
+                    failure='raw_guard_timeout'
+                    break
+                for _ in range(3):
+                    # Preserve the established normal controller's nominal
+                    # speed reference when a guard reduces the output speed.
+                    # Its preview distance is a control policy, not the speed
+                    # being simulated: check_actual_motion explicitly uses
+                    # this same reference with the actual candidate speed.
+                    pursuit=(pursuit_at_speed(candidate) if profile_rejoin
+                             else initial_pursuit)
+                    if pursuit is None:
+                        candidate=0.
+                        break
+                    candidate_state=dict(st,v_arc=min(
+                        self.min_speed_over_arc(idx,pursuit[2]),self.speed_max))
+                    allowed,reasons=decide_speed(candidate_state)
+                    if reasons or allowed<=1e-6:
+                        candidate=0.
+                        break
+                    if allowed>=candidate-1e-9:
+                        break
+                    candidate=allowed
+                else:
+                    candidate=0.
+                if candidate<=1e-6:
+                    failure='speed_target_blocked'
+                    raw_spent+=time.monotonic()-raw_start
+                    continue
+                want=max(-self.kappa_max,min(self.kappa_max,pursuit[5]+self.lat_i))
+                candidate_kappa=max(kappa_at_tick_start-max_step,
+                                    min(kappa_at_tick_start+max_step,want))
+                if raw_spent+time.monotonic()-raw_start>=.012:
+                    failure='raw_guard_timeout'
+                    break
+                raw_safe,raw_reason=self.raw_scan_guard(candidate,candidate_kappa)
+                raw_spent+=time.monotonic()-raw_start
+                trace=dict(speed=candidate,kappa=candidate_kappa,reference=pursuit[0],
+                           target=(pursuit[3],pursuit[4]),raw_reason=raw_reason,
+                           raw_safe=bool(raw_safe))
+                if getattr(self.args,'debug_plans',False):
+                    self.last_command_candidates.append(trace)
+                if raw_spent>=.012:
+                    failure='raw_guard_timeout'
+                    trace['selection_reason']=failure
+                    break
+                if not raw_safe:
+                    failure=raw_reason or 'raw_guard_timeout'
+                    had_raw_failure=True
+                    continue
+                motion_start=time.monotonic()
+                failure=check_actual_motion(candidate,candidate_kappa,pursuit,
+                                             motion_start+max(0.,.012-motion_spent))
+                motion_spent+=time.monotonic()-motion_start
+                trace['motion_reason']=failure
+                if motion_spent>=.012:
+                    failure=('rejoin' if rejoining else 'dynamic' if snap is not None
+                             and snap.dynamic_obstacles else 'static')+'_guard_timeout'
+                    trace['motion_reason']=failure
+                    break
+                if failure:
+                    continue
+                if time.monotonic()-selection_start>=.024:
+                    failure='command_guard_timeout'
+                    trace['selection_reason']=failure
+                    break
+                v_cmd=candidate
+                v_ref,lookahead,tgt,tx,ty,kappa_pp=pursuit
+                self.lookahead_now=lookahead
+                self.kappa_prev=kappa=candidate_kappa
+                break
+            if v_cmd<=1e-6:
+                stop_reasons.append(failure)
+                if failure.startswith('raw_'):
+                    self.queue_raw_debug(failure)
+                kappa=0.
+                self.kappa_prev=self.lat_i=0.
+                if now-getattr(self,'_command_guard_log',0.)>1.:
+                    self._command_guard_log=now
+                    self.log('holding: final speed/steering candidate rejected (%s)' % failure)
+            elif v_cmd<planned_speed-1e-6:
+                self.command_speed_reductions=getattr(self,'command_speed_reductions',0)+1
+                if had_raw_failure:
+                    self.raw_speed_reductions=getattr(self,'raw_speed_reductions',0)+1
+
+        if any(reason in ('blocked','dynamic_stop','rejoin_blocked','rejoin_actual_blocked',
+                          'raw_obstacle','raw_guard_timeout','rejoin_guard_timeout',
+                          'dynamic_actual_blocked','dynamic_guard_timeout',
+                          'static_actual_blocked','static_guard_timeout','command_guard_timeout')
+               for reason in stop_reasons):
+            self.queue_control_debug(snap,pose,idx,kappa_at_tick_start,
+                lat_i_at_tick_start,(tx,ty),rejoin_heading_error)
         v_cmd = self.publish_cmd(float(v_cmd), float(kappa))
+        if abs(v_cmd) < 1e-6:
+            self.kappa_prev = 0.
         if rejoining:
             self.state = 'rejoin'
         elif plan_stale:
@@ -1424,16 +2116,21 @@ class RaceNodeReal(Node):
         self.check_stall(now, v_cmd)
 
     def rejoin_pick_target(self, pose, lat_err, obs_pts=None, snap_off=None):
+        if self.checker is None:
+            return None
         n_ahead = max(4, int(round(self.rejoin_search_m / self.planner.mean_ds)))
         if obs_pts is None:
             obs_pts = np.empty((0, 2))
-        zeros = np.zeros(self.n_path) if snap_off is None else snap_off
         best = None
         self.rejoin_rejects = 0
+        deadline = time.monotonic() + 0.02
         for k in range(1, n_ahead):
+            if time.monotonic() >= deadline:
+                break
             i = (self.nearest_idx + k) % self.n_path
-            x = float(self.path_xy[i, 0])
-            y = float(self.path_xy[i, 1])
+            offset = 0.0 if snap_off is None else float(snap_off[i])
+            x = float(self.path_xy[i, 0] + self.path_normals[i, 0] * offset)
+            y = float(self.path_xy[i, 1] + self.path_normals[i, 1] * offset)
             yaw = float(self.path_heading[i])
             fp = ob.footprint(x, y, yaw, self.body_len, self.body_wid, n_side=3)
             if float(self.field.clearance_pts(fp).min()) < self.rejoin_margin:
@@ -1451,19 +2148,44 @@ class RaceNodeReal(Node):
                 continue
             if self.checker is not None:
                 try:
-                    oc, wc = rejoin_path_clear(self.checker, pose, (x, y), obs_pts)
+                    oc, wc = rejoin_path_clear(
+                        self.checker, pose, (x, y), obs_pts,
+                        v=max(self.rejoin_speed, abs(self.v_meas)),
+                        kappa0=self.kappa_prev, horizon=self.rejoin_horizon,
+                        dynamic_obstacles=self.recovery_dynamic,
+                        age=getattr(self, 'recovery_dynamic_age',
+                                    max(self.plan_age_now or 0.0, 0.0)), deadline=deadline)
                 except Exception:
-                    oc, wc = float('inf'), float('inf')
+                    oc, wc = -1.0, -1.0
                 if not rejoin_is_safe(oc, wc, self.rejoin_obs_margin,
                                       self.rejoin_margin,
                                       cur_obs_clear=self.body_obs_clr):
                     self.rejoin_rejects += 1
                     continue
+            # A close first target can be reachable while the commanded speed
+            # carries the car into an obstacle beyond it. Reject it here so a
+            # later candidate is tried, instead of repeatedly selecting a target
+            # which the final command guard must stop on every tick.
+            guard = getattr(self, 'dynguard', None)
+            cfg = getattr(self, 'cfg', {})
+            if not rejoin_future_is_safe(
+                    self.checker, pose, (x, y), obs_pts, self.rejoin_speed,
+                    self.v_meas, self.kappa_prev,
+                    getattr(guard, 'horizon_s', 2.), self.rejoin_obs_margin,
+                    self.rejoin_margin, self.body_obs_clr,
+                    dynamic_obstacles=self.recovery_dynamic,
+                    dynamic_margin=getattr(guard, 'clear_min', .18),
+                    age=getattr(self, 'recovery_dynamic_age',
+                                max(self.plan_age_now or 0.0, 0.0)),
+                    accel=float(cfg.get('limits', {}).get('a_long_max', .6)),
+                    deadline=deadline):
+                self.rejoin_rejects += 1
+                continue
             best = (i, d, kappa_need)
             break
         return best
 
-    def rejoin_tick(self, now, pose, lat_err):
+    def rejoin_tick(self, now, pose, lat_err, nominal_blocked=False, heading_error=0.):
         mag = abs(lat_err)
         self.max_lat_err_seen = max(self.max_lat_err_seen, mag)
         if not self.rejoin_armed:
@@ -1472,33 +2194,76 @@ class RaceNodeReal(Node):
                 self.log('rejoin recovery armed: first join at %.3f m' % lat_err)
             return None
         if self.rejoin_state == 'off':
-            if mag < self.rejoin_trigger:
+            if mag < self.rejoin_trigger and not nominal_blocked:
                 return None
             self.rejoin_state = 'forward'
+            self.rejoin_profile_active=False
             self.rejoin_since = now
             self.lat_i = 0.0
             self.depart_events.append({'t': self.run_time(), 'lat_err': lat_err,
                                        'idx': self.nearest_idx})
-            self.log('REJOIN: lateral error %.3f m past the %.2f m trigger, forward '
-                     'recovery at %.2f m/s' % (lat_err, self.rejoin_trigger,
-                                               self.rejoin_speed))
+            cause = 'blocked_plan' if nominal_blocked else 'tracking_error'
+            self.log('REJOIN: %s, lateral error %.3f m, forward recovery at %.2f m/s'
+                     % (cause, lat_err, self.rejoin_speed))
             self.rejoin_events.append({'t': self.run_time(), 'event': 'forward_start',
-                                       'lat_err': lat_err})
-        if mag < self.rejoin_clear:
+                                       'lat_err': lat_err, 'cause': cause})
+        # Small tracking error cannot hand control back to a zero-speed plan.
+        if (mag < self.rejoin_clear and not nominal_blocked
+                and math.isfinite(heading_error)
+                and abs(heading_error) <= getattr(self, 'rejoin_clear_heading', .25)):
             self.log('REJOIN: back on the path at %.3f m after %.1f s'
                      % (lat_err, now - self.rejoin_since))
             self.rejoin_events.append({'t': self.run_time(), 'event': 'cleared',
                                        'lat_err': lat_err,
+                                       'heading_err': heading_error,
                                        'held_s': now - self.rejoin_since})
             self.rejoin_state = 'off'
+            self.rejoin_profile_active=False
             self.rejoin_target = None
             self.lat_i = 0.0
             return None
-        tgt = self.rejoin_pick_target(pose, lat_err, self.rejoin_obs_pts,
-                                      self.rejoin_snap_off)
+        profile=False
+        profile_speed=None
+        tgt=None
+        def check_profile():
+            offset=getattr(self,'rejoin_snap_off',None)
+            if offset is None or self.checker is None:
+                return None
+            deadline=time.monotonic()+.012
+            for speed in sorted({min(self.rejoin_speed,max(getattr(self,'v_min',.1),
+                    self.rejoin_speed*f)) for f in (1.,.75,.5,.25)},reverse=True):
+                if time.monotonic()>=deadline:
+                    break
+                if profile_rejoin_is_safe(self.checker,pose,offset,self.nearest_idx,
+                        speed,self.v_meas,self.kappa_prev,self.rejoin_horizon,
+                        self.rejoin_obs_pts,self.rejoin_obs_margin,self.rejoin_margin,self.body_obs_clr,
+                        dynamic_obstacles=self.recovery_dynamic,
+                        dynamic_margin=self.dynguard.clear_min,age=self.recovery_dynamic_age,
+                        accel=float(self.cfg['limits']['a_long_max']),
+                        avoiding=self.rejoin_avoiding,deadline=deadline):
+                    return speed
+            return None
+        # Once selected, keep following the verified route rather than switching
+        # back to a nearby fixed target each tick. Re-prove it with this tick's
+        # pose/plan/scan hypotheses; a previous proof never authorizes motion.
+        was_profile=getattr(self,'rejoin_profile_active',False)
+        if was_profile:
+            profile_speed=check_profile()
+            profile=profile_speed is not None
+        if not profile:
+            tgt=self.rejoin_pick_target(pose,lat_err,self.rejoin_obs_pts,
+                                       self.rejoin_snap_off)
+            if tgt is None and not was_profile:
+                profile_speed=check_profile()
+                profile=profile_speed is not None
+        if profile != bool(was_profile):
+            self.rejoin_events.append({'t':self.run_time(),
+                'event':'profile_start' if profile else 'profile_end',
+                'idx':self.nearest_idx,'speed':profile_speed})
+        self.rejoin_profile_active=profile
         self.rejoin_target = None if tgt is None else tgt[0]
         moved = self.moved_window_m
-        blocked = (tgt is None) or (moved >= 0.0 and moved <= self.motion_eps)
+        blocked = (tgt is None and not profile) or (moved >= 0.0 and moved <= self.motion_eps)
         if blocked:
             if self.rejoin_blocked_since is None:
                 self.rejoin_blocked_since = now
@@ -1522,16 +2287,20 @@ class RaceNodeReal(Node):
                 self.log('REJOIN: forward recovery blocked for %.1f s and allow_reverse is '
                          'false for mode %s, holding'
                          % (now - self.rejoin_blocked_since, self.args.mode))
+        if profile:
+            return {'reachable':True,'profile':True,'speed':profile_speed}
         if tgt is None:
             return {'reachable': False}
         i, d, kn = tgt
         return {'reachable': True, 'idx': i, 'dist': d, 'kappa': kn}
 
-    def stuck_tick(self, now, pose):
+    def stuck_tick(self, now, pose, snap, scan_age):
         self.stuck_v_cmd = 0.0
         if not self.stuck_enable:
             return False
         if not self.allow_reverse:
+            if self.stop_run_start is None or now - self.stop_run_start < self.reverse_standstill_s:
+                return False
             if now - getattr(self, '_norev_log', 0.0) > 5.0:
                 self._norev_log = now
                 esc = self.forward_escape_clear(pose, self.rejoin_obs_pts)
@@ -1551,16 +2320,15 @@ class RaceNodeReal(Node):
             back = math.hypot(pose[0] - self.stuck_from[1], pose[1] - self.stuck_from[2])
             abort = None
             left = max(0.0, self.reverse_target_m - back)
-            swept = self.rear_swept_clear(pose, max(left, 0.05),
+            swept = self.rear_swept_clear(pose, left + self.reverse_stop_dist_m,
                                           self.rejoin_obs_pts)
             if swept is not None and swept < self.escape_margin_m:
                 abort = 'rear swept footprint down to %.3f m' % swept
-            if self.plan_age_now is not None and \
-                    self.plan_age_now > self.plan_stop_after:
-                abort = 'plan %.2f s old' % self.plan_age_now
-            with self.plan_lock:
-                _sn = self.plan
-            if _sn is not None and _sn.dyn.get('action', 'none') == 'stop':
+            if self.plan_age_now is None or self.plan_age_now > self.plan_stop_after:
+                abort = 'missing or stale plan'
+            if scan_age is None or scan_age > self.scan_stop_after:
+                abort = 'missing or stale scan'
+            if snap is not None and snap.dyn.get('action', 'none') == 'stop':
                 abort = 'dynamic obstacle requires a stop'
             if abort is not None:
                 self.stuck_state = 'idle'
@@ -1572,7 +2340,9 @@ class RaceNodeReal(Node):
                 self.stuck_events.append({'t': self.run_time(),
                                           'event': 'reverse_abort',
                                           'distance_m': back, 'reason': abort})
-                return False
+                self.stuck_v_cmd = 0.0
+                self.stop_reasons = ['reverse_abort: ' + abort]
+                return True
             if back >= self.reverse_target_m or now - self.stuck_since > 3.0:
                 self.stuck_state = 'idle'
                 self.stuck_since = None
@@ -1587,7 +2357,8 @@ class RaceNodeReal(Node):
                 self.stuck_events.append({'t': self.run_time(), 'event': 'reverse_done',
                                           'distance_m': back,
                                           'attempt': self.stuck_attempts})
-                return False
+                self.halt()
+                return True
             self.publish_cmd(-self.stuck_rev_v, self.stuck_kappa_cmd)
             self.state = 'recover'
             self.stuck_v_cmd = -self.stuck_rev_v
@@ -1603,6 +2374,9 @@ class RaceNodeReal(Node):
             else:
                 break
         forced = self.force_stuck
+        if self.plan_age_now is None or self.plan_age_now > self.plan_stop_after or \
+                scan_age is None or scan_age > self.scan_stop_after:
+            return False
         if oldest is None and not forced:
             return False
         held = self.stuck_trigger if oldest is None else (now - oldest[0])
@@ -1610,7 +2384,11 @@ class RaceNodeReal(Node):
                       math.hypot(pose[0] - oldest[1], pose[1] - oldest[2]) > self.stuck_eps)
         odom_moving = abs(self.v_meas) > self.motion_speed_eps
         if not forced and pose_moved and odom_moving:
+            self.forward_blocked_since = None
             return False
+        if self.forward_blocked_since is None:
+            self.forward_blocked_since = now
+
         self.force_stuck = False
         if self.reverse_used_m >= self.reverse_budget_m:
             if now - getattr(self, '_stuck_warn', 0.0) > 5.0:
@@ -1643,7 +2421,7 @@ class RaceNodeReal(Node):
         escape_impossible = (esc is not None and esc < self.escape_margin_m)
         stand_s = 0.0 if self.stop_run_start is None else (now - self.stop_run_start)
         fire, why = reverse_gate(
-            forward_exhausted=(self.stuck_attempts >= self.stuck_max or forced),
+            forward_exhausted=(forced or now - self.forward_blocked_since >= self.rejoin_block_s),
             escape_impossible=escape_impossible, standstill_s=stand_s,
             threshold_s=self.reverse_standstill_s,
             used_m=self.reverse_used_m, budget_m=self.reverse_budget_m)
@@ -1663,7 +2441,11 @@ class RaceNodeReal(Node):
                          'the %.2f m stopping distance'
                          % (rear, self.reverse_stop_dist_m))
             return False
+        if self.rear_swept_clear(pose, step + self.reverse_stop_dist_m,
+                                 self.rejoin_obs_pts) < self.escape_margin_m:
+            return False
         self.reverse_target_m = step
+        self.forward_blocked_since = None
         self.stuck_attempts += 1
         self.pose_hist = []
         self.motion_hist = []
@@ -1698,6 +2480,7 @@ class RaceNodeReal(Node):
                                     'source': getattr(self, 'rear_source', 'map'),
                                     'obs_clear_at_start': None if not math.isfinite(
                                         self.obs_clear_now) else self.obs_clear_now})
+        self.halt()
         return True
 
     def forward_escape_clear(self, pose, obs_pts):
@@ -1715,8 +2498,13 @@ class RaceNodeReal(Node):
                 yaw = rl.wrap(yaw + float(k) * ds)
                 x += math.cos(yaw) * ds
                 y += math.sin(yaw) * ds
-                traj.append((0.0, x, y, yaw))
-            oc, wc = self.checker.clearances(traj, obs_pts)
+                traj.append(((j + 1) * ds / self.rejoin_speed, x, y, yaw))
+            try:
+                oc, wc = trajectory_clearances(
+                    self.checker, traj, obs_pts, self.recovery_dynamic,
+                    max(self.plan_age_now or 0.0, 0.0))
+            except Exception:
+                return None
             score = min(oc if math.isfinite(oc) else 9.9, wc)
             if score > best:
                 best = score
@@ -1724,17 +2512,24 @@ class RaceNodeReal(Node):
 
     def rear_swept_clear(self, pose, dist, obs_pts):
         if self.checker is None or pose is None:
-            return None
-        traj = []
-        n = 8
+            return -1.0
+        traj = [(0.0, *pose)]
+        n = max(8, int(math.ceil(dist / 0.02)))
         ds = max(dist, 1e-3) / n
-        x, y, yaw = pose[0], pose[1], pose[2]
+        x, y, yaw = pose
+        kappa = self.stuck_kappa_cmd
+        if self.stuck_state != 'reversing':
+            kappa = reverse_steer(self.obstacle_side(pose), self.stuck_rev_k)[0]
         for j in range(n):
-            x -= math.cos(yaw) * ds
-            y -= math.sin(yaw) * ds
-            traj.append((0.0, x, y, yaw))
-        oc, wc = self.checker.clearances(traj, obs_pts)
-        return min(oc if math.isfinite(oc) else 9.9, wc)
+            x, y, yaw = integrate_arc(x, y, yaw, -ds, kappa)
+            traj.append(((j + 1) * ds / self.stuck_rev_v, x, y, yaw))
+        try:
+            oc, wc = trajectory_clearances(
+                self.checker, traj, obs_pts, self.recovery_dynamic,
+                max(self.plan_age_now or 0.0, 0.0))
+        except Exception:
+            return -1.0
+        return min(oc, wc)
 
     def rear_clearance(self, pose):
         if self.scan is not None:
@@ -1856,7 +2651,7 @@ class RaceNodeReal(Node):
             self.loc_err.append((err, abs(eyaw)))
         self.rows.append({
             't': round(self.run_time(), 4), 'lap': self.lap_count, 'mode': self.args.mode,
-            'state': self.state,
+            'state': self.state, 'stop_reasons': ';'.join(self.stop_reasons),
             'map_x': None if pose is None else round(pose[0], 4),
             'map_y': None if pose is None else round(pose[1], 4),
             'map_yaw': None if pose is None else round(pose[2], 5),
@@ -1930,8 +2725,22 @@ def load_bundle(session, args):
         print('  WARNINGS from the path build: %s' % meta['warnings'])
     blockers = []
     verdict = str(meta.get('verdict') or '').upper()
-    if verdict and verdict != 'PASS':
+    if verdict != 'PASS':
         blockers.append('the global path build verdict is %s, not PASS' % verdict)
+    if meta.get('geometry_version') != 'cell-centres-v1':
+        blockers.append('path geometry convention missing or obsolete; rebuild the path')
+    for axis,default in (('length',.322),('width',.220)):
+        actual=float(cfg.get('body',{}).get(('sim_' if session.sim else '')+axis+'_m',default))
+        try:
+            planned=float(meta.get('body_'+axis+'_m',float('nan')))
+        except (TypeError,ValueError):
+            planned=float('nan')
+        if not math.isfinite(planned) or planned+1e-6<actual:
+            blockers.append('path body %s is missing or smaller than current %.3f m; rebuild the path'
+                            % (axis,actual))
+    for key in ('map_sha256', 'map_yaml_sha256'):
+        if not meta.get(key):
+            blockers.append('path is missing %s; rebuild the path' % key)
     free, occ, res, origin, image_path = rl.load_map(map_yaml)
     try:
         now_hash = rl.file_sha256(image_path)
@@ -2003,9 +2812,13 @@ def main():
                     help='sim only: ground-truth pose topic for the localization error log')
     ap.add_argument('--plan-slowdown', type=int, default=1,
                     help='multiply the planner cost by N to imitate a slower CPU')
+    ap.add_argument('--debug-plans', action='store_true',
+                    help='save a bounded set of infeasible planning inputs for offline diagnosis')
     ap.add_argument('--threads', type=int, default=4,
                     help='executor threads (control, sensors and planning run separately)')
     args = ap.parse_args()
+    if args.allow_reverse and not reverse_allowed(args.mode, True):
+        ap.error('--allow-reverse is only supported in q1, q2 and q3')
     if args.timeout is None:
         args.timeout = 900.0
     session = diaglib.Session(args, 'race_node_real --mode %s' % args.mode, drives=True)
@@ -2014,15 +2827,13 @@ def main():
     _stop_box = {}
 
     def _on_term(signum, frame):
+        # A Python signal can interrupt this very thread while it owns out_lock.
+        # Only set flags here; the normal finally path handles ROS and locks.
+        _stop_box['signal'] = signum
         nd = _stop_box.get('node')
         if nd is not None:
-            nd.exit_reason = 'signal %d' % signum
             nd.finished = True
-            try:
-                nd.request_stop('signal %d' % signum)
-            except Exception:
-                pass
-        raise KeyboardInterrupt
+            nd.halted = True
 
     signal.signal(signal.SIGTERM, _on_term)
     signal.signal(signal.SIGINT, _on_term)
@@ -2030,7 +2841,7 @@ def main():
     if session.sim:
         probe.set_parameters([rclpy.parameter.Parameter('use_sim_time', value=True)])
     t_end = time.time() + 4.0
-    while time.time() < t_end:
+    while time.time() < t_end and not _stop_box.get('signal'):
         rclpy.spin_once(probe, timeout_sec=0.2)
     topics = session.cfg.get('topics', {})
     odom_topic = args.odom_topic
@@ -2041,6 +2852,9 @@ def main():
         if odom_topic != want:
             print('%s is not published, measured speed comes from %s' % (want, odom_topic))
     probe.destroy_node()
+    if _stop_box.get('signal'):
+        rclpy.shutdown()
+        return 128 + _stop_box['signal']
 
     bundle = load_bundle(session, args)
     if bundle is None:
@@ -2050,12 +2864,26 @@ def main():
 
     node = RaceNodeReal(session, args, bundle)
     _stop_box['node'] = node
+    if _stop_box.get('signal'):
+        node.finished = True
+        node.halted = True
     print('executor: %d threads, control timer %.0f Hz on its own callback group, '
           'scan and planner on another; plan slowdown x%d'
           % (max(2, args.threads), node.rate_hz, node.plan_slowdown))
     executor = MultiThreadedExecutor(num_threads=max(2, args.threads))
     executor.add_node(node)
-    spinner = threading.Thread(target=executor.spin, daemon=True)
+    def spin_executor():
+        try:
+            executor.spin()
+        except Exception as exc:
+            node.exit_reason = 'callback error: %s: %s' % (type(exc).__name__,exc)
+            node.finished = True
+            try:
+                node.request_stop(node.exit_reason)
+            except Exception:
+                pass
+            traceback.print_exc()
+    spinner = threading.Thread(target=spin_executor, daemon=True)
     spinner.start()
     try:
         while spinner.is_alive() and not node.finished:
@@ -2070,12 +2898,17 @@ def main():
         node.exit_reason = '%s: %s' % (type(exc).__name__, exc)
         print('ERROR: %s' % node.exit_reason)
     finally:
+        if _stop_box.get('signal'):
+            node.exit_reason = 'signal %d' % _stop_box['signal']
         try:
             node.finished = True
+            node.kb.stop()
+            node.kb.join(timeout=1.)
             with node.out_lock:
                 node.halted = True
             try:
                 node.timer.cancel()
+                node.scan_timer.cancel()
             except Exception:
                 pass
             for _ in range(10):
@@ -2101,7 +2934,13 @@ def main():
     print('')
     print('run ended: %s' % (report.get('exit_reason') or 'unknown'))
     print('laps %d, wrote %s' % (report['lap_count'], session.logdir))
-    return 0 if report['lap_count'] > 0 or report.get('selfcheck_ok') else 1
+    if _stop_box.get('signal'):
+        return 128 + _stop_box['signal']
+    if (report.get('exit_reason') or '').startswith(('callback error:', 'planner error:')):
+        return 2
+    if args.laps:
+        return 0 if report['lap_count'] >= args.laps else 1
+    return 0 if report.get('selfcheck_ok') else 1
 
 
 def summarize(session, args, node):
@@ -2113,10 +2952,14 @@ def summarize(session, args, node):
         'date': time.strftime('%Y-%m-%dT%H:%M:%S'), 'sim': session.sim, 'mode': args.mode,
         'map_name': args.map_name, 'path_meta': node.meta,
         'exit_reason': node.exit_reason, 'run_time_s': node.run_time(),
+        'last_command': node.last_cmd,
+        'started_wall_time': node.start_time, 'ended_wall_time': time.time(),
         'lap_count': node.lap_count, 'laps': node.laps,
         'laps_requested': args.laps,
         'selfcheck': sc, 'selfcheck_ok': not sc['fails'], 'forced': bool(args.force),
         'speed_max': node.speed_max, 'a_lat_max': node.a_lat_mode,
+        'effective_kappa_max': node.kappa_max,
+        'configured_kappa_max': session.cfg.get('race',{}).get('control',{}).get('kappa_max'),
         'avoid_enable': node.avoid_enable,
         'obs_untrusted_at_end': node.obs_untrusted,
         'obs_max_cells': node.obs_max_cells,
@@ -2165,6 +3008,8 @@ def summarize(session, args, node):
         'relax_stats': dict(node.planner.relax_stats),
         'relax_min_obs_clear': node.relax_min_obs_clear,
         'plan_slowdown': node.plan_slowdown,
+        'raw_speed_reductions': getattr(node,'raw_speed_reductions',0),
+        'command_speed_reductions': getattr(node,'command_speed_reductions',0),
         'threads': max(2, args.threads),
         'ctl_dt_max': node.ctl_dt_max,
         'ctl_late_count': node.ctl_late_count,

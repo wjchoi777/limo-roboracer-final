@@ -19,11 +19,25 @@ KNOWN_MODELS = ('PRO', 'LIMO1', 'SIM')
 
 
 def validate_safety_keys(cfg):
+    if not isinstance(cfg,dict):
+        return False,['config root must be a mapping']
     problems = []
     need = (('race.control.kappa_max', 0.1, 10.0),
             ('race.control.rate_hz', 1.0, 200.0),
             ('vehicle.wheelbase_m', 0.05, 2.0))
-    for dotted, lo, hi in need:
+    optional=(('race.tf.stop_after_s',.05,5.),
+              ('race.tf.slow_after_s',0.,5.),
+              ('race.tf.slow_factor',0.,1.),
+              ('race.obs2.plan_age.stop_after_s',.05,10.),
+              ('race.obs2.plan_age.scan_stop_after_s',.05,10.),
+              ('race.obs2.plan_age.slow_after_s',0.,10.),
+              ('race.obs2.plan_age.slow_factor',0.,1.),
+              ('race.control.kappa_rate_limit',.01,100.),
+              ('race.obs2.rejoin.clear_heading_err_rad',.01,math.pi / 2.),
+              ('body.length_m',.05,2.),('body.width_m',.05,2.),
+              ('body.sim_length_m',.05,2.),('body.sim_width_m',.05,2.),
+              ('limits.a_long_max',.01,10.))
+    for dotted, lo, hi in need+optional:
         cur = cfg
         missing = False
         for part in dotted.split('.'):
@@ -32,7 +46,8 @@ def validate_safety_keys(cfg):
                 break
             cur = cur[part]
         if missing:
-            problems.append('%s is missing' % dotted)
+            if any(dotted==p[0] for p in need):
+                problems.append('%s is missing' % dotted)
             continue
         try:
             val = float(cur)
@@ -42,11 +57,13 @@ def validate_safety_keys(cfg):
         if not (lo <= val <= hi):
             problems.append('%s = %g is outside the sane range %g..%g'
                             % (dotted, val, lo, hi))
-    modes = (((cfg.get('race') or {}).get('modes')) or {})
-    if not modes:
+    race=cfg.get('race')
+    modes=race.get('modes') if isinstance(race,dict) else None
+    if not isinstance(modes,dict) or not modes:
         problems.append('race.modes is missing')
+        modes={}
     for name, m in modes.items():
-        sp = (m or {}).get('speed_max')
+        sp = m.get('speed_max') if isinstance(m,dict) else None
         if sp is None:
             problems.append('race.modes.%s.speed_max is missing' % name)
         else:
@@ -134,7 +151,7 @@ class Session:
         self.host = hostname()
         self.cfg, self.cfg_path = load_config(self.model, args.config)
         self.sim = bool(args.sim)
-        if drives and not self.sim and self.model == 'SIM' and not args.model:
+        if drives and not self.sim and self.model == 'SIM':
             raise SystemExit(
                 'model detection returned SIM on what is not a --sim run: the '
                 'device-tree was unreadable ("%s"). Pass --model PRO or set '

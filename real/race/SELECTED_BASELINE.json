@@ -1,0 +1,15 @@
+{
+  "selected_source": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_heading_20261110_1601",
+  "delivery": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_selected_1601_20261110",
+  "selection": "Balanced measured driving baseline; conditional recommendation for controlled first real session only, not qualified autonomous obstacle racing.",
+  "recommendation_status": "SELECTED_FOR_CONTROLLED_EVALUATION",
+  "selected_for_real_vehicle": "Controlled initial evaluation after external driver stop and physical readiness checks; no installation or drive authorization executed.",
+  "frozen_manifest_sha256": "e8a0811d8d5fbb2113a2ee0c9bcf70148a7e2eb78dfd6b6473755d607239d4c2",
+  "runtime_archive_sha256": "92e371c37c60d41f21386755d429575f63630083a3e302e0698f20399e587457",
+  "measurements": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/preflight_selected_1601_20261110/COMPARISON_AND_RESULTS.json",
+  "current_tree_is_selected": false,
+  "additional_runtime_changes": false,
+  "prior_1011_recommendation": "WITHDRAWN; archive remains historical only",
+  "bundle": "/home/wj/LIMO_GAZEBO/ws_limo_humble/logs/tmp/LIMO_selected_1601_handoff_20261110.tar.gz",
+  "bundle_sha256": "8e9ae0ff0ce6511a44fe9d2d057a9e9d0a3ecef1c2dfc5d070499d03d55f7df6"
+}

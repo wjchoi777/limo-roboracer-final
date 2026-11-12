@@ -147,8 +147,8 @@ def main():
     lim = cfg.get('limits', {})
     limits = {
         'half_width_plan': float(body.get('half_width_plan_m', 0.155)),
-        'body_length': float(body.get('length_m', 0.322)),
-        'body_width': float(body.get('width_m', 0.220)),
+        'body_length': float(body.get('sim_length_m' if session.sim else 'length_m', 0.322)),
+        'body_width': float(body.get('sim_width_m' if session.sim else 'width_m', 0.220)),
         'speed_max': float(lim.get('speed_max_mps', 1.0)),
         'a_lat_max': float(lim.get('a_lat_max', 1.4)),
         'a_long_max': float(lim.get('a_long_max', 0.6)),
@@ -317,6 +317,9 @@ def main():
         'a_lat_max': '%.3f' % limits['a_lat_max'],
         'a_long_max': '%.3f' % limits['a_long_max'],
         'half_width_plan_m': '%.3f' % limits['half_width_plan'],
+        'body_length_m': '%.3f' % limits['body_length'],
+        'body_width_m': '%.3f' % limits['body_width'],
+        'body_mode': 'sim' if session.sim else 'real',
         'verdict': verdict,
         'warnings': ' | '.join(warnings) if warnings else '',
         'build_seconds': '%.2f' % (time.time() - t0),

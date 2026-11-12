@@ -14,6 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RACE = os.path.dirname(HERE)
 sys.path.insert(0, RACE)
 import racelib as rl
+from collision import rectangle_distance
 
 MODEL_RE = re.compile(
     r'<model name="([^"]*obstacle[^"]*)">(.*?)</model>', re.S | re.I)
@@ -123,8 +124,6 @@ def main():
     print('')
     print('%d poses from %s (%s columns)' % (len(poses), args.csv, args.pose))
 
-    outlines = [rl.body_outline(x, y, a, args.body_length, args.body_width, n=10)
-                for x, y, a, _, _, _ in poses]
     result = {'world': args.world, 'csv': args.csv, 'pose_source': args.pose,
               'world_to_map': list(T), 'frame': 'map',
               'samples': len(poses), 'body_length': args.body_length,
@@ -133,15 +132,11 @@ def main():
     for o in obs:
         corners = box_corners(o)
         best = (1e9, None)
-        for poly, (x, y, a, t, lap, rep) in zip(outlines, poses):
+        for (x, y, a, t, lap, rep) in poses:
             if math.hypot(x - o['x'], y - o['y']) > 3.0:
                 continue
-            dx = np.maximum(np.abs(poly[:, 0] - o['x']) - o['sx'] / 2.0, 0.0)
-            dy = np.maximum(np.abs(poly[:, 1] - o['y']) - o['sy'] / 2.0, 0.0)
-            d1 = float(np.sqrt(dx ** 2 + dy ** 2).min())
-            d2 = float(np.sqrt(((corners[:, None, :] - poly[None, :, :]) ** 2)
-                               .sum(axis=2)).min())
-            d = min(d1, d2)
+            d = rectangle_distance((x,y,a,args.body_length,args.body_width),
+                                   (o['x'],o['y'],o['yaw'],o['sx'],o['sy']))
             if d < best[0]:
                 best = (d, {'t': t, 'lap': lap, 'x': x, 'y': y, 'yaw': a,
                             'reported_clear': rep})

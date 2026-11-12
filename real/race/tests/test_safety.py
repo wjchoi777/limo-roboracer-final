@@ -398,6 +398,10 @@ class FakeNode(object):
     def __init__(self):
         import threading
         self.out_lock = threading.Lock()
+        self.plan_lock = threading.Lock()
+        self.planning_epoch = 0
+        self.planning_input = None
+        self.plan = None
         self.halted = False
         self.finished = False
         self.estop = False

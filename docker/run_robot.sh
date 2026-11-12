@@ -57,7 +57,7 @@ RAW_MODEL="$( [ -r /proc/device-tree/model ] && tr -d '\0' < /proc/device-tree/m
 
 echo "model=$MODEL hostname=$(hostname) device-tree=\"$RAW_MODEL\" image=$IMAGE container=$NAME"
 
-if [ "$MODEL" = "UNKNOWN" ]; then
+if [[ "$MODEL" != "PRO" && "$MODEL" != "LIMO1" ]]; then
   echo "could not tell the model from /proc/device-tree/model - pass --model LIMO1 or --model PRO" >&2
   exit 1
 fi
@@ -72,9 +72,10 @@ fi
 
 if docker ps -a --format '{{.Names}}' | grep -qx "$NAME"; then
   MISMATCH=""
-  CUR_IMAGE="$(docker inspect -f '{{.Config.Image}}' "$NAME" 2>/dev/null || echo '')"
-  if [ -n "$CUR_IMAGE" ] && [ "$CUR_IMAGE" != "$IMAGE" ]; then
-    MISMATCH="$MISMATCH\n  image:        running '$CUR_IMAGE' but asked for '$IMAGE'"
+  CUR_ID="$(docker inspect -f '{{.Image}}' "$NAME")"
+  WANT_ID="$(docker image inspect -f '{{.Id}}' "$IMAGE" 2>/dev/null || echo '')"
+  if [ -z "$WANT_ID" ] || [ "$CUR_ID" != "$WANT_ID" ]; then
+    MISMATCH="$MISMATCH\n  image ID:     container '$CUR_ID', requested local image '$WANT_ID'"
   fi
   CUR_MODEL="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$NAME" 2>/dev/null | sed -n 's/^LIMO_MODEL=//p' | head -1)"
   if [ "$CUR_MODEL" != "$MODEL" ]; then
@@ -85,8 +86,19 @@ if docker ps -a --format '{{.Names}}' | grep -qx "$NAME"; then
   if [ "$CUR_DOMAIN" != "$WANT_DOMAIN" ]; then
     MISMATCH="$MISMATCH\n  ROS_DOMAIN_ID: running '$CUR_DOMAIN' but asked for '$WANT_DOMAIN'"
   fi
+  for KEY in RMW_IMPLEMENTATION ROS_LOCALHOST_ONLY; do
+    CUR_VALUE="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$NAME" | sed -n "s/^${KEY}=//p" | head -1)"
+    if [ "$KEY" = "RMW_IMPLEMENTATION" ]; then
+      WANT_VALUE="${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}"
+    else
+      WANT_VALUE="${ROS_LOCALHOST_ONLY:-0}"
+    fi
+    if [ "$CUR_VALUE" != "$WANT_VALUE" ]; then
+      MISMATCH="$MISMATCH\n  $KEY: running '$CUR_VALUE' but asked for '$WANT_VALUE'"
+    fi
+  done
   CUR_MOUNT="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "'"$WORKDIR_CONT"'"}}{{.Source}}{{end}}{{end}}' "$NAME" 2>/dev/null || echo '')"
-  if [ -n "$CUR_MOUNT" ] && [ "$CUR_MOUNT" != "$WORKDIR_HOST" ]; then
+  if [ "$CUR_MOUNT" != "$WORKDIR_HOST" ]; then
     MISMATCH="$MISMATCH\n  workspace:    mounted from '$CUR_MOUNT' but asked for '$WORKDIR_HOST'"
   fi
   if [ -n "$MISMATCH" ]; then
