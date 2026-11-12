@@ -346,6 +346,25 @@ def lap_time_floor(path_len, speed_max, fraction):
     return float(max(0., fraction) * path_len / speed_max)
 
 
+def apply_speed_cap(mode_speed, cap):
+    mode_speed = float(mode_speed)
+    if cap is None:
+        return mode_speed
+    cap = float(cap)
+    if not math.isfinite(cap) or cap <= 0. or cap > mode_speed + 1e-9:
+        raise ValueError('--speed-cap %r must lie in (0, %.3f]; it only lowers the mode limit'
+                         % (cap, mode_speed))
+    return min(mode_speed, cap)
+
+
+def resolve_mode_speed(mode, limits, cap):
+    mode_speed = float(mode.get('speed_max', limits.get('speed_max_mps', 1.0)))
+    try:
+        return apply_speed_cap(mode_speed, cap)
+    except ValueError as exc:
+        raise SystemExit(str(exc))
+
+
 def scan_is_usable(msg):
     # +inf is a valid no-return beam. NaN, -inf, zero and malformed geometry
     # cannot turn a blind lidar into an obstacle-free fresh plan.
@@ -414,7 +433,8 @@ class RaceNodeReal(Node):
                                             bool(getattr(args, 'allow_reverse', False)))
 
         self.body_half = float(cfg.get('body', {}).get('half_width_plan_m', 0.155))
-        self.speed_max = float(mode.get('speed_max', cfg.get('limits', {}).get('speed_max_mps', 1.0)))
+        self.speed_cap = getattr(args, 'speed_cap', None)
+        self.speed_max = resolve_mode_speed(mode, cfg.get('limits', {}), self.speed_cap)
         self.a_lat_mode = float(mode.get('a_lat_max', cfg.get('limits', {}).get('a_lat_max', 1.4)))
         self.rate_hz = float(ctl.get('rate_hz', 30.0))
         self.ld_base = float(ctl.get('lookahead_base', 0.20))
@@ -1466,8 +1486,9 @@ class RaceNodeReal(Node):
                   % (self.n_path, self.path_len, self.path_speed.min(), self.path_speed.max(),
                      self.args.mode, self.speed_max, self.a_lat_mode))
             print('  start index %d, laps to run %s' % (self.start_idx, self.args.laps or 'until stopped'))
-            print('  lap plausibility floor %.1f s (%.2f m at %.2f m/s x %.2f)'
-                  % (self.lap_min_s, self.path_len, self.speed_max, self.lap_min_fraction))
+            print('  lap plausibility floor %.1f s (%.2f m at %.2f m/s x %.2f); speed cap %s'
+                  % (self.lap_min_s, self.path_len, self.speed_max, self.lap_min_fraction,
+                     'none' if self.speed_cap is None else '%.2f m/s' % self.speed_cap))
             if self.args.yes:
                 self.started = True
                 print('  --yes: starting immediately')
@@ -2446,6 +2467,9 @@ def main():
     ap.add_argument('--allow-reverse', action='store_true',
                     help='permit the reverse recovery as a last resort in q1-q3; '
                          'refused in race mode')
+    ap.add_argument('--speed-cap', type=float, default=None,
+                    help='lower the mode speed limit to this value in m/s for a staged '
+                         'real-car speed-up; a value above the mode limit is refused')
     ap.add_argument('--odom-topic', default=None, help='odometry topic for the measured speed')
     ap.add_argument('--gt-topic', default='/odom',
                     help='sim only: ground-truth pose topic for the localization error log')
@@ -2461,6 +2485,8 @@ def main():
     if args.timeout is None:
         args.timeout = 900.0
     session = diaglib.Session(args, 'race_node_real --mode %s' % args.mode, drives=True)
+    resolve_mode_speed(session.cfg.get('race', {}).get('modes', {}).get(args.mode, {}),
+                       session.cfg.get('limits', {}), args.speed_cap)
 
     rclpy.init(signal_handler_options=rclpy.signals.SignalHandlerOptions.NO)
     _stop_box = {}
@@ -2596,6 +2622,7 @@ def summarize(session, args, node):
         'lap_count': node.lap_count, 'laps': node.laps,
         'laps_requested': args.laps,
         'laps_rejected': node.laps_rejected, 'lap_min_s': node.lap_min_s,
+        'speed_cap': node.speed_cap,
         'selfcheck': sc, 'selfcheck_ok': not sc['fails'], 'forced': bool(args.force),
         'speed_max': node.speed_max, 'a_lat_max': node.a_lat_mode,
         'avoid_enable': node.avoid_enable,
@@ -2709,7 +2736,9 @@ def write_md(session, r):
          '- date: %s' % r['date'],
          '- config: `%s`' % r['config'],
          '- sim: %s, map `%s`' % (r['sim'], r['map_name']),
-         '- mode limits: v <= %s m/s, a_lat <= %s m/s2' % (f(r['speed_max'], 2), f(r['a_lat_max'], 2)),
+         '- mode limits: v <= %s m/s, a_lat <= %s m/s2%s'
+         % (f(r['speed_max'], 2), f(r['a_lat_max'], 2),
+            '' if r.get('speed_cap') is None else ' (--speed-cap %s)' % f(r['speed_cap'], 2)),
          '- obstacle avoidance: %s' % ('on' if r['avoid_enable'] else 'off'),
          '- run time %s s, laps **%d** of %s requested'
          % (f(r['run_time_s'], 2), r['lap_count'], r['laps_requested'] or 'unlimited'),

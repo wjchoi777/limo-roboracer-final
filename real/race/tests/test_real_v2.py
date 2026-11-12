@@ -109,5 +109,44 @@ class LapPlausibility(unittest.TestCase):
             close_node(n)
 
 
+class SpeedCap(unittest.TestCase):
+    def test_cap_lowers_but_never_raises_and_refuses_bad_values(self):
+        self.assertAlmostEqual(rn.apply_speed_cap(1., .2), .2)
+        self.assertAlmostEqual(rn.apply_speed_cap(1., None), 1.)
+        self.assertAlmostEqual(rn.apply_speed_cap(1., 1.), 1.)
+        for bad in (1.2, 0., -.1, float('nan'), float('inf')):
+            with self.assertRaises(ValueError):
+                rn.apply_speed_cap(1., bad)
+
+    def test_cap_flows_into_the_node_speed_profile_and_report(self):
+        n = make_node(node_args(speed_cap=.25), speed_max=1.)
+        try:
+            self.assertAlmostEqual(n.speed_max, .25)
+            self.assertLessEqual(float(n.path_speed.max()), .25 + 1e-9)
+            self.assertLessEqual(n.avoid_speed, .25 + 1e-9)
+            pose = [*n.path_xy[0], float(n.path_heading[0])]
+            prime_running(n, pose)
+            n.plan = rn.build_snapshot(800, np.arange(800), np.zeros(800), np.full(800, 1.),
+                                       1., {'action': 'none'}, rn.time.time(),
+                                       rn.time.time(), rn.time.time(), [])
+            n.control_step()
+            self.assertGreater(n.last_cmd[0], 0.)
+            self.assertLessEqual(n.last_cmd[0], .25 + 1e-9)
+            out = tempfile.mkdtemp()
+            report = rn.summarize(S(model='PRO', host='h', cfg_path='c', sim=False,
+                                    path=lambda name: os.path.join(out, name)),
+                                  n.args, n)
+            self.assertAlmostEqual(report['speed_cap'], .25)
+            self.assertAlmostEqual(report['speed_max'], .25)
+        finally:
+            close_node(n)
+
+    def test_cli_refuses_a_cap_above_the_mode_limit(self):
+        with self.assertRaises(SystemExit):
+            rn.resolve_mode_speed({'speed_max': .8}, {'speed_max_mps': 1.}, 1.2)
+        self.assertAlmostEqual(rn.resolve_mode_speed({'speed_max': .8}, {}, .3), .3)
+        self.assertAlmostEqual(rn.resolve_mode_speed({}, {'speed_max_mps': 1.}, None), 1.)
+
+
 if __name__ == '__main__':
     unittest.main()
