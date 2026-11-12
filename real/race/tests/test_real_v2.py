@@ -193,5 +193,41 @@ class LateVehicleStatus(unittest.TestCase):
             close_node(n)
 
 
+class LauncherSignals(unittest.TestCase):
+    def test_sigterm_reaches_the_cleanup_block(self):
+        with tempfile.TemporaryDirectory() as d:
+            marker = Path(d, 'cleaned')
+            code = ('import sys, time\n'
+                    'sys.path.insert(0, %r)\n'
+                    'import diaglib\n'
+                    'diaglib.interrupt_on_signals()\n'
+                    'print("ready", flush=True)\n'
+                    'try:\n'
+                    '    while True:\n'
+                    '        time.sleep(.05)\n'
+                    'except KeyboardInterrupt:\n'
+                    '    pass\n'
+                    'finally:\n'
+                    '    open(%r, "w").write("ok")\n'
+                    'sys.exit(130)\n') % (str(RACE.parent / 'diag'), str(marker))
+            proc = subprocess.Popen([sys.executable, '-c', code], stdout=subprocess.PIPE,
+                                    text=True)
+            self.assertEqual(proc.stdout.readline().strip(), 'ready')
+            proc.send_signal(signal.SIGTERM)
+            self.assertEqual(proc.wait(timeout=5), 130)
+            self.assertTrue(marker.is_file())
+
+    def test_both_localization_launchers_install_the_handler(self):
+        for name in ('launch_amcl.py', 'launch_carto_loc.py'):
+            text = (RACE / 'localization' / name).read_text()
+            tree = ast.parse(text)
+            calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+                     and isinstance(n.func, ast.Attribute)
+                     and n.func.attr == 'interrupt_on_signals']
+            self.assertTrue(calls, name)
+            self.assertIn('SignalHandlerOptions.NO', text, name)
+            self.assertIn('except KeyboardInterrupt', text, name)
+
+
 if __name__ == '__main__':
     unittest.main()

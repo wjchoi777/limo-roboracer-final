@@ -168,6 +168,7 @@ def main():
     if args.timeout is None:
         args.timeout = 600.0
     session = diaglib.Session(args, 'launch_amcl')
+    diaglib.interrupt_on_signals()
     cfg = session.cfg
     acfg = cfg.get('race', {}).get('localization', {}).get('amcl', {})
     scan_topic = cfg.get('topics', {}).get('scan', '/scan')
@@ -214,7 +215,7 @@ def main():
                             '-p', "node_names:=['map_server','amcl']",
                             '-p', 'bond_timeout:=0.0'] + sim, log))
 
-        rclpy.init()
+        rclpy.init(signal_handler_options=rclpy.signals.SignalHandlerOptions.NO)
         node = LocCheck(session.sim)
         cov = [float(acfg.get('initial_cov_xx', 0.05)), float(acfg.get('initial_cov_yy', 0.05)),
                float(acfg.get('initial_cov_aa', 0.03))]
@@ -300,16 +301,21 @@ def main():
             return 0 if report.get('ok') else 1
 
         print('')
-        print('localization is up - leave this running. Ctrl+C to stop.')
+        print('localization is up - leave this running. Ctrl+C or SIGTERM to stop.')
         try:
             while True:
                 time.sleep(0.5)
         except KeyboardInterrupt:
             print('')
         return 0 if report.get('ok') else 1
+    except KeyboardInterrupt as exc:
+        print('interrupted (%s), stopping the localization nodes' % (exc or 'Ctrl+C'))
+        return 130
     finally:
         for pf in reversed(procs):
             stop(pf)
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 def write_md(session, r):

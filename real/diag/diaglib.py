@@ -2,6 +2,7 @@
 import argparse
 import math
 import os
+import signal
 import socket
 import sys
 import time
@@ -102,6 +103,14 @@ def detect_model(override=None):
     if 'nano' in low or 'jetson' in low:
         return 'LIMO1', raw
     return 'SIM', raw
+
+
+def interrupt_on_signals(signums=(signal.SIGINT, signal.SIGTERM)):
+    def handler(signum, frame):
+        raise KeyboardInterrupt('signal %d' % signum)
+    for signum in signums:
+        signal.signal(signum, handler)
+    return handler
 
 
 def hostname():

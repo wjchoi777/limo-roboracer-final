@@ -128,7 +128,8 @@ def main():
     log = session.path('carto_loc.log')
     scan_topic = topics.get('scan', '/scan')
 
-    rclpy.init()
+    diaglib.interrupt_on_signals()
+    rclpy.init(signal_handler_options=rclpy.signals.SignalHandlerOptions.NO)
     probe = rclpy.create_node('carto_loc_probe')
     if session.sim:
         probe.set_parameters([rclpy.parameter.Parameter('use_sim_time', value=True)])
@@ -275,16 +276,21 @@ def main():
             print('checked and shutting down. Run with --hold to keep localization up.')
             return 0 if report.get('ok') else 1
         print('')
-        print('Cartographer localization is up - leave this running. Ctrl+C to stop.')
+        print('Cartographer localization is up - leave this running. Ctrl+C or SIGTERM to stop.')
         try:
             while True:
                 time.sleep(0.5)
         except KeyboardInterrupt:
             print('')
         return 0 if report.get('ok') else 1
+    except KeyboardInterrupt as exc:
+        print('interrupted (%s), stopping the localization nodes' % (exc or 'Ctrl+C'))
+        return 130
     finally:
         for pf in reversed(procs):
             stop(pf)
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 if __name__ == '__main__':
