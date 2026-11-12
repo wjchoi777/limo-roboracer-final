@@ -229,5 +229,87 @@ class LauncherSignals(unittest.TestCase):
             self.assertIn('except KeyboardInterrupt', text, name)
 
 
+class RobotLogsPush(unittest.TestCase):
+    SCRIPT = RACE / 'tools' / 'push_robot_logs.sh'
+
+    def git(self, cwd, *args):
+        return subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *args], cwd=cwd,
+                              check=True, capture_output=True, text=True).stdout
+
+    def make_repo(self, root):
+        remote = Path(root, 'remote.git')
+        self.git(root, 'init', '-q', '--bare', str(remote))
+        work = Path(root, 'work')
+        self.git(root, 'clone', '-q', str(remote), str(work))
+        tools = work / 'real' / 'race' / 'tools'
+        tools.mkdir(parents=True)
+        (tools / 'push_robot_logs.sh').write_bytes(self.SCRIPT.read_bytes())
+        (tools / 'push_robot_logs.sh').chmod(0o755)
+        (work / '.gitignore').write_text('logs/**/*.csv\nlogs/bags/\n*.db3\nreal/race/maps/\n')
+        self.git(work, 'add', '-A')
+        self.git(work, 'commit', '-q', '-m', 'code')
+        self.git(work, 'push', '-q', 'origin', 'HEAD:refs/heads/main')
+        run = work / 'logs' / 'PRO_robot_20261119_100000'
+        run.mkdir(parents=True)
+        (run / 'race_raw.csv').write_text('t,v\n0,0\n')
+        (run / 'race_node_real.json').write_text('{}')
+        bag = run / 'insurance_bag'
+        bag.mkdir()
+        (bag / 'data.db3').write_bytes(b'\0' * 64)
+        maps = work / 'real' / 'race' / 'maps' / 'track_real'
+        maps.mkdir(parents=True)
+        (maps / 'map.yaml').write_text('image: map.pgm\n')
+        (maps / 'global_path.npz').write_bytes(b'npz')
+        return remote, work
+
+    def run_script(self, work, *args, env=None):
+        full = dict(os.environ, GIT_TERMINAL_PROMPT='0', **(env or {}))
+        return subprocess.run(['bash', str(work / 'real/race/tools/push_robot_logs.sh'), *args],
+                              cwd=work, capture_output=True, text=True, env=full)
+
+    def test_logs_and_map_land_on_the_logs_branch_without_bags_or_code_changes(self):
+        with tempfile.TemporaryDirectory() as root:
+            remote, work = self.make_repo(root)
+            head = self.git(work, 'rev-parse', 'HEAD').strip()
+            dry = self.run_script(work, '--map', 'track_real', '--dry-run')
+            self.assertEqual(dry.returncode, 0, dry.stderr)
+            self.assertNotIn('robot-logs', self.git(root, '--git-dir', str(remote), 'branch'))
+            res = self.run_script(work, '--map', 'track_real')
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            files = self.git(root, '--git-dir', str(remote), 'ls-tree', '-r', '--name-only',
+                             'robot-logs').splitlines()
+            self.assertTrue(any(f.endswith('PRO_robot_20261119_100000/race_raw.csv') for f in files), files)
+            self.assertTrue(any(f.endswith('PRO_robot_20261119_100000/race_node_real.json') for f in files))
+            self.assertTrue(any(f.endswith('maps/track_real/map.yaml') for f in files))
+            self.assertTrue(any('/MANIFEST_' in f for f in files))
+            self.assertFalse(any(f.endswith('.db3') for f in files), files)
+            self.assertFalse(any(f.endswith('push_robot_logs.sh') for f in files), files)
+            manifest = [f for f in files if '/MANIFEST_' in f][0]
+            text = self.git(root, '--git-dir', str(remote), 'show', 'robot-logs:' + manifest)
+            self.assertIn('source_commit=' + head, text)
+            self.assertEqual(self.git(work, 'rev-parse', 'HEAD').strip(), head)
+            self.assertEqual(self.git(work, 'rev-parse', '--abbrev-ref', 'HEAD').strip(), 'master'
+                             if 'master' in self.git(work, 'branch') else 'main')
+            self.assertEqual(self.git(work, 'worktree', 'list').count('\n'), 1)
+            again = self.run_script(work)
+            self.assertEqual(again.returncode, 0, again.stderr)
+            self.assertIn('nothing new', again.stdout)
+            (work / 'logs' / 'PRO_robot_20261119_110000').mkdir()
+            (work / 'logs' / 'PRO_robot_20261119_110000' / 'race_node_real.md').write_text('# run')
+            third = self.run_script(work, '--no-push')
+            self.assertEqual(third.returncode, 0, third.stderr)
+            self.assertIn('push skipped', third.stdout)
+            local = self.git(work, 'ls-tree', '-r', '--name-only', 'robot-logs')
+            self.assertIn('PRO_robot_20261119_110000/race_node_real.md', local)
+
+    def test_nothing_to_push_is_an_error_and_a_missing_map_is_refused(self):
+        with tempfile.TemporaryDirectory() as root:
+            remote, work = self.make_repo(root)
+            res = self.run_script(work, '--logs', 'logs/NOPE_*', '--no-push')
+            self.assertEqual(res.returncode, 1)
+            res = self.run_script(work, '--map', 'absent', '--no-push')
+            self.assertEqual(res.returncode, 1)
+
+
 if __name__ == '__main__':
     unittest.main()
