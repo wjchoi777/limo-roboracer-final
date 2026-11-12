@@ -339,6 +339,13 @@ def finite_cmd(v, omega):
     return float(v), float(omega), True
 
 
+def lap_time_floor(path_len, speed_max, fraction):
+    values = (path_len, speed_max, fraction)
+    if not all(math.isfinite(float(v)) for v in values) or speed_max <= 0. or path_len <= 0.:
+        return 0.
+    return float(max(0., fraction) * path_len / speed_max)
+
+
 def scan_is_usable(msg):
     # +inf is a valid no-return beam. NaN, -inf, zero and malformed geometry
     # cannot turn a blind lidar into an obstacle-free fresh plan.
@@ -432,6 +439,9 @@ class RaceNodeReal(Node):
         ds = bundle['path_ds']
         self.path_s = np.concatenate([[0.0], np.cumsum(ds)])[:-1]
         self.path_len = float(ds.sum())
+        self.lap_min_fraction = float(ctl.get('lap_min_fraction', 0.5))
+        self.lap_min_s = lap_time_floor(self.path_len, self.speed_max, self.lap_min_fraction)
+        self.laps_rejected = []
         base_speed = np.asarray(bundle['path_speed'], dtype=np.float64)
         a_lat_path = float(bundle['meta'].get('a_lat_max', self.a_lat_mode) or self.a_lat_mode)
         scale = math.sqrt(max(self.a_lat_mode, 1e-6) / max(a_lat_path, 1e-6))
@@ -1456,6 +1466,8 @@ class RaceNodeReal(Node):
                   % (self.n_path, self.path_len, self.path_speed.min(), self.path_speed.max(),
                      self.args.mode, self.speed_max, self.a_lat_mode))
             print('  start index %d, laps to run %s' % (self.start_idx, self.args.laps or 'until stopped'))
+            print('  lap plausibility floor %.1f s (%.2f m at %.2f m/s x %.2f)'
+                  % (self.lap_min_s, self.path_len, self.speed_max, self.lap_min_fraction))
             if self.args.yes:
                 self.started = True
                 print('  --yes: starting immediately')
@@ -1533,21 +1545,30 @@ class RaceNodeReal(Node):
         self.nearest_idx = idx
         if self.progress >= self.n_path:
             self.progress -= self.n_path
-            self.lap_count += 1
             lap_t = now - self.lap_start
-            worst = max(self.lap_lat_abs) if self.lap_lat_abs else float('nan')
-            self.laps.append({'lap': self.lap_count, 'time_s': lap_t,
-                              'max_abs_lat_err_m': worst,
-                              'mean_abs_lat_err_m': diaglib.mean(self.lap_lat_abs)})
-            self.log('lap %d: %.2f s, max |lateral error| %.3f m'
-                     % (self.lap_count, lap_t, worst))
-            self.lap_start = now
-            self.lap_lat_abs = []
-            if self.args.laps and self.lap_count >= self.args.laps:
-                self.exit_reason = 'completed %d laps' % self.lap_count
-                self.finished = True
-                self.halt()
-                return
+            if lap_t < self.lap_min_s:
+                self.laps_rejected.append({'t': self.run_time(), 'time_s': lap_t,
+                                           'idx': idx, 'idx_jump': self.idx_jump,
+                                           'floor_s': self.lap_min_s})
+                self.log('lap rejected: %.2f s is under the %.2f s plausibility floor '
+                         '(%.2f m at %.2f m/s x %.2f); the position jumped, not counted'
+                         % (lap_t, self.lap_min_s, self.path_len, self.speed_max,
+                            self.lap_min_fraction))
+            else:
+                self.lap_count += 1
+                worst = max(self.lap_lat_abs) if self.lap_lat_abs else float('nan')
+                self.laps.append({'lap': self.lap_count, 'time_s': lap_t,
+                                  'max_abs_lat_err_m': worst,
+                                  'mean_abs_lat_err_m': diaglib.mean(self.lap_lat_abs)})
+                self.log('lap %d: %.2f s, max |lateral error| %.3f m'
+                         % (self.lap_count, lap_t, worst))
+                self.lap_start = now
+                self.lap_lat_abs = []
+                if self.args.laps and self.lap_count >= self.args.laps:
+                    self.exit_reason = 'completed %d laps' % self.lap_count
+                    self.finished = True
+                    self.halt()
+                    return
 
         if not self.trail or math.hypot(pose[0] - self.trail[-1][0],
                                         pose[1] - self.trail[-1][1]) >= self.trail_step:
@@ -2574,6 +2595,7 @@ def summarize(session, args, node):
         'started_wall_time': node.start_time, 'ended_wall_time': time.time(),
         'lap_count': node.lap_count, 'laps': node.laps,
         'laps_requested': args.laps,
+        'laps_rejected': node.laps_rejected, 'lap_min_s': node.lap_min_s,
         'selfcheck': sc, 'selfcheck_ok': not sc['fails'], 'forced': bool(args.force),
         'speed_max': node.speed_max, 'a_lat_max': node.a_lat_mode,
         'avoid_enable': node.avoid_enable,
@@ -2714,6 +2736,10 @@ def write_md(session, r):
                         f(lp['mean_abs_lat_err_m'], 4)))
     else:
         L.append('- no lap completed')
+    if r.get('laps_rejected'):
+        L.append('- **%d lap crossing(s) rejected** as implausible (floor %s s): %s'
+                 % (len(r['laps_rejected']), f(r.get('lap_min_s'), 1),
+                    ', '.join('%.2f s' % e['time_s'] for e in r['laps_rejected'])))
     L.append('')
     L.append('- whole run: max |lateral error| %s m, mean %s m'
              % (f(r['lat_err_max_m'], 4), f(r['lat_err_mean_m'], 4)))
