@@ -148,5 +148,50 @@ class SpeedCap(unittest.TestCase):
         self.assertAlmostEqual(rn.resolve_mode_speed({}, {'speed_max_mps': 1.}, None), 1.)
 
 
+class LateVehicleStatus(unittest.TestCase):
+    def make(self):
+        n = S(status_type=None, cfg={'topics': {'limo_status': '/limo_status'}},
+              created=[], logged=[], _status_retry_t=float('-inf'))
+        n.log = n.logged.append
+        n.create_subscription = lambda *a, **k: n.created.append(a)
+        n.on_status = lambda m: None
+        n.message_type_for = lambda name: ('type', name)
+        return n
+
+    def test_subscribes_once_the_topic_appears_and_rate_limits_retries(self):
+        n = self.make()
+        n.get_topic_names_and_types = lambda: []
+        self.assertFalse(rn.RaceNodeReal.ensure_status_subscription(n, now=10.))
+        n.get_topic_names_and_types = lambda: [('/limo_status', ['limo_msgs/msg/LimoStatus'])]
+        self.assertFalse(rn.RaceNodeReal.ensure_status_subscription(n, now=11.))
+        self.assertEqual(n.created, [])
+        self.assertTrue(rn.RaceNodeReal.ensure_status_subscription(n, now=12.5))
+        self.assertEqual(n.status_type, 'limo_msgs/msg/LimoStatus')
+        self.assertEqual(len(n.created), 1)
+        self.assertTrue(rn.RaceNodeReal.ensure_status_subscription(n, now=20.))
+        self.assertEqual(len(n.created), 1)
+
+    def test_an_unimportable_message_type_does_not_raise(self):
+        n = self.make()
+        n.get_topic_names_and_types = lambda: [('/limo_status', ['limo_msgs/msg/LimoStatus'])]
+        def boom(name):
+            raise ImportError('limo_msgs not sourced')
+        n.message_type_for = boom
+        self.assertFalse(rn.RaceNodeReal.ensure_status_subscription(n, now=0.))
+        self.assertIsNone(n.status_type)
+        self.assertTrue(any('limo_msgs' in m for m in n.logged))
+
+    def test_control_step_retries_while_waiting_to_start(self):
+        n = make_node(node_args())
+        try:
+            calls = []
+            n.ensure_status_subscription = lambda now=None: calls.append(now)
+            n.map_pose = lambda: (None, None)
+            n.control_step()
+            self.assertEqual(len(calls), 1)
+        finally:
+            close_node(n)
+
+
 if __name__ == '__main__':
     unittest.main()

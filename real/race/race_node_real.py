@@ -413,6 +413,7 @@ class RaceNodeReal(Node):
         self.state_lock = threading.Lock()
         self.out_lock = threading.Lock()
         self.halted = False
+        self.events = []
         self.last_cmd = None
         self.last_scan_t = None
         self.scan_usable = None
@@ -723,16 +724,8 @@ class RaceNodeReal(Node):
         self.last_status_t = None
         self.vehicle_state = (None,None)
         self.status_count = 0
-        st = topics.get('limo_status', '/limo_status')
-        try:
-            from rosidl_runtime_py.utilities import get_message
-            names = dict(self.get_topic_names_and_types())
-            if st in names:
-                self.status_type = names[st][0]
-                self.create_subscription(get_message(self.status_type), st,
-                                         self.on_status, SENSOR)
-        except Exception:
-            self.status_type = None
+        self._status_retry_t = float('-inf')
+        self.ensure_status_subscription()
 
         self.gt = None
         self.gt_count = 0
@@ -776,7 +769,6 @@ class RaceNodeReal(Node):
         self.loc_err = []
         self.lat_abs = []
         self.lap_lat_abs = []
-        self.events = []
         self.finished = False
         self.exit_reason = None
         self.kb = Keyboard(args.yes)
@@ -820,6 +812,36 @@ class RaceNodeReal(Node):
         p = msg.pose.pose.position
         self.gt = [float(p.x), float(p.y), float(rl.yaw_from_quat(msg.pose.pose.orientation))]
         self.gt_count += 1
+
+    def message_type_for(self, name):
+        from rosidl_runtime_py.utilities import get_message
+        return get_message(name)
+
+    def ensure_status_subscription(self, now=None):
+        if self.status_type is not None:
+            return True
+        now = time.time() if now is None else now
+        if now - self._status_retry_t < 2.0:
+            return False
+        self._status_retry_t = now
+        st = self.cfg.get('topics', {}).get('limo_status', '/limo_status')
+        try:
+            names = dict(self.get_topic_names_and_types())
+            if st not in names or not names[st]:
+                return False
+            type_name = names[st][0]
+            self.create_subscription(self.message_type_for(type_name), st,
+                                     self.on_status, SENSOR)
+        except Exception as exc:
+            self.status_type = None
+            if now - getattr(self, '_status_fail_log', float('-inf')) > 10.0:
+                self._status_fail_log = now
+                self.log('cannot subscribe to %s yet: %s: %s (source the limo_msgs overlay)'
+                         % (st, type(exc).__name__, exc))
+            return False
+        self.status_type = type_name
+        self.log('subscribed to %s (%s)' % (st, type_name))
+        return True
 
     def on_status(self, msg):
         self.status = msg
@@ -1437,6 +1459,7 @@ class RaceNodeReal(Node):
                 self.tick_hist.pop(0)
         self.tick_prev = _tick
         self.handle_keys()
+        self.ensure_status_subscription(now=_tick)
         if self.finished:
             self.halt()
             return
