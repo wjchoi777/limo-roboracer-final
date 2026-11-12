@@ -67,3 +67,30 @@
 7. `run_checks.sh` 전체, `test_ros_faults.py` 25개
 8. 시뮬 회귀: Q1 3랩(약 131 s, 이탈 0), 정적 world 006/007(기준 통과), 종료·estop 시나리오 마지막 명령 0
 9. 결과가 기준 이상이면 `real-v2`, 아니면 `real-v2-candidate` 태그
+
+## 결과 (2026-11-13, 브랜치 `real-v2-work`)
+
+반영 커밋: 랩 타당성 게이트 `23fb22b`, `--speed-cap` `697d0ff`, `/limo_status` 지연 구독 `49691a6`,
+AMCL/Carto SIGTERM 정리 `0a2cf80`, `push_robot_logs.sh` `2e217b6`, README `3d99649`, 런북 `675f16d`.
+모든 코드 항목은 `real/race/tests/test_real_v2.py` 의 재현 테스트가 먼저 실패하고 수정 후 통과했다.
+
+순수 검사: `run_checks.sh` 6묶음 통과(test_safety, test_obstacles, test_review_regressions,
+test_tracking_collision, test_preflight_tools, test_real_v2). ROS 프로세스 고장 주입 `test_ros_faults.py` 25/25 통과
+(`logs/tmp/realv2_faults/run1/fault_test.json`).
+
+Gazebo 회귀(기준 조건과 동일: 1601 경로, `--laps 3 --duration 420 --stall-timeout 8`, 100 Hz /clock, 독립 ground truth):
+
+| 시험 | real-v1 기록 | real-v2 | 판정 |
+|---|---|---|---|
+| Q1 | 130.98 s (43.88/43.52/43.45), 정지 0.28 s | 1차 146.97 s (49.14/54.16/43.55), 재실행 **130.99 s** (43.82/43.47/43.57), 정지 0.28 s | 통과, 이탈 0, 접촉 없음 |
+| Q1 A/B 같은 시각 real-v1 고정 노드 | — | 131.29 s (43.98/43.49/43.70) | real-v2 와 차이 없음 |
+| 정적 006 | 172.27 s, 정지 0.30 s | 174.23 s (56.63/59.19/58.27), 정지 0.50 s | 통과, 접촉 없음 |
+| 정적 007 | 192.45 s, 정지 2.80 s | 200.41 s (69.90/65.90/64.49), 정지 3.60 s | 통과, 접촉 없음(4.5 s 미만) |
+| estop → 해제 → SIGTERM | — | estop 구간 217행 모두 v_cmd 0, 해제 후 `go` 없이 재출발 0행, 마지막 명령 (0,0), 종료 코드 signal 15 | 통과 |
+
+Q1 1차의 147 s 는 시작 직후 AMCL 공분산 수렴 지연(23.5 s 까지 `localization_untrusted` 홀드)과 2랩째 scan 콜백이
+100–460 ms 로 늘어난 구간(`scan_stale` 3회, 총 3.7 s)이 원인이다. 같은 코드의 재실행과 같은 시각의 real-v1 A/B 가
+모두 131 s 이므로 코드 회귀가 아니라 시뮬레이터 부하 변동으로 판정했다. `laps_rejected` 는 모든 실행에서 0 이었다.
+정적 007 의 정지 3.6 s 는 기준(2.8 s)보다 길지만 같은 소스에서도 실행마다 변하는 값이며 4.5 s 한계 안이다.
+
+판정: 기준 이상 → 태그 **`real-v2`**.
