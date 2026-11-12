@@ -1,0 +1,324 @@
+# 실차 런북 — LIMO PRO, 실습 1회 2시간 기준
+
+2026-11-12. 기준 소스 **`real-v2` 태그**(없으면 `real-v2-candidate`). 이 문서가 실차 운영 지침이다.
+`real/race/REAL_V1.md` 는 이전 기준본의 기록이며 절차가 다르면 이 문서를 따른다.
+
+원칙: 2시간을 맞추기 위해 점검을 건너뛰지 않는다. `--force`, `--yes`, `--allow-reverse`, `--sim` 은
+실차 명령에 쓰지 않는다. 구동 명령을 보내는 프로그램(teleop·진단·레이스)은 한 번에 하나만 띄운다.
+바퀴를 띄운 상태의 확인이 끝나기 전에는 바닥에 내려놓지 않는다.
+
+## 0. 실습 전 집에서 (30분)
+
+목적: 로봇 앞에서 네트워크·인증 때문에 시간을 쓰지 않는다.
+
+1. GitHub fine-grained PAT 발급(이 저장소 Contents: read/write, 만료 1개월). 비밀번호 관리자에 저장.
+2. 태그와 이미지 확인(집 PC):
+   ```bash
+   GIT_TERMINAL_PROMPT=0 git ls-remote --tags https://github.com/wjchoi777/limo-roboracer-midterm.git real-v2
+   docker manifest inspect wj7777/limo_race:latest | grep -E '"architecture"|"os"' | sort -u
+   ```
+   통과: `refs/tags/real-v2` 한 줄, `arm64`/`linux` 표시. 실패: 태그가 없으면 `real-v2-candidate` 로 바꿔 쓴다.
+3. 준비물: 줄자(3 m), 받침대(바퀴를 띄울 상자 2개), 마스킹 테이프, 스톱워치(스마트폰), 영상 촬영 거치대,
+   노트북(ssh), 장애물용 상자 2개(한 변 0.5 m 미만), 이 문서 인쇄본.
+4. 이 문서의 명령을 메모 앱에 복사해 둔다. 로봇 사용자 이름(`agilex` 추정)과 홈 경로는 현장에서 확인.
+
+## 1회차: 정지 확인·센서·실측·맵 (2시간)
+
+### 1-A. 설치 (호스트 셸, 15분)
+
+목적: 코드와 이미지를 받고 올바른 커밋인지 확인한다.
+
+```bash
+read -rs GITHUB_PAT && export GITHUB_PAT
+mkdir -p "$HOME/Documents" && cd "$HOME/Documents"
+GIT_TERMINAL_PROMPT=0 git clone --branch real-v2 --single-branch "https://wjchoi777:${GITHUB_PAT}@github.com/wjchoi777/limo-roboracer-midterm.git" limo-roboracer-midterm
+cd "$HOME/Documents/limo-roboracer-midterm"
+git remote set-url origin https://github.com/wjchoi777/limo-roboracer-midterm.git
+git describe --tags --exact-match && git rev-parse HEAD && git status --short
+docker pull wj7777/limo_race:latest
+docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Id}}' wj7777/limo_race:latest
+ls "$HOME/Documents/limo_basic_ws/install/setup.bash"
+```
+
+통과: `real-v2` 출력, 상태 비어 있음, `linux/arm64`, overlay setup.bash 존재.
+실패: clone 인증 실패 → PAT 권한/만료 확인. overlay 없음 → 담당자에게 `limo_status` 메시지 패키지 위치 확인.
+기록: 커밋 해시, 이미지 ID, 로봇 사용자 이름, 호스트 ROS_DOMAIN_ID/RMW(`printenv ROS_DOMAIN_ID RMW_IMPLEMENTATION`).
+
+### 1-B. 기존 bringup 확인과 컨테이너 진입 (호스트 셸, 10분)
+
+```bash
+source /opt/ros/humble/setup.bash && source "$HOME/Documents/limo_basic_ws/install/setup.bash"
+ros2 topic list
+ros2 topic info /limo_status --verbose | head -20
+ros2 topic info /cmd_vel --verbose | grep -c "Publisher count\|Subscription count"
+WORKDIR_HOST="$HOME/Documents" ./docker/run_robot.sh --model PRO
+```
+
+통과: `/scan /odom /tf /limo_status` 가 보이고 `/cmd_vel` 구독자(드라이버)가 1개. bringup 이 없으면 담당자의
+기존 방식으로 띄운다(우리 쪽에서 드라이버를 띄우지 않는다). 컨테이너 안에서는 `pwd` 가 호스트 Documents 경로다.
+
+컨테이너 셸 공통 머리말(모든 컨테이너 셸에서 먼저 실행):
+
+```bash
+cd limo-roboracer-midterm
+source /opt/ros/humble/setup.bash && source ../limo_basic_ws/install/setup.bash
+python3 -c "import limo_msgs.msg; print('limo_msgs ok')"
+ros2 topic echo /limo_status --once | head -20
+```
+
+통과: `limo_msgs ok`, `motion_mode: 1`, 배터리 전압 > 10.5 V. 실패: import 실패면 overlay 경로 확인.
+`motion_mode` 가 1이 아니면 리모컨/스위치로 Ackermann 모드로 바꾼다(소프트웨어로 못 바꿈).
+
+### 1-C. 바퀴 띄우고 정지·방향 확인 (컨테이너 셸, 20분) — 필수
+
+목적: 공용 드라이버의 (0,0) 정지, 전진·조향 방향, 명령 중단 시 정지를 눈으로 확인한다. 받침대 위, 물리 비상정지 담당자 배치.
+
+자동 절차(바퀴 띄움 모드, 0.2 m/s):
+
+```bash
+python3 real/diag/ackermann_test.py --model PRO --config real/config/default_PRO.yaml --stand --max-speed 0.2 --timeout 300
+```
+
+수동 절차(자동 절차가 거부되거나 눈으로 다시 보고 싶을 때):
+
+```bash
+timeout 3 ros2 topic pub --rate 10 /cmd_vel geometry_msgs/msg/Twist '{linear: {x: 0.2}, angular: {z: 0.0}}'
+ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist '{linear: {x: 0.0}, angular: {z: 0.0}}'
+timeout 3 ros2 topic pub --rate 10 /cmd_vel geometry_msgs/msg/Twist '{linear: {x: 0.2}, angular: {z: 0.4}}'
+ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist '{linear: {x: 0.0}, angular: {z: 0.0}}'
+timeout 3 ros2 topic pub --rate 10 /cmd_vel geometry_msgs/msg/Twist '{linear: {x: 0.2}, angular: {z: -0.4}}'
+ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist '{linear: {x: 0.0}, angular: {z: 0.0}}'
+```
+
+명령 중단·강제 종료 시 정지(드라이버 timeout) 확인:
+
+```bash
+timeout 20 ros2 topic pub --rate 10 /cmd_vel geometry_msgs/msg/Twist '{linear: {x: 0.2}, angular: {z: 0.0}}' & PUB=$!
+sleep 3; kill -9 $PUB; date +%T.%N
+```
+
+통과 기준(모두 충족해야 1-D 로 진행):
+- 바퀴가 돌던 상태에서 `(0,0)` 한 번에 **멎는다**(처음부터 멎어 있던 것은 확인이 아님).
+- `x:0.2` 에서 바퀴가 **앞으로** 돈다. `z:+0.4` 에서 앞바퀴가 **왼쪽**으로, `z:-0.4` 에서 **오른쪽**으로 꺾인다.
+- 송신 프로세스를 `kill -9` 한 뒤 바퀴가 멎는다. 멎을 때까지 걸린 시간을 기록(드라이버 timeout). 멎지 **않으면**
+  바닥 주행을 하지 않고 담당자에게 알린다. 이 경우 레이스 노드는 종료 시 0을 10회 이상 보내므로 정상 종료는 안전하지만,
+  프로세스 강제 종료·통신 단절은 물리 비상정지에만 의존한다는 뜻이다.
+기록: 세 방향 결과, kill 후 정지까지 시간, `logs/PRO_*/ackermann_*.md`.
+
+### 1-D. 센서·TF (컨테이너 셸, 15분) — 필수
+
+```bash
+python3 real/diag/topic_probe.py --model PRO --config real/config/default_PRO.yaml --window 10
+ros2 run tf2_ros tf2_echo base_link $(ros2 topic echo /scan --once --field header.frame_id | tr -d '[:space:]') 2>&1 | head -8
+ros2 topic hz /scan --window 50 & sleep 6; kill $!
+ros2 topic hz /odom --window 50 & sleep 6; kill $!
+```
+
+`probe.md`(출력 경로가 마지막 줄에 찍힌다)에서 확인:
+- `/scan` frame_id 와 `base_link -> <scan frame>` 변환이 **있음**. 없으면 장착 위치를 실측해 임시로 발행(새 컨테이너 셸):
+  `ros2 run tf2_ros static_transform_publisher --x 0.124 --y 0 --z 0.10 --yaw 0 --pitch 0 --roll 0 --frame-id base_link --child-frame-id <scan frame>`
+  (x: base_link 원점에서 라이다 중심까지 전방 거리, 실측값으로 바꾼다). 이 셸은 세션 내내 유지한다.
+- `odom -> base_link` 가 **단일 발행**(stamp 역행 0). 역행이 있으면 드라이버와 EKF 가 둘 다 TF 를 내는 상태다. 담당자에게
+  어느 쪽을 끌지 확인한다. 끌 수 없으면 `launch_amcl.py` 와 `race_node_real.py` 의 selfcheck 가 거부하므로 그날은 1-E·1-F 까지만 한다.
+- `/scan` ≥ 5 Hz(10 Hz 기대), `/odom` ≥ 10 Hz, `/odom/filtered` 존재 여부(없어도 됨, `/odom` 사용).
+- 라이다 240° 범위·사각 방향(후방)을 `scan_report` 의 angle_min/max 로 확인.
+기록: scan frame 이름, TF 값, 각 토픽 Hz, probe.json.
+
+### 1-E. 차체·라이다 실측 (10분) — 필수
+
+줄자로 측정해 기록하고, 설정 사본을 만든다. 원본 YAML 은 바꾸지 않는다.
+
+- 차체 외곽 길이·폭(앞바퀴를 최대로 꺾은 상태의 외곽 포함). 기본값 0.322 × 0.220 m 와 비교.
+- base_link 원점(뒷축 중앙으로 가정, 담당자에게 확인) → 라이다 회전 중심 전방 거리 x, 좌우 y.
+
+```bash
+cp real/config/default_PRO.yaml real/config/measured_PRO.yaml
+sed -n '/^body:/,/^race:/p' real/config/measured_PRO.yaml
+```
+
+`measured_PRO.yaml` 의 `body.length_m`, `body.width_m`, `body.lidar_x_m` 을 실측값으로 고친다(`nano` 또는 `sed -i`).
+이후 모든 명령은 `--config real/config/measured_PRO.yaml` 을 쓴다. 차체 치수를 바꾸면 경로는 다시 만든다(1-G).
+
+### 1-F. 바닥 저속 보정 (15분) — 필수, 1-C 통과 후
+
+빈 바닥 2 m × 2 m, 비상정지 담당자.
+
+```bash
+python3 real/diag/quick_calib.py --model PRO --config real/config/measured_PRO.yaml --max-speed 0.2 --timeout 300
+```
+
+통과: `PASS` 또는 경고 수준. 기록할 값: 속도 비율(실측/명령), 좌·우 곡률 실측 비율, 정지 거리·지연, 직진 편향.
+`INCOMPLETE`/`FAIL` 은 이유를 로그에서 읽고 재시도 1회. 계속 실패하면 값만 기록하고 진행(출발 거부 사유는 아님).
+
+### 1-G. 맵 (30분) — 필수
+
+출발 위치·방향을 바닥에 테이프로 표시한다(이후 모든 AMCL 초기 위치가 된다).
+teleop 담당자가 **천천히(0.2–0.3 m/s) 한 바퀴** 돌린다. 매핑 셸은 Ctrl+C 로 저장한다.
+
+```bash
+python3 real/race/mapping_real.py --model PRO --config real/config/measured_PRO.yaml --map-name track_real --no-precompute --timeout 1800
+```
+
+매핑 품질 판정(`logs/PRO_*/mapping_real.md`, `real/race/maps/track_real/`):
+- 궤적 폐합 오차(closure gap) **< 0.20 m**, 궤적 길이가 걸어서 잰 트랙 길이의 ±15 % 안.
+- `map.pgm` 을 노트북으로 복사해 열어 본다(`scp`). 벽이 끊김 없이 이어지고 트랙 밖 큰 미지(회색) 덩어리가 없다.
+  분리된 점 덩어리(사람·다른 차)가 남아 있으면 `removed blobs` 줄을 확인한다.
+- 실패 시: 더 천천히, 벽에서 0.5 m 이상 떨어져 다시 한 바퀴. 2회 실패면 다음 회차로 넘기고 로그만 push.
+
+경로 생성과 AMCL 확인(시간이 남을 때):
+
+```bash
+python3 real/race/precompute_real.py --model PRO --config real/config/measured_PRO.yaml --map-name track_real
+python3 real/race/localization/launch_amcl.py --model PRO --config real/config/measured_PRO.yaml --map-name track_real --hold --timeout 1800
+```
+
+통과: 경로 `PASS`(WARN 이면 사유 기록), AMCL `map -> base_link available`, 공분산 xx/yy < 0.05, aa < 0.03,
+`odom -> base_link: single publisher`. AMCL 셸은 다음 단계까지 유지하고, 끝낼 때 Ctrl+C(또는 SIGTERM)로 끝낸다.
+
+### 1-H. 로그 push (호스트 셸, 5분) — 매 회차 마지막에
+
+```bash
+cd "$HOME/Documents/limo-roboracer-midterm"
+export GITHUB_PAT   # 1-A 에서 읽어 둔 값. 새 셸이면 read -rs GITHUB_PAT && export GITHUB_PAT
+bash real/race/tools/push_robot_logs.sh --map track_real
+git -C "$HOME/Documents/limo-roboracer-midterm" status --short
+```
+
+통과: `pushed robot-logs to origin`. 코드 브랜치 상태는 비어 있어야 한다(설정 사본 `measured_PRO.yaml` 은 untracked 로 보인다;
+그 파일도 보존하려면 `--logs real/config` 를 추가하거나 내용을 메모해 둔다).
+실습 종료 전에 `docker rm -f limo_race` 와 코드 삭제는 수업 규칙에 따라 진행한다(이미지 `docker rmi wj7777/limo_race:latest`).
+
+## 2회차: Q1 저속 → 1.0 m/s (2시간)
+
+전제: 1회차 1-C/1-D 통과, `track_real` 맵·경로 PASS. 매 회차 1-A(clone)·1-B 는 다시 한다(코드는 지워졌다고 가정).
+맵은 `robot-logs` 브랜치에서 되돌린다:
+
+```bash
+git fetch origin robot-logs && mkdir -p real/race/maps && git --work-tree=/tmp/rl checkout origin/robot-logs -- . 2>/dev/null; \
+  ls /tmp/rl/*/maps/track_real && cp -r /tmp/rl/*/maps/track_real real/race/maps/ && cp /tmp/rl/*/config/measured_PRO.yaml real/config/ 2>/dev/null; git reset -q
+```
+
+(복원이 번거로우면 1-G 를 10분에 다시 한다. 차체 설정이 바뀌면 경로는 반드시 재생성.)
+
+### 2-A. AMCL 과 첫 20초 (20분)
+
+AMCL 셸(유지):
+
+```bash
+python3 real/race/localization/launch_amcl.py --model PRO --config real/config/measured_PRO.yaml --map-name track_real --hold --timeout 3600
+```
+
+차를 테이프 표시에 정확히 놓는다. 다른 위치에서 시작하려면 `--initial-pose x,y,yaw` 를 준다.
+레이스 셸(호스트 새 터미널 → `docker exec -it -w "$HOME/Documents" limo_race bash` → 공통 머리말):
+
+```bash
+python3 real/race/race_node_real.py --model PRO --config real/config/measured_PRO.yaml --map-name track_real --mode q1 --speed-cap 0.2 --laps 0 --duration 20 --timeout 180
+```
+
+SELF CHECK 를 읽고 모두 `ok` 일 때 `go` + Enter. `e` 는 소프트 estop 토글(해제 후 다시 `go`), `q` 종료.
+외부 셸에서 estop 확인(한 번은 반드시):
+
+```bash
+ros2 topic pub --once /race/estop std_msgs/msg/Bool '{data: true}'
+ros2 topic pub --once /race/estop std_msgs/msg/Bool '{data: false}'
+```
+
+통과: 차가 경로를 따라 20초 주행, `estop ENGAGED` 에서 즉시 정지, 해제 후 `go` 전까지 출발하지 않음.
+보고서(`logs/PRO_*/race_node_real.md`)에서 `max |lateral error| < 0.20 m`, `tick_dt_max < 0.10 s`, `plan() max < 45 ms`,
+`tf age max < 0.3 s`, `stop reasons` 가 estop 외에 없음.
+실패 시: `REFUSING TO START` 사유를 고친다(TF 중복, status 없음, 공분산). 보호를 끄지 않는다. 출발 후 바로 정지하면
+`holding, stop reasons:` 줄을 읽는다(`scan_stale/plan_stale` 은 계산 시간, `localization_untrusted` 는 AMCL 수렴).
+
+### 2-B. 1랩 → 3랩, 속도 단계 상향 (70분)
+
+한 번에 한 가지만 바꾼다. 순서: 0.2 → 0.3 → 0.5 → 0.7 → 1.0 m/s. 각 단계 3랩, 외부 스톱워치·영상 병행.
+
+```bash
+python3 real/race/race_node_real.py --model PRO --config real/config/measured_PRO.yaml --map-name track_real --mode q1 --speed-cap 0.3 --laps 0 --duration 300 --timeout 420
+```
+
+`--laps 0` 으로 두고 외부 관찰자가 3랩을 세면 `q` 로 끝낸다(노드의 랩 수는 참고값; 위치가 튀어 랩이 과소·과다 계수될 수 있다.
+`laps_rejected` 가 보고서에 있으면 그 구간을 영상으로 확인). 자동 종료를 쓰려면 `--laps 4` 처럼 한 바퀴 여유를 둔다.
+
+단계 상향 기준(모두 충족 시 다음 속도): 3랩 벽 접촉 0, `max_stop_s < 2 s`, `depart_over_0_6_m = 0`, `tick_late` 가 전체 tick 의 1 % 미만.
+한 단계에서 2회 실패하면 그 속도에서 멈추고 기록한다. 속도를 올리기 전에 `lookahead` 나 경로를 만지지 않는다.
+
+기록(단계별): 외부 랩타임 3개와 노드 랩타임, `max_stop_s`, `lat_err_max_m`, `tick_dt_max/p99`, `plan_ms_max`, `scan_ms_max`,
+`tf_age_max`, `v_meas/v_cmd` 비율(CSV 평균), 곡률 실현 비율(`kappa_cmd` 대 odom yaw rate/v).
+
+### 2-C. 종료 안전 확인 (10분)
+
+주행 중(0.3 m/s) 레이스 셸에 Ctrl+C → 즉시 정지, 마지막 출력 `last published command: (0.0, 0.0)`.
+주행 중 호스트에서 `docker exec limo_race bash -lc 'ps -eo pid,args | grep race_node_real | grep -v grep'` 로 PID 를 읽고
+`docker exec limo_race kill -TERM <PID>` → 정지 확인. 둘 다 기록.
+
+## 3회차: Q2 정적 장애물 (2시간)
+
+전제: 2회차에서 0.5 m/s 이상 3랩 안정. 장애물: 한 변 0.5 m 미만 상자 2개, 간격 1 m 이상, 통과 폭 0.5 m 이상, 출발선 3 m 안에는 놓지 않음.
+
+### 3-A. 장애물 없이 재확인 (15분)
+2-A 와 같이 0.5 m/s 1랩. AMCL 수렴과 경로 상태 확인.
+
+### 3-B. 장애물 1개 → 2개, 저속 (60분)
+
+```bash
+python3 real/race/race_node_real.py --model PRO --config real/config/measured_PRO.yaml --map-name track_real --mode q2 --speed-cap 0.5 --laps 0 --duration 300 --timeout 420 --debug-plans
+```
+
+장애물 위치를 매 시도 바꾼다(직선 중앙, 코너 입구, 코너 출구, 벽 쪽 붙임). 시도별로 기록:
+접촉 여부, 회피 오프셋 방향·크기(`obstacle idx ... offset` 로그), `max_stop_s`, `relax_stats`, `rejoin_count`, 정지 4.5 s 초과 횟수.
+`--debug-plans` 는 불가능 판정 입력을 `plan_debug_*.npz` 로 남긴다(집에서 재생).
+통과: 2개 장애물 3랩 무접촉 2회 연속. 그 뒤 `--speed-cap 0.8`(q2 상한)로 한 번.
+실패 패턴별 대처: 장애물 앞 정지 지속 → 장애물 간격·통과 폭을 규칙 하한보다 넉넉히 놓고 재시도(규칙 하한에서만 실패하면 기록하고 넘어감).
+벽 접촉 → 속도 한 단계 내림. 유령 장애물(`ghost_avoid_events` > 0) → AMCL 공분산·scan 정렬 품질(`align q`) 확인.
+
+### 3-C. 로그 push (5분)
+1-H 와 같다. `plan_debug_*.npz` 는 수 MB 이므로 함께 올린다.
+
+## 4회차 이후: 동적 장애물·Q3·본선 race 모드
+
+- 동적: 사람이 상자를 들고 트랙을 가로지르거나(cross) 앞에서 같은 방향으로 걷는다(follow). 0.5 m/s, `--mode q2`.
+  기록: `dynamic track ... -> stop/slow` 로그, 접촉, `max_stop_s`. 시뮬에서도 실패가 남아 있으므로 실패는 예상 범위이며 데이터 수집이 목적.
+- Q3: `--mode q3 --speed-cap <2회차 최고 안정 속도> --laps 0 --duration 60`. 외부 타이머로 최단 랩 기록.
+- 본선: `--mode race`(후진 플래그 거부됨) 로 1랩 확인 후 상대 차와 함께 시험. 다른 차가 맵에 찍히면 매핑 때 제거되므로 맵은 혼자 만든다.
+- 그 외: `race_node_real.py --help` 의 `--plan-slowdown` 으로 Jetson 여유를 측정한다(x2 에서도 `plan_stale` 이 없으면 여유 있음).
+
+## 매 회차 반드시 포함
+
+| 항목 | 명령/방법 | 통과 |
+|---|---|---|
+| 바퀴 띄우고 0 명령 | 1-C | 멎음 |
+| 전진·좌우 조향 방향 | 1-C | x+ 전진, z+ 좌회전 |
+| estop | 2-A `/race/estop` 또는 `e` | 즉시 0, 해제 후 `go` 필요 |
+| 노드 강제 종료 시 정지 | 2-C(Ctrl+C, SIGTERM), 1-C(kill -9 송신기) | 0 발행 또는 드라이버 timeout 정지 |
+| 차체·라이다 TF 실측 → 설정 | 1-E, `measured_PRO.yaml` | 경로 재생성 후 selfcheck 통과 |
+| odom TF 중복 | 1-D probe, selfcheck | stamp 역행 0 |
+| 매핑 품질 | 1-G | 폐합 < 0.2 m, 벽 연속 |
+| AMCL 초기 위치 | 테이프 표시 위치, `--initial-pose` | 공분산 xx/yy < 0.05 |
+| 속도 단계 상향 | `--speed-cap` 0.2→0.3→0.5→0.7→1.0 | 단계 기준 충족 |
+| 외부 타이머 | 스톱워치 + 영상 | 노드 랩타임과 함께 기록 |
+| 로그 push | 1-H `push_robot_logs.sh` | `pushed robot-logs` |
+
+## 다음 판단을 위한 지표
+
+보고서 `race_node_real.json` 의 키와 외부 기록을 회차·시도별 표로 모은다.
+
+| 지표 | 출처 | 판단 |
+|---|---|---|
+| 박힘(정지 후 복구 실패) 빈도 | `max_stop_s`, `rejoin_count`, `rejoin_handovers`, 영상 | 회당 1회 이상이면 속도 내림 또는 국소 플래너 교체 검토 |
+| 정지 4.5 s 초과 횟수 | `max_stop_s`, CSV `stop_reasons` 구간 | 1회라도 있으면 원인(`stop_reasons`)별 분류 |
+| 곡률 실현 비율 | quick_calib `kappa_realized`, CSV `kappa_cmd` 대 odom yaw/v | 0.85 미만이면 `kappa_max`·경로 cap 재검토(드라이버 변환 먼저 확인) |
+| 속도 실현 비율 | quick_calib `speed_ratio`, CSV `v_meas/v_cmd` | 0.9–1.1 벗어나면 `speed_cmd_gain` 이 아니라 드라이버/배터리 확인 |
+| 계획 시간 | `plan_ms_max`, `scan_ms_max`, `scan_cb_overruns` | 45 ms 상회 지속이면 `budget_ms` 하향, `rollout_candidates` 축소 |
+| 제어 주기 | `tick_dt_max`, `tick_dt_p99`, `tick_late` | p99 > 0.05 s 면 `--threads`, CPU 점유 확인 |
+| 위치추정 | `tf_age_max`, `/amcl_pose` 공분산, `align quality_mean`, `laps_rejected` | 튐이 있으면 AMCL `alpha*`·`max_beams` 조정보다 맵 품질 먼저 |
+| 벽/장애물 여유 | `body_wall_clr` 최소, `relax_min_obs_clear` | 0.05 m 미만 반복이면 차체 치수·맵 재확인 |
+| 유령 장애물 | `ghost_avoid_events`, `tracks_seen` | > 0 이면 scan 정렬·yaw 공분산 확인 |
+
+## 실패 시 공통 대처
+
+- `REFUSING TO START`: 사유별로 고친다. `--force` 는 쓰지 않는다.
+- `vehicle_status_missing`: overlay source 확인, `/limo_status` 발행 확인. 노드는 토픽이 나타나면 2 s 안에 자동 구독한다.
+- `map -> odom` 이중 발행: 이전 AMCL 이 남아 있는 경우. `docker exec limo_race bash -lc 'ps -eo pid,args | grep -E "amcl|map_server|lifecycle" | grep -v grep'` 로 PID 확인 후 `kill -TERM <PID>`.
+- 랩이 이상하게 빨리 찍힘: `laps_rejected` 확인, 외부 랩 수를 기록으로 쓴다.
+- 차가 벽 쪽으로 붙어 멈춤: 리모컨으로 빼내고 `--initial-pose` 로 재시작. 후진 플래그는 쓰지 않는다.
