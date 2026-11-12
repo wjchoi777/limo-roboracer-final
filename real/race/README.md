@@ -9,10 +9,12 @@ otherwise wait for you. Add `--sim` in Gazebo.
 
 ## Revision and qualification
 
-The current working-tree safety fixes are **after `sim-v4-candidate`**. Checking
-out that tag does not include them. No new release tag has been created.
-`REPORT_0I.md` documents the historical 1–16/K5 fixes; `REPORT_0J.md`,
-`REPORT_0K.md` and `PREFLIGHT_STATUS.md` record follow-up work and measured limits.
+The real-car baseline is the **`real-v1` tag** (the preflight_heading_20261110_1601
+source, see `REAL_V1.md`); `real-v2` adds the operational fixes listed in
+`real/IMPROVEMENT_PLAN.md`, and `real/REAL_RUNBOOK.md` is the session-by-session
+procedure for the robot. `REPORT_0I.md` documents the historical 1–16/K5 fixes;
+`REPORT_0J.md`, `REPORT_0K.md` and `PREFLIGHT_STATUS.md` record follow-up work and
+measured limits.
 
 Q1 and process-level stop/recovery tests are separate from obstacle-race
 qualification. Dynamic and difficult static scenes still have failures. Do not
@@ -20,14 +22,14 @@ interpret successful startup, unit tests, or a lap count alone as a race pass.
 The simulator harness requires three laps, measured standstill under 4.5 s,
 independent pose coverage, and a complete all-link physics contact stream.
 
-Before the first controlled real-car session, address the external driver's stop
-conversion described in `real/diag/driver_patch/README.md`. The prepared patch
-passed checks of the actual command methods and an isolated x86_64 ROS2 Humble
-package build. It has not been applied to the robot; Jetson ARM and device
-operation still need verification.
+The shared class driver is **not patched** (`REAL_V1.md`, driver policy). Its
+`(v, omega) = (0, 0)` stop conversion is checked on the robot with the wheels off
+the ground before anything drives; `real/diag/driver_patch/` is kept as analysis
+material only.
 
 Then use the provided 0.20 m/s profile after the physical direction/stop checks,
-mapping, and localization below:
+mapping, and localization below (or `default_PRO.yaml` with `--speed-cap 0.2`,
+which lets one path serve the whole 0.2 -> 1.0 m/s progression):
 
 ```bash
 python3 real/race/precompute_real.py --model PRO --config real/config/first_drive_PRO.yaml --map-name track_real
@@ -176,10 +178,15 @@ Modes come from `race.modes` in the config:
 
 | mode | speed max | `allow_reverse` | use |
 |---|---|---|---|
-| `q1` | 1.0 m/s | **true** | qualifying |
-| `q2` | 0.8 m/s | **true** | qualifying, lower lateral-acceleration limit |
-| `q3` | 1.0 m/s | **true** | qualifying |
-| `race` | 1.0 m/s | **false** | the final - reversing on a live circuit is not acceptable |
+| `q1` | 1.0 m/s | false (`--allow-reverse` may enable it) | qualifying |
+| `q2` | 0.8 m/s | false (`--allow-reverse` may enable it) | qualifying, lower lateral-acceleration limit |
+| `q3` | 1.0 m/s | false (`--allow-reverse` may enable it) | qualifying |
+| `race` | 1.0 m/s | **false, flag refused** | the final - reversing on a live circuit is not acceptable |
+
+`--speed-cap X` lowers the mode limit to X m/s (never raises it) and is recorded in
+the report. A lap crossing faster than `race.control.lap_min_fraction` (0.5) of
+`path length / speed limit` is rejected as a localization jump and does not count
+toward `--laps`; it is listed under `laps_rejected`.
 
 `allow_reverse` is the single most consequential mode setting, and 0-G measured
 why. At the point where a car has wedged itself, a forward-only escape existed
