@@ -28,6 +28,7 @@ def run_one(world, tag, args, logdir):
            '--stall-timeout', str(args.stall_timeout), '--duration', str(args.duration)]
     if args.path_npz:
         cmd += ['--path-npz', os.path.abspath(args.path_npz)]
+    cmd += list(args.extra or [])
     t0 = time.time()
     p = subprocess.Popen(['bash'] + cmd, cwd=REPO, env=env,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -130,6 +131,8 @@ def main():
     ap.add_argument('--body-width', type=float, default=0.31)
     ap.add_argument('--out', default=None)
     ap.add_argument('--limit', type=int, default=0)
+    ap.add_argument('--extra', nargs='*', default=None,
+                    help='extra race_node_real.py arguments, e.g. --config path')
     args = ap.parse_args()
 
     worlds = list(args.worlds or [])

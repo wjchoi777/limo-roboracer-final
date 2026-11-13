@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'diag'))
 import diaglib
 import racelib as rl
 import obstacles as ob
+import frenet_planner as fp
 
 import rclpy
 import rclpy.executors
@@ -524,9 +525,20 @@ class RaceNodeReal(Node):
                             'simulator model' if body_sim else 'real vehicle'))
         self.aligner = ob.ScanAligner(self.field, o2.get('align', {}))
         self.tracker = ob.Tracker(o2.get('track', {}))
-        self.planner = ob.AvoidPlanner(
-            self.field, bundle, o2.get('plan', {}),
-            {'length': self.body_len, 'width': self.body_wid})
+        self.planner_kind = str(o2.get('planner', 'offset'))
+        body_shape = {'length': self.body_len, 'width': self.body_wid}
+        if self.planner_kind == 'offset':
+            self.planner = ob.AvoidPlanner(self.field, bundle, o2.get('plan', {}), body_shape)
+        elif self.planner_kind == 'frenet':
+            fcfg = dict(o2.get('frenet', {}))
+            fcfg.setdefault('kappa_max', ctl.get('kappa_max', 2.0))
+            fcfg.setdefault('a_lat_max', self.a_lat_mode)
+            fcfg.setdefault('a_long_max', cfg.get('limits', {}).get('a_long_max', 0.6))
+            self.planner = fp.FrenetPlanner(self.field, bundle, fcfg, body_shape,
+                                            plan_cfg=o2.get('plan', {}))
+        else:
+            raise SystemExit('race.obs2.planner must be offset or frenet, not %r'
+                             % self.planner_kind)
         rcfg = o2.get('rollout', {})
         self.rollout_enable = bool(rcfg.get('enable', True))
         ctl_roll = dict(ctl)
@@ -2694,6 +2706,8 @@ def summarize(session, args, node):
         },
         'rollout_enabled': node.rollout_enable,
         'relax_stats': dict(node.planner.relax_stats),
+        'planner': getattr(node, 'planner_kind', 'offset'),
+        'plan_ms_last_internal': getattr(node.planner, 'last_plan_ms', None),
         'relax_min_obs_clear': node.relax_min_obs_clear,
         'plan_slowdown': node.plan_slowdown,
         'threads': max(2, args.threads),
