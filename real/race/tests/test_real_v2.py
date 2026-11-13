@@ -302,6 +302,34 @@ class RobotLogsPush(unittest.TestCase):
             local = self.git(work, 'ls-tree', '-r', '--name-only', 'robot-logs')
             self.assertIn('PRO_robot_20261119_110000/race_node_real.md', local)
 
+    def test_a_failed_push_is_retried_by_the_next_run_and_history_is_kept(self):
+        with tempfile.TemporaryDirectory() as root:
+            remote, work = self.make_repo(root)
+            self.git(work, 'remote', 'set-url', 'origin', str(Path(root, 'absent.git')))
+            first = self.run_script(work, '--message', 'first')
+            self.assertEqual(first.returncode, 1, first.stdout + first.stderr)
+            self.assertIn('kept on local branch', first.stderr)
+            self.git(work, 'remote', 'set-url', 'origin', str(remote))
+            second = self.run_script(work, '--message', 'unused')
+            self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+            self.assertIn('nothing new', second.stdout)
+            self.assertIn('pushed robot-logs', second.stdout)
+            log = self.git(root, '--git-dir', str(remote), 'log', '--format=%s', 'robot-logs').split()
+            self.assertEqual(log, ['first'])
+            (work / 'logs' / 'PRO_robot_20261119_120000').mkdir()
+            (work / 'logs' / 'PRO_robot_20261119_120000' / 'race_node_real.json').write_text('{}')
+            third = self.run_script(work, '--message', 'second')
+            self.assertEqual(third.returncode, 0, third.stdout + third.stderr)
+            log = self.git(root, '--git-dir', str(remote), 'log', '--format=%s', 'robot-logs').split()
+            self.assertEqual(log, ['second', 'first'])
+            files = self.git(root, '--git-dir', str(remote), 'ls-tree', '-r', '--name-only',
+                             'robot-logs')
+            self.assertIn('PRO_robot_20261119_100000/race_raw.csv', files)
+            self.assertIn('PRO_robot_20261119_120000/race_node_real.json', files)
+            fourth = self.run_script(work)
+            self.assertEqual(fourth.returncode, 0, fourth.stderr)
+            self.assertIn('already at', fourth.stdout)
+
     def test_nothing_to_push_is_an_error_and_a_missing_map_is_refused(self):
         with tempfile.TemporaryDirectory() as root:
             remote, work = self.make_repo(root)

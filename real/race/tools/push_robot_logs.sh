@@ -16,13 +16,16 @@ usage: push_robot_logs.sh [--map NAME]... [--logs GLOB]... [--branch robot-logs]
   --branch B        target branch (default robot-logs); it never touches the code branch
   --remote R        remote to push to (default origin)
   --message TEXT    commit subject (default: host, date and the source commit)
-  --token-env VAR   environment variable holding a GitHub token for a private https remote (default GITHUB_PAT)
+  --token-env VAR   environment variable holding a GitHub token for a private https remote (default GITHUB_PAT);
+                    unset = git's normal authentication (a configured helper, otherwise failure, never a prompt)
   --no-push         commit locally only
   --dry-run         list what would be copied and stop
 
 Bags (*.db3, *_bag/, logs/bags) are never copied. CSV files are added even though .gitignore
 excludes them from the code branch. The copy lands under <hostname>/<log dir>/ together with a
 MANIFEST file naming the source commit, so the analysis side knows which code produced the run.
+A commit whose push failed is kept on the local branch and pushed by the next run. The token is
+used only on the push command line; nothing is written to git config or a credential store.
 USAGE
 }
 
@@ -108,10 +111,12 @@ copy_tree() {
 for d in "${DIRS[@]}"; do copy_tree "$d" "$WT/$HOST"; done
 for d in "${MAP_DIRS[@]}"; do copy_tree "$d" "$WT/$HOST/maps"; done
 git -C "$WT" add -A -f .
+NEW_CONTENT=1
 if git -C "$WT" diff --cached --quiet; then
   echo "nothing new to commit on $BRANCH"
-  exit 0
+  NEW_CONTENT=0
 fi
+if [ "$NEW_CONTENT" -eq 1 ]; then
 {
   echo "host=$HOST"
   echo "date=$(date -Is)"
@@ -128,17 +133,27 @@ git -C "$WT" add -f "$WT/$HOST/MANIFEST_$STAMP.txt"
 git -C "$WT" -c user.name="${GIT_AUTHOR_NAME:-limo-robot}" -c user.email="${GIT_AUTHOR_EMAIL:-robot@limo.local}" \
     commit -q -m "$MESSAGE"
 echo "committed $(git -C "$WT" rev-parse --short HEAD) on $BRANCH"
+fi
 
 if [ "$PUSH" -eq 0 ]; then echo "push skipped (--no-push)"; exit 0; fi
+LOCAL_SHA="$(git -C "$WT" rev-parse HEAD)"
+REMOTE_SHA="$( (git -C "$REPO" ls-remote --heads "$REMOTE" "refs/heads/$BRANCH" 2>/dev/null || true) | awk '{print $1}')"
+if [ "$REMOTE_SHA" = "$LOCAL_SHA" ]; then
+  echo "$REMOTE/$BRANCH is already at $(git -C "$WT" rev-parse --short HEAD), nothing to push"
+  exit 0
+fi
 URL="$(git -C "$REPO" remote get-url "$REMOTE")"
 TOKEN="${!TOKEN_ENV:-}"
 if [ -n "$TOKEN" ] && [[ "$URL" =~ ^https://github\.com/([^/]+)/(.+)$ ]]; then
   URL="https://${BASH_REMATCH[1]}:${TOKEN}@github.com/${BASH_REMATCH[2]}"
 fi
-if git -C "$WT" -c credential.helper= push -q "$URL" "HEAD:refs/heads/$BRANCH" 2>/tmp/push_robot_logs.err; then
-  echo "pushed $BRANCH to $REMOTE"
+ERR="$(mktemp "${TMPDIR:-/tmp}/push_robot_logs.XXXXXX")"
+if git -C "$WT" push -q "$URL" "HEAD:refs/heads/$BRANCH" 2>"$ERR"; then
+  echo "pushed $BRANCH to $REMOTE ($(git -C "$WT" rev-parse --short HEAD))"
+  rm -f "$ERR"
 else
-  sed "s#${TOKEN:-__none__}#<token>#g" /tmp/push_robot_logs.err >&2
-  echo "push failed; the commit is kept on local branch $BRANCH. Set $TOKEN_ENV for a private https remote." >&2
+  sed "s#${TOKEN:-__none__}#<token>#g" "$ERR" >&2
+  rm -f "$ERR"
+  echo "push failed; the commit is kept on local branch $BRANCH and the next run pushes it. Set $TOKEN_ENV for a private https remote." >&2
   exit 1
 fi
