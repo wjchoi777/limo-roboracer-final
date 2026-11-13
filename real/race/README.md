@@ -223,7 +223,35 @@ climbs past 0.3 s, the Jetson is not keeping up: lower
 
 Then type `go` and press Enter. While running: `e` toggles the software
 emergency stop, `q` ends the run. `/race/estop` (std_msgs/Bool) does the same
-thing from another node.
+thing from another node, `/race/go` (std_msgs/Bool true) is the remote `go`,
+and the node publishes a one-line `/race/state` (std_msgs/String) twice a
+second with `state`, `started`, `estop`, `laps`, the last command and the map
+pose.
+
+### detached sessions and remote control (Wi-Fi independence)
+
+On the robot every long-running node goes through `real/race/tools/session.sh`
+so that a dropped ssh connection does not take the car's software with it:
+
+```bash
+bash real/race/tools/session.sh amcl --model PRO --config real/config/measured_PRO.yaml --map-name track_real
+bash real/race/tools/session.sh race --model PRO --config real/config/measured_PRO.yaml --map-name track_real --mode q1 --laps 3 --timeout 420
+bash real/race/tools/session.sh status           # pid, backend, last log lines
+bash real/race/tools/session.sh logs race        # follow; Ctrl+C leaves the node running
+bash real/race/tools/session.sh stop race        # SIGINT, then SIGTERM, then SIGKILL by pid
+python3 real/race/tools/racectl.py go|estop|release|status
+```
+
+`session.sh` uses tmux when the image has it (`session.sh attach race` then
+type `go`, `e`, `q`; detach with Ctrl+b d) and otherwise `setsid -f` with stdin
+from `/dev/null` and output appended to `logs/tmp/sessions/<name>.log`. The
+`setsid` path is the one verified in the simulator by
+`real/race/tools/test_session_detach.sh`: the launching shell is killed with
+SIGKILL, the race node keeps running, `racectl.py go` starts it, `estop`
+stops it and disarms, `release` leaves it stopped until the next `go`, and
+the lap completes. `racectl.py` waits for the race node's subscription before
+publishing and fails loudly when no node is reachable.
+
 
 Before it moves it checks `/scan` rate, the `map -> base_link` age, duplicate
 odometry TF, `motion_mode`, battery, localization covariance and the wall

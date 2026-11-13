@@ -8,6 +8,22 @@
 원칙: 2시간을 맞추기 위해 점검을 건너뛰지 않는다. `--force`, `--yes`, `--allow-reverse`, `--sim` 은
 실차 명령에 쓰지 않는다. 구동 명령을 보내는 프로그램(teleop·진단·레이스)은 한 번에 하나만 띄운다.
 바퀴를 띄운 상태의 확인이 끝나기 전에는 바닥에 내려놓지 않는다.
+매핑·AMCL·레이스 노드는 ssh 셸에서 직접 띄우지 않고 `real/race/tools/session.sh` 로 로봇 안에 분리해 띄운다
+(Wi-Fi 끊김은 이의신청 불가: ssh 가 끊겨도 노드는 계속 돌고, 다시 접속해 `racectl.py` 로 go/estop 을 보낸다).
+
+세션·원격 제어 명령 요약(컨테이너 셸, 공통 머리말 뒤):
+
+```bash
+bash real/race/tools/session.sh amcl|mapping|race <python 인자...>   # 분리 실행(tmux 있으면 tmux, 없으면 setsid+로그)
+bash real/race/tools/session.sh status                              # 살아 있는지, pid, 로그 끝
+bash real/race/tools/session.sh logs race                           # 로그 따라가기(Ctrl+C 는 노드를 안 죽임)
+bash real/race/tools/session.sh attach race                         # tmux 일 때만 키보드 go/e/q, 나올 때 Ctrl+b d
+bash real/race/tools/session.sh stop race                           # SIGINT → SIGTERM → SIGKILL 순서로 종료(=q)
+python3 real/race/tools/racectl.py go|estop|release|status          # 터미널 없이 출발·정지·해제·상태
+```
+
+로봇 이미지에 tmux 가 있는지는 1-B 에서 확인한다(`command -v tmux`). 시뮬 검증은 setsid 경로로 했다
+(`real/race/tools/test_session_detach.sh`: 실행 셸 `kill -9` 후 노드 유지, racectl go/estop/release/go, 1랩 완주).
 
 ## 0. 실습 전 집에서 (30분)
 
@@ -79,11 +95,14 @@ cd limo-roboracer-midterm
 source /opt/ros/humble/setup.bash && source real/race/tools/overlay.sh
 python3 -c "import limo_msgs.msg; print('limo_msgs ok')"
 ros2 topic echo /limo_status --once | head -20
+command -v tmux || echo "no tmux: session.sh uses setsid + log files, commands via racectl.py"
+bash real/race/tools/session.sh status
 ```
 
 통과: `driver overlay: <경로>`, `limo_msgs ok`, `motion_mode: 1`, 배터리 전압 > 10.5 V. 실패: `driver overlay: none` 이면 출력된 후보 중
 드라이버 워크스페이스를 `LIMO_DRIVER_WS=<디렉터리> source real/race/tools/overlay.sh` 로 지정. import 실패면 그 워크스페이스에 `limo_msgs` 가 없는 것이다.
 `motion_mode` 가 1이 아니면 리모컨/스위치로 Ackermann 모드로 바꾼다(소프트웨어로 못 바꿈).
+기록: tmux 유무(세션 백엔드 `tmux` 또는 `setsid`). 이전 회차의 세션이 남아 있으면 `session.sh stop <이름>` 으로 먼저 정리.
 
 ### 1-C. 바퀴 띄우고 정지·방향 확인 (컨테이너 셸, 20분) — 필수
 
@@ -179,10 +198,13 @@ python3 real/diag/quick_calib.py --model PRO --config real/config/measured_PRO.y
 ### 1-G. 맵 (30분) — 필수
 
 출발 위치·방향을 바닥에 테이프로 표시한다(이후 모든 AMCL 초기 위치가 된다).
-teleop 담당자가 **천천히(0.2–0.3 m/s) 한 바퀴** 돌린다. 매핑 셸은 Ctrl+C 로 저장한다.
+teleop 담당자가 **천천히(0.2–0.3 m/s) 한 바퀴** 돌린다. 매핑은 세션으로 띄우고, 한 바퀴가 끝나면 `session.sh stop mapping`
+(SIGINT 를 보내 저장한다. Ctrl+C 와 같다) 으로 끝낸다. 도중에 ssh 가 끊겨도 매핑은 계속된다.
 
 ```bash
-python3 real/race/mapping_real.py --model PRO --config real/config/measured_PRO.yaml --map-name track_real --no-precompute --timeout 1800
+bash real/race/tools/session.sh mapping --model PRO --config real/config/measured_PRO.yaml --map-name track_real --no-precompute
+bash real/race/tools/session.sh logs mapping
+bash real/race/tools/session.sh stop mapping
 ```
 
 매핑 품질 판정(`logs/PRO_*/mapping_real.md`, `real/race/maps/track_real/`):
@@ -195,11 +217,12 @@ python3 real/race/mapping_real.py --model PRO --config real/config/measured_PRO.
 
 ```bash
 python3 real/race/precompute_real.py --model PRO --config real/config/measured_PRO.yaml --map-name track_real
-python3 real/race/localization/launch_amcl.py --model PRO --config real/config/measured_PRO.yaml --map-name track_real --hold --timeout 1800
+bash real/race/tools/session.sh amcl --model PRO --config real/config/measured_PRO.yaml --map-name track_real
+bash real/race/tools/session.sh logs amcl
 ```
 
-통과: 경로 `PASS`(WARN 이면 사유 기록), AMCL `map -> base_link available`, 공분산 xx/yy < 0.05, aa < 0.03,
-`odom -> base_link: single publisher`. AMCL 셸은 다음 단계까지 유지하고, 끝낼 때 Ctrl+C(또는 SIGTERM)로 끝낸다.
+통과: 경로 `PASS`(WARN 이면 사유 기록), AMCL 로그에 `localization is up`, `map -> base_link available`, 공분산 xx/yy < 0.05, aa < 0.03,
+`odom -> base_link: single publisher`. AMCL 세션은 다음 단계까지 유지하고, 끝낼 때 `session.sh stop amcl` 로 끝낸다.
 
 ### 1-H. 로그 push (호스트 셸, 5분) — 매 회차 마지막에
 
@@ -244,28 +267,48 @@ git fetch origin robot-logs && mkdir -p real/race/maps && git --work-tree=/tmp/r
 
 ### 2-A. AMCL 과 첫 20초 (20분)
 
-AMCL 셸(유지):
+AMCL 세션(유지, 한 회차 내내):
 
 ```bash
-python3 real/race/localization/launch_amcl.py --model PRO --config real/config/measured_PRO.yaml --map-name track_real --hold --timeout 3600
+bash real/race/tools/session.sh amcl --model PRO --config real/config/measured_PRO.yaml --map-name track_real
+bash real/race/tools/session.sh logs amcl
 ```
 
 차를 테이프 표시에 정확히 놓는다. 다른 위치에서 시작하려면 `--initial-pose x,y,yaw` 를 준다.
-레이스 셸(호스트 새 터미널 → `docker exec -it -w "$HOME/Documents" limo_race bash` → 공통 머리말):
+레이스 세션(같은 컨테이너 셸에서):
 
 ```bash
-python3 real/race/race_node_real.py --model PRO --config real/config/measured_PRO.yaml --map-name track_real --mode q1 --speed-cap 0.2 --laps 0 --duration 20 --timeout 180
+bash real/race/tools/session.sh race --model PRO --config real/config/measured_PRO.yaml --map-name track_real --mode q1 --speed-cap 0.2 --laps 0 --duration 20 --timeout 180
+bash real/race/tools/session.sh logs race
 ```
 
-SELF CHECK 를 읽고 모두 `ok` 일 때 `go` + Enter. `e` 는 소프트 estop 토글(해제 후 다시 `go`), `q` 종료.
-외부 셸에서 estop 확인(한 번은 반드시):
+로그의 SELF CHECK 가 모두 `ok`(또는 `WARN` 만, 2-A 아래 참고)이고 `type  go` 가 보이면 Ctrl+C 로 로그만 빠져나온 뒤:
 
 ```bash
-ros2 topic pub --once /race/estop std_msgs/msg/Bool '{data: true}'
-ros2 topic pub --once /race/estop std_msgs/msg/Bool '{data: false}'
+python3 real/race/tools/racectl.py status
+python3 real/race/tools/racectl.py go
 ```
 
-통과: 차가 경로를 따라 20초 주행, `estop ENGAGED` 에서 즉시 정지, 해제 후 `go` 전까지 출발하지 않음.
+`status` 는 `state=... started= estop= laps= cmd= pose=` 한 줄을 보여 준다. tmux 백엔드이면 `session.sh attach race` 안에서
+`go`/`e`/`q` 를 직접 쳐도 된다(나올 때 Ctrl+b d, Ctrl+C 금지). 종료는 `session.sh stop race`(`q` 와 같은 정상 종료, 0 발행).
+소프트 estop 은 **토글** 이다: 키보드 `e` 는 켜고/끄고를 번갈아, `racectl.py estop` 은 켜기, `racectl.py release` 는 끄기.
+켜지면 즉시 0 을 발행하고 **출발 상태가 해제**되어, 끈 뒤에도 `go` 를 다시 보내기 전에는 움직이지 않는다.
+외부에서 estop 확인(한 번은 반드시):
+
+```bash
+python3 real/race/tools/racectl.py estop
+python3 real/race/tools/racectl.py status
+python3 real/race/tools/racectl.py release
+python3 real/race/tools/racectl.py status
+python3 real/race/tools/racectl.py go
+```
+
+통과: 차가 경로를 따라 20초 주행, `estop ENGAGED` 에서 즉시 정지(status `started=0 estop=1 cmd=0.00,0.00`),
+해제 후 `go` 전까지 출발하지 않음(status `state=wait started=0 estop=0`), `go` 뒤 재출발.
+
+**ssh 가 끊겼을 때**: 노드는 그대로 돈다. 노트북에서 다시 접속 → 호스트에서 `./docker/run_robot.sh --model PRO` 로 컨테이너에 다시
+들어가 공통 머리말 → `session.sh status` → `session.sh logs race`. 정지가 필요하면 `racectl.py estop`, 끝내려면 `session.sh stop race`.
+Wi-Fi 가 끊긴 동안은 물리 비상정지 담당자만 차를 세울 수 있다(상한 `--duration`/`--laps` 를 항상 준다).
 보고서(`logs/PRO_*/race_node_real.md`)에서 `max |lateral error| < 0.20 m`, `tick_dt_max < 0.10 s`, `plan() max < 45 ms`,
 `tf age max < 0.3 s`, `stop reasons` 가 estop 외에 없음.
 실패 시: `REFUSING TO START` 사유를 고친다(TF 중복, status 없음, 공분산). 보호를 끄지 않는다.
@@ -278,10 +321,12 @@ ros2 topic pub --once /race/estop std_msgs/msg/Bool '{data: false}'
 한 번에 한 가지만 바꾼다. 순서: 0.2 → 0.3 → 0.5 → 0.7 → 1.0 m/s. 각 단계 3랩, 외부 스톱워치·영상 병행.
 
 ```bash
-python3 real/race/race_node_real.py --model PRO --config real/config/measured_PRO.yaml --map-name track_real --mode q1 --speed-cap 0.3 --laps 0 --duration 300 --timeout 420
+bash real/race/tools/session.sh race --model PRO --config real/config/measured_PRO.yaml --map-name track_real --mode q1 --speed-cap 0.3 --laps 0 --duration 300 --timeout 420
+bash real/race/tools/session.sh logs race
+python3 real/race/tools/racectl.py go
 ```
 
-`--laps 0` 으로 두고 외부 관찰자가 3랩을 세면 `q` 로 끝낸다(노드의 랩 수는 참고값; 위치가 튀어 랩이 과소·과다 계수될 수 있다.
+`--laps 0` 으로 두고 외부 관찰자가 3랩을 세면 `session.sh stop race`(tmux 면 `q`)로 끝낸다(노드의 랩 수는 참고값; 위치가 튀어 랩이 과소·과다 계수될 수 있다.
 `laps_rejected` 가 보고서에 있으면 그 구간을 영상으로 확인). 자동 종료를 쓰려면 `--laps 4` 처럼 한 바퀴 여유를 둔다.
 
 단계 상향 기준(모두 충족 시 다음 속도): 3랩 벽 접촉 0, `max_stop_s < 2 s`, `depart_over_0_6_m = 0`, `tick_late` 가 전체 tick 의 1 % 미만.
@@ -292,9 +337,9 @@ python3 real/race/race_node_real.py --model PRO --config real/config/measured_PR
 
 ### 2-C. 종료 안전 확인 (10분)
 
-주행 중(0.3 m/s) 레이스 셸에 Ctrl+C → 즉시 정지, 마지막 출력 `last published command: (0.0, 0.0)`.
-주행 중 호스트에서 `docker exec limo_race bash -lc 'ps -eo pid,args | grep race_node_real | grep -v grep'` 로 PID 를 읽고
-`docker exec limo_race kill -TERM <PID>` → 정지 확인. 둘 다 기록.
+주행 중(0.3 m/s) `session.sh stop race` → SIGINT 로 즉시 정지, 로그 마지막 `last published command: (0.0, 0.0)`.
+다시 띄워 주행 중 `session.sh status race` 로 PID 를 읽고 `kill -TERM <PID>` → 정지 확인(stop 이 TERM 까지 가는 경우와 같다).
+둘 다 기록.
 
 ## 3회차: Q2 정적 장애물 (2시간)
 
@@ -306,7 +351,8 @@ python3 real/race/race_node_real.py --model PRO --config real/config/measured_PR
 ### 3-B. 장애물 1개 → 2개, 저속 (60분)
 
 ```bash
-python3 real/race/race_node_real.py --model PRO --config real/config/measured_PRO.yaml --map-name track_real --mode q2 --speed-cap 0.5 --laps 0 --duration 300 --timeout 420 --debug-plans
+bash real/race/tools/session.sh race --model PRO --config real/config/measured_PRO.yaml --map-name track_real --mode q2 --speed-cap 0.5 --laps 0 --duration 300 --timeout 420 --debug-plans
+python3 real/race/tools/racectl.py go
 ```
 
 장애물 위치를 매 시도 바꾼다(직선 중앙, 코너 입구, 코너 출구, 벽 쪽 붙임). 시도별로 기록:
@@ -334,8 +380,10 @@ python3 real/race/race_node_real.py --model PRO --config real/config/measured_PR
 | 바퀴 띄우고 0 명령 | 1-C | 멎음 |
 | 전진·좌우 조향 방향 | 1-C | x+ 전진, z+ 좌회전 |
 | Ackermann 모드 | `/limo_status` motion_mode 1, 없으면 1-C 수동 모드 확인 + `--manual-mode-confirmed` | 받침대에서 좌우 조향 확인 |
-| estop | 2-A `/race/estop` 또는 `e` | 즉시 0, 해제 후 `go` 필요 |
-| 노드 강제 종료 시 정지 | 2-C(Ctrl+C, SIGTERM), 1-C(kill -9 송신기) | 0 발행 또는 드라이버 timeout 정지 |
+| 세션 백엔드 | 1-B `command -v tmux`, `session.sh status` | tmux 또는 setsid 기록, 이전 세션 없음 |
+| estop | 2-A `racectl.py estop`→`release`→`go` 또는 `e` | 즉시 0, 해제 후 `go` 필요 |
+| 노드 강제 종료 시 정지 | 2-C(`session.sh stop`, SIGTERM), 1-C(kill -9 송신기) | 0 발행 또는 드라이버 timeout 정지 |
+| ssh 끊김 뒤 복귀 | 2-A 재접속 → `session.sh status`/`logs`, `racectl.py status` | 노드 유지, 명령 전달 |
 | 차체·라이다 TF 실측 → 설정 | 1-E, `measured_PRO.yaml` | 경로 재생성 후 selfcheck 통과 |
 | odom TF 중복 | 1-D probe, selfcheck | stamp 역행 0 |
 | 매핑 품질 | 1-G | 폐합 < 0.2 m, 벽 연속 |
@@ -366,6 +414,9 @@ python3 real/race/race_node_real.py --model PRO --config real/config/measured_PR
 - `REFUSING TO START`: 사유별로 고친다. `--force` 는 쓰지 않는다.
 - `vehicle_status_missing`: `source real/race/tools/overlay.sh` 로 overlay 확인, `/limo_status` 발행 확인. 노드는 토픽이 나타나면 2 s 안에 자동 구독한다.
   토픽 자체가 없는 로봇이면 1-C 수동 모드 확인 후 `--manual-mode-confirmed`(motion_mode 검사만 생략, 받침대 조향 확인이 전제).
-- `map -> odom` 이중 발행: 이전 AMCL 이 남아 있는 경우. `docker exec limo_race bash -lc 'ps -eo pid,args | grep -E "amcl|map_server|lifecycle" | grep -v grep'` 로 PID 확인 후 `kill -TERM <PID>`.
+- `map -> odom` 이중 발행: 이전 AMCL 이 남아 있는 경우. `session.sh status` 로 남은 amcl 세션을 보고 `session.sh stop amcl`.
+  세션 밖에서 띄운 것이면 `ps -eo pid,args | grep -E "amcl|map_server|lifecycle" | grep -v grep` 로 PID 확인 후 `kill -TERM <PID>`.
+- `racectl.py` 가 `no subscriber` / `no /race/state`: 레이스 노드가 없거나 다른 ROS_DOMAIN_ID 다. `session.sh status race` 와
+  `printenv ROS_DOMAIN_ID` 를 같은 컨테이너 셸에서 확인.
 - 랩이 이상하게 빨리 찍힘: `laps_rejected` 확인, 외부 랩 수를 기록으로 쓴다.
-- 차가 벽 쪽으로 붙어 멈춤: 리모컨으로 빼내고 `--initial-pose` 로 재시작. 후진 플래그는 쓰지 않는다.
+- 차가 벽 쪽으로 붙어 멈춤: `racectl.py estop` → 리모컨으로 빼내고 `--initial-pose` 로 재시작. 후진 플래그는 쓰지 않는다.

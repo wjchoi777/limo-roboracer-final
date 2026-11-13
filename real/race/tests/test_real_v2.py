@@ -459,5 +459,113 @@ class ManualModeConfirmed(unittest.TestCase):
         self.assertIn("started with `--manual-mode-confirmed`", src)
 
 
+class RemoteGoAndState(unittest.TestCase):
+    def test_go_topic_arms_only_an_initialized_idle_node_and_estop_disarms_it(self):
+        n = make_node(node_args(yes=False))
+        try:
+            n.initialized = False
+            n.on_go(S(data=True))
+            self.assertFalse(n.started)
+            n.initialized = True
+            n.on_go(S(data=False))
+            self.assertFalse(n.started)
+            self.assertTrue(n.on_go(S(data=True)) is None and n.started)
+            self.assertTrue(any(m == 'GO from /race/go' for m in (e['msg'] for e in n.events)))
+            n.on_estop(S(data=True))
+            self.assertTrue(n.estop)
+            self.assertFalse(n.started)
+            self.assertEqual(n.cmd_pub.sent[-1], (0., 0.))
+            n.on_go(S(data=True))
+            self.assertFalse(n.started)
+            n.on_estop(S(data=False))
+            self.assertFalse(n.estop)
+            self.assertFalse(n.started)
+            n.on_go(S(data=True))
+            self.assertTrue(n.started)
+            n.kb.lines = ['e']
+            n.handle_keys()
+            self.assertTrue(n.estop and not n.started)
+            n.kb.lines = ['e', 'go']
+            n.handle_keys()
+            self.assertFalse(n.estop)
+            self.assertTrue(n.started)
+        finally:
+            close_node(n)
+
+    def test_state_line_is_published_at_most_twice_a_second(self):
+        n = make_node(node_args(yes=False))
+        try:
+            sent = []
+            n.state_pub = S(publish=lambda m: sent.append(m.data))
+            n.publish_state(100.)
+            n.publish_state(100.2)
+            n.publish_state(100.6)
+            self.assertEqual(len(sent), 2)
+            self.assertIn('state=wait started=0 estop=0', sent[0])
+            self.assertIn('cmd=0.00,0.00', sent[0])
+        finally:
+            close_node(n)
+
+    def test_racectl_knows_the_commands(self):
+        res = subprocess.run([sys.executable, str(RACE / 'tools' / 'racectl.py'), '--help'],
+                             capture_output=True, text=True)
+        for word in ('go', 'estop', 'release', 'status'):
+            self.assertIn(word, res.stdout)
+        src = (RACE / 'tools' / 'racectl.py').read_text()
+        self.assertIn("'/race/go', True", src)
+        self.assertIn("'/race/estop', True", src)
+        self.assertIn("'/race/estop', False", src)
+
+
+class DetachedSession(unittest.TestCase):
+    SCRIPT = RACE / 'tools' / 'session.sh'
+
+    def run_sh(self, sdir, *args, backend='setsid'):
+        env = dict(os.environ, SESSION_DIR=sdir, SESSION_SOURCE='/dev/null', SESSION_BACKEND=backend)
+        return subprocess.run(['bash', str(self.SCRIPT), *args], env=env, capture_output=True,
+                              text=True, timeout=60)
+
+    def test_node_survives_a_killed_launcher_shell_and_stops_on_sigint(self):
+        with tempfile.TemporaryDirectory() as sdir:
+            env = dict(os.environ, SESSION_DIR=sdir, SESSION_SOURCE='/dev/null', SESSION_BACKEND='setsid')
+            launcher = subprocess.Popen(
+                ['bash', '-c', 'bash "$0" start t -- bash -c \'trap "echo got-int; exit 0" INT; '
+                 'while true; do echo tick; sleep 0.2; done\' && sleep 30', str(self.SCRIPT)],
+                env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            pidf = Path(sdir, 't.pid')
+            for _ in range(100):
+                if pidf.is_file() and pidf.read_text().strip():
+                    break
+                time.sleep(.1)
+            pid = int(pidf.read_text())
+            launcher.kill()
+            launcher.wait(timeout=5)
+            time.sleep(1.)
+            os.kill(pid, 0)
+            res = self.run_sh(sdir, 'status', 't')
+            self.assertIn('t: RUNNING pid %d' % pid, res.stdout)
+            n_before = Path(sdir, 't.log').read_text().count('tick')
+            time.sleep(.6)
+            self.assertGreater(Path(sdir, 't.log').read_text().count('tick'), n_before)
+            res = self.run_sh(sdir, 'stop', 't')
+            self.assertIn('t: stopped', res.stdout)
+            self.assertNotIn('kill -TERM', res.stdout)
+            self.assertIn('got-int', Path(sdir, 't.log').read_text())
+            with self.assertRaises(ProcessLookupError):
+                os.kill(pid, 0)
+
+    def test_start_refuses_a_duplicate_and_reports_a_dead_command(self):
+        with tempfile.TemporaryDirectory() as sdir:
+            res = self.run_sh(sdir, 'start', 'x', '--', 'sleep', '30')
+            self.assertEqual(res.returncode, 0, res.stderr)
+            res = self.run_sh(sdir, 'start', 'x', '--', 'sleep', '30')
+            self.assertEqual(res.returncode, 1)
+            self.assertIn('already running', res.stderr)
+            self.run_sh(sdir, 'stop', 'x')
+            res = self.run_sh(sdir, 'start', 'y', '--', 'false')
+            self.assertEqual(res.returncode, 1)
+            self.assertIn('did not start', res.stderr)
+
+
 if __name__ == '__main__':
     unittest.main()

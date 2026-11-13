@@ -393,6 +393,7 @@ class FakePub(object):
 class FakeNode(object):
     publish_cmd = rn.RaceNodeReal.publish_cmd
     request_stop = rn.RaceNodeReal.request_stop
+    request_go = rn.RaceNodeReal.request_go
     halt = rn.RaceNodeReal.halt
 
     def __init__(self):
@@ -402,6 +403,7 @@ class FakeNode(object):
         self.finished = False
         self.estop = False
         self.started = True
+        self.initialized = True
         self.state = 'run'
         self.last_cmd = None
         self.nonfinite_blocked = 0

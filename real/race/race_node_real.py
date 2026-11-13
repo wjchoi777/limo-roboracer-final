@@ -30,7 +30,7 @@ from geometry_msgs.msg import Twist, PoseStamped, Point
 from rosgraph_msgs.msg import Clock
 from nav_msgs.msg import Odometry, Path
 from sensor_msgs.msg import LaserScan
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, String
 from std_srvs.srv import Empty
 from visualization_msgs.msg import Marker
 from tf2_msgs.msg import TFMessage
@@ -602,6 +602,7 @@ class RaceNodeReal(Node):
         self.plan_stamp = None
         self.plan = None
         self.pose_t = None
+        self.pose = None
         self.planning_input = None
         self.plan_age_now = 0.0
         self.plan_age_max = 0.0
@@ -713,6 +714,9 @@ class RaceNodeReal(Node):
         self.create_subscription(LaserScan, topics.get('scan', '/scan'), self.on_scan, SENSOR,
                                  callback_group=self.cb_plan)
         self.create_subscription(Bool, '/race/estop', self.on_estop, 10)
+        self.create_subscription(Bool, '/race/go', self.on_go, 10)
+        self.state_pub = self.create_publisher(String, '/race/state', 10)
+        self.state_pub_t = float('-inf')
         self.nomotion_client = self.create_client(Empty, '/request_nomotion_update',
                                                   callback_group=self.cb_sensor)
         self.nomotion_future = None
@@ -872,6 +876,36 @@ class RaceNodeReal(Node):
 
     def on_estop(self, msg):
         self.set_estop(msg.data, '/race/estop')
+
+    def request_go(self, source='keyboard'):
+        with self.out_lock:
+            can_start = not (self.started or self.estop or self.halted or not self.initialized)
+            if can_start:
+                self.started = True
+        if can_start:
+            self.log('GO from %s' % source)
+        elif not self.started:
+            self.log('go from %s ignored (initialized=%s estop=%s halted=%s)'
+                     % (source, self.initialized, self.estop, self.halted))
+        return can_start
+
+    def on_go(self, msg):
+        if msg.data:
+            self.request_go('/race/go')
+
+    def publish_state(self, now):
+        if now - self.state_pub_t < 0.5:
+            return
+        self.state_pub_t = now
+        cmd = self.last_cmd or (0.0, 0.0)
+        pose = self.pose
+        m = String()
+        m.data = ('state=%s started=%d estop=%d halted=%d finished=%d initialized=%d laps=%d '
+                  'cmd=%.2f,%.2f run_s=%.1f pose=%s'
+                  % (self.state, self.started, self.estop, self.halted, self.finished,
+                     self.initialized, self.lap_count, cmd[0], cmd[1], self.run_time(),
+                     'none' if pose is None else '%.3f,%.3f,%.3f' % tuple(pose[:3])))
+        self.state_pub.publish(m)
 
     def on_tf(self, msg):
         for tr in msg.transforms:
@@ -1446,12 +1480,7 @@ class RaceNodeReal(Node):
     def handle_keys(self):
         for line in self.kb.take():
             if line in ('go', 'g', 'start'):
-                with self.out_lock:
-                    can_start = not (self.started or self.estop or self.halted)
-                    if can_start:
-                        self.started = True
-                if can_start:
-                    self.log('GO')
+                self.request_go('keyboard')
             elif line in ('e', 'estop', 'stop'):
                 self.set_estop(source='keyboard')
             elif line in ('q', 'quit'):
@@ -1471,6 +1500,7 @@ class RaceNodeReal(Node):
         self.tick_prev = _tick
         self.handle_keys()
         self.ensure_status_subscription(now=_tick)
+        self.publish_state(_tick)
         if self.finished:
             self.halt()
             return
