@@ -90,12 +90,18 @@ LIMO1 inside the practice container, PRO on the host:
 ros2 launch wego teleop_launch.py
 ```
 
-`/limo_status` lives in a separate workspace. Source it in every shell that
-needs the Ackermann-mode and battery checks:
+`/limo_status` lives in a separate workspace, `~/Documents/limo_basic_ws` or
+`~/Documents/limo_ws` depending on the course material. Source it in every
+shell that needs the Ackermann-mode and battery checks; the helper tries both
+names in that order, honours `LIMO_DRIVER_WS`, and lists every
+`install/setup.bash` under `~/Documents` when neither exists:
 
 ```bash
-[ -f ~/Documents/limo_basic_ws/install/setup.bash ] && source ~/Documents/limo_basic_ws/install/setup.bash
+source real/race/tools/overlay.sh
 ```
+
+`docker/run_robot.sh` runs the same lookup on the host and passes the result
+into the container as `LIMO_DRIVER_WS`.
 
 Without it the self check reports `/limo_status` as missing and refuses to drive.
 `--force` only overrides startup checks; required runtime vehicle-status checks

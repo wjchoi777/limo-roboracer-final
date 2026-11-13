@@ -45,19 +45,22 @@ grep -c "${GITHUB_PAT}" .git/config
 git describe --tags --exact-match && git rev-parse HEAD && git status --short
 docker pull wj7777/limo_race:latest
 docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Id}}' wj7777/limo_race:latest
-ls "$HOME/Documents/limo_basic_ws/install/setup.bash"
+OVERLAY_FUNCTIONS_ONLY=1 source real/race/tools/overlay.sh && limo_driver_ws "$HOME/Documents"
 ```
 
-통과: `real-v2.2` 출력, 상태 비어 있음, `linux/arm64`, overlay setup.bash 존재, `grep -c` 가 `0`(원격 URL 에 토큰 없음),
+통과: `real-v2.2` 출력, 상태 비어 있음, `linux/arm64`, 드라이버 워크스페이스 경로 한 줄(`~/Documents/limo_basic_ws` 또는 `~/Documents/limo_ws`,
+수업 자료에 둘 다 나오므로 이 순서로 찾는다), `grep -c` 가 `0`(원격 URL 에 토큰 없음),
 `credential` 설정 없음과 `~/.git-credentials` 없음(있으면 수업 공용 계정의 것일 수 있으니 지우지 말고 기록만 한다. 우리 토큰은 거기에 저장되지 않는다).
 `read -rs` 앞뒤의 `set ±o history` 는 토큰 줄이 bash history 에 남지 않게 한다. 토큰이 들어간 `git clone` 줄도 history 에 남으므로 종료 때 `history -c` 를 한다.
-실패: clone 인증 실패 → PAT 권한/만료 확인. overlay 없음 → 담당자에게 `limo_status` 메시지 패키지 위치 확인.
+실패: clone 인증 실패 → PAT 권한/만료 확인. 워크스페이스 없음 → 같은 명령이 `~/Documents` 아래 `install/setup.bash` 후보를 출력한다.
+그중 드라이버 것을 골라 `export LIMO_DRIVER_WS=<워크스페이스 디렉터리>` 로 지정하고(호스트에서 run_robot.sh 를 띄우기 전에),
+후보도 없으면 담당자에게 `limo_status` 메시지 패키지 위치 확인(2-A 의 `--manual-mode-confirmed` 절차로 넘어갈 수 있다).
 기록: 커밋 해시, 이미지 ID, 로봇 사용자 이름, 호스트 ROS_DOMAIN_ID/RMW(`printenv ROS_DOMAIN_ID RMW_IMPLEMENTATION`).
 
 ### 1-B. 기존 bringup 확인과 컨테이너 진입 (호스트 셸, 10분)
 
 ```bash
-source /opt/ros/humble/setup.bash && source "$HOME/Documents/limo_basic_ws/install/setup.bash"
+source /opt/ros/humble/setup.bash && source real/race/tools/overlay.sh "$HOME/Documents"
 ros2 topic list
 ros2 topic info /limo_status --verbose | head -20
 ros2 topic info /cmd_vel --verbose | grep -c "Publisher count\|Subscription count"
@@ -66,17 +69,20 @@ WORKDIR_HOST="$HOME/Documents" ./docker/run_robot.sh --model PRO
 
 통과: `/scan /odom /tf /limo_status` 가 보이고 `/cmd_vel` 구독자(드라이버)가 1개. bringup 이 없으면 담당자의
 기존 방식으로 띄운다(우리 쪽에서 드라이버를 띄우지 않는다). 컨테이너 안에서는 `pwd` 가 호스트 Documents 경로다.
+`run_robot.sh` 는 찾은 드라이버 워크스페이스를 `driver workspace:` 줄로 출력하고 컨테이너에 `LIMO_DRIVER_WS` 로 넘긴다.
+`/limo_status` 가 목록에 없으면 기록하고 2-A 의 `--manual-mode-confirmed` 절차를 따른다(수업 자료의 필수 토픽 목록에는 없다).
 
 컨테이너 셸 공통 머리말(모든 컨테이너 셸에서 먼저 실행):
 
 ```bash
 cd limo-roboracer-midterm
-source /opt/ros/humble/setup.bash && source ../limo_basic_ws/install/setup.bash
+source /opt/ros/humble/setup.bash && source real/race/tools/overlay.sh
 python3 -c "import limo_msgs.msg; print('limo_msgs ok')"
 ros2 topic echo /limo_status --once | head -20
 ```
 
-통과: `limo_msgs ok`, `motion_mode: 1`, 배터리 전압 > 10.5 V. 실패: import 실패면 overlay 경로 확인.
+통과: `driver overlay: <경로>`, `limo_msgs ok`, `motion_mode: 1`, 배터리 전압 > 10.5 V. 실패: `driver overlay: none` 이면 출력된 후보 중
+드라이버 워크스페이스를 `LIMO_DRIVER_WS=<디렉터리> source real/race/tools/overlay.sh` 로 지정. import 실패면 그 워크스페이스에 `limo_msgs` 가 없는 것이다.
 `motion_mode` 가 1이 아니면 리모컨/스위치로 Ackermann 모드로 바꾼다(소프트웨어로 못 바꿈).
 
 ### 1-C. 바퀴 띄우고 정지·방향 확인 (컨테이너 셸, 20분) — 필수
@@ -345,7 +351,7 @@ python3 real/race/race_node_real.py --model PRO --config real/config/measured_PR
 ## 실패 시 공통 대처
 
 - `REFUSING TO START`: 사유별로 고친다. `--force` 는 쓰지 않는다.
-- `vehicle_status_missing`: overlay source 확인, `/limo_status` 발행 확인. 노드는 토픽이 나타나면 2 s 안에 자동 구독한다.
+- `vehicle_status_missing`: `source real/race/tools/overlay.sh` 로 overlay 확인, `/limo_status` 발행 확인. 노드는 토픽이 나타나면 2 s 안에 자동 구독한다.
 - `map -> odom` 이중 발행: 이전 AMCL 이 남아 있는 경우. `docker exec limo_race bash -lc 'ps -eo pid,args | grep -E "amcl|map_server|lifecycle" | grep -v grep'` 로 PID 확인 후 `kill -TERM <PID>`.
 - 랩이 이상하게 빨리 찍힘: `laps_rejected` 확인, 외부 랩 수를 기록으로 쓴다.
 - 차가 벽 쪽으로 붙어 멈춤: 리모컨으로 빼내고 `--initial-pose` 로 재시작. 후진 플래그는 쓰지 않는다.

@@ -57,6 +57,14 @@ RAW_MODEL="$( [ -r /proc/device-tree/model ] && tr -d '\0' < /proc/device-tree/m
 
 echo "model=$MODEL hostname=$(hostname) device-tree=\"$RAW_MODEL\" image=$IMAGE container=$NAME"
 
+OVERLAY_FUNCTIONS_ONLY=1 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../real/race/tools/overlay.sh"
+DRIVER_WS="$(limo_driver_ws "$WORKDIR_HOST")" || DRIVER_WS=""
+if [ -n "$DRIVER_WS" ]; then
+  echo "driver workspace: $DRIVER_WS (sourced in the container with: source real/race/tools/overlay.sh)"
+else
+  echo "warning: no driver workspace found under $WORKDIR_HOST - /limo_status checks will report it missing" >&2
+fi
+
 if [[ "$MODEL" != "PRO" && "$MODEL" != "LIMO1" ]]; then
   echo "could not tell the model from /proc/device-tree/model - pass --model LIMO1 or --model PRO" >&2
   exit 1
@@ -132,6 +140,8 @@ ARGS=(
   -e "RMW_IMPLEMENTATION=${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}"
   -e "ROS_LOCALHOST_ONLY=${ROS_LOCALHOST_ONLY:-0}"
   -e "LIMO_MODEL=$MODEL"
+  -e "LIMO_DOCUMENTS=$WORKDIR_CONT"
+  -e "LIMO_DRIVER_WS=$DRIVER_WS"
 )
 
 if [ "$MODEL" = "LIMO1" ]; then
