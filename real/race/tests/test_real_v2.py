@@ -403,5 +403,61 @@ class DriverOverlay(unittest.TestCase):
             self.assertIn('LIMO_DRIVER_WS=', res.stdout.splitlines())
 
 
+class ManualModeConfirmed(unittest.TestCase):
+    def cfg(self, require=True):
+        return {'race': {'selfcheck': {'require_limo_status': require, 'battery_min_v': 10.}},
+                'limo_status': {'ackermann_motion_mode': 1}}
+
+    def test_missing_status_holds_unless_the_flag_is_given(self):
+        self.assertEqual(rn.vehicle_status_issues(None, None, 5., self.cfg()),
+                         ['vehicle_status_missing'])
+        self.assertEqual(rn.vehicle_status_issues(None, None, 5., self.cfg(), manual_mode=True), [])
+        self.assertEqual(rn.vehicle_status_issues(None, None, 5., self.cfg(False)), [])
+
+    def test_only_the_motion_mode_check_is_skipped(self):
+        st = S(motion_mode=0, error_code=0, battery_voltage=9.)
+        plain = rn.vehicle_status_issues(st, 3., 5., self.cfg())
+        self.assertEqual(plain, ['vehicle_status_stale', 'wrong_motion_mode', 'battery_untrusted'])
+        manual = rn.vehicle_status_issues(st, 3., 5., self.cfg(), manual_mode=True)
+        self.assertEqual(manual, ['vehicle_status_stale', 'battery_untrusted'])
+        st = S(motion_mode=0, error_code=3, battery_voltage=12.)
+        self.assertEqual(rn.vehicle_status_issues(st, 4.5, 5., self.cfg(), manual_mode=True),
+                         ['vehicle_error'])
+
+    def test_selfcheck_warns_instead_of_failing_and_keeps_the_other_checks(self):
+        for manual in (False, True):
+            n = make_node(node_args(manual_mode_confirmed=manual))
+            try:
+                n.sck['require_limo_status'] = True
+                fails, notes = n.selfcheck()
+                status_fail = [f for f in fails if 'cannot confirm Ackermann' in f]
+                self.assertTrue(any('no /scan' in f for f in fails))
+                self.assertTrue(any('localization is not running' in f for f in fails))
+                if manual:
+                    self.assertEqual(status_fail, [])
+                    self.assertTrue(any(x.startswith('WARNING') and 'manual-mode-confirmed' in x
+                                        for x in notes))
+                else:
+                    self.assertEqual(len(status_fail), 1)
+                    self.assertFalse(any(x.startswith('WARNING') for x in notes))
+                n.status = S(motion_mode=2, error_code=0, battery_voltage=12.)
+                fails, notes = n.selfcheck()
+                mode_fail = [f for f in fails if f.startswith('motion_mode=')]
+                self.assertEqual(len(mode_fail), 0 if manual else 1)
+                n.status = S(motion_mode=2, error_code=0, battery_voltage=9.)
+                fails, notes = n.selfcheck()
+                self.assertTrue(any(f.startswith('battery') for f in fails))
+            finally:
+                close_node(n)
+
+    def test_cli_knows_the_flag_and_the_report_records_it(self):
+        res = subprocess.run([sys.executable, str(RACE / 'race_node_real.py'), '--help'],
+                             capture_output=True, text=True)
+        self.assertIn('--manual-mode-confirmed', res.stdout)
+        src = (RACE / 'race_node_real.py').read_text()
+        self.assertIn("'manual_mode_confirmed': bool(getattr(args, 'manual_mode_confirmed', False))", src)
+        self.assertIn("started with `--manual-mode-confirmed`", src)
+
+
 if __name__ == '__main__':
     unittest.main()

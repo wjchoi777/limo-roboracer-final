@@ -381,14 +381,17 @@ def scan_is_usable(msg):
     return bool(usable.mean()>=.2)
 
 
-def vehicle_status_issues(status, received_t, now, cfg):
+def vehicle_status_issues(status, received_t, now, cfg, manual_mode=False):
     check=cfg.get('race',{}).get('selfcheck',{})
     if status is None:
-        return ['vehicle_status_missing'] if check.get('require_limo_status',True) else []
+        if manual_mode or not check.get('require_limo_status',True):
+            return []
+        return ['vehicle_status_missing']
     issues=[]
     if received_t is None or now-received_t>1.:
         issues.append('vehicle_status_stale')
-    if getattr(status,'motion_mode',None)!=cfg.get('limo_status',{}).get('ackermann_motion_mode',1):
+    if (not manual_mode and getattr(status,'motion_mode',None)
+            !=cfg.get('limo_status',{}).get('ackermann_motion_mode',1)):
         issues.append('wrong_motion_mode')
     if getattr(status,'error_code',0):
         issues.append('vehicle_error')
@@ -406,6 +409,7 @@ class RaceNodeReal(Node):
             self.set_parameters([rclpy.parameter.Parameter('use_sim_time', value=True)])
         self.session = session
         self.args = args
+        self.manual_mode = bool(getattr(args, 'manual_mode_confirmed', False))
         self.cb_control = MutuallyExclusiveCallbackGroup()
         self.cb_sensor = MutuallyExclusiveCallbackGroup()
         self.cb_plan = MutuallyExclusiveCallbackGroup()
@@ -1337,18 +1341,25 @@ class RaceNodeReal(Node):
                 notes.append('%s: %d messages, single publisher' % (name, rec['count']))
         want_status = bool(self.sck.get('require_limo_status', True)) and not self.session.sim
         want_mode = self.cfg.get('limo_status', {}).get('ackermann_motion_mode', 1)
+        manual = self.manual_mode
         if self.session.sim:
             notes.append('sim: motion_mode and battery checks skipped')
         elif self.status is None:
             msg = 'no %s message, cannot confirm Ackermann mode or battery' % \
                   self.cfg.get('topics', {}).get('limo_status', '/limo_status')
-            (fails if want_status else notes).append(msg)
+            if manual:
+                notes.append('WARNING %s; --manual-mode-confirmed: Ackermann mode taken from '
+                             'the wheels-off steering check, battery not checked' % msg)
+            else:
+                (fails if want_status else notes).append(msg)
         else:
             mm = getattr(self.status, 'motion_mode', None)
-            if mm != want_mode:
-                fails.append('motion_mode=%s, Ackermann is %s' % (mm, want_mode))
-            else:
+            if mm == want_mode:
                 notes.append('motion_mode=%s (Ackermann)' % mm)
+            elif manual:
+                notes.append('WARNING motion_mode=%s not checked (--manual-mode-confirmed)' % mm)
+            else:
+                fails.append('motion_mode=%s, Ackermann is %s' % (mm, want_mode))
             bv = getattr(self.status, 'battery_voltage', None)
             bmin = float(self.sck.get('battery_min_v', 10.0))
             if bv is not None:
@@ -1484,10 +1495,14 @@ class RaceNodeReal(Node):
             print(bar)
             print('  SELF CHECK')
             for n in notes:
-                print('    ok    %s' % n)
+                print('    %s  %s' % ('WARN' if n.startswith('WARNING') else 'ok  ', n))
             for fl in fails:
                 print('    FAIL  %s' % fl)
             print(bar)
+            if self.manual_mode:
+                self.log('--manual-mode-confirmed: motion_mode is not checked at start or while '
+                         'driving; the operator confirmed Ackermann steering with the wheels off '
+                         'the ground')
             if fails and not self.args.force:
                 print('  REFUSING TO START - fix the above, or pass --force to override')
                 print(bar)
@@ -1544,7 +1559,7 @@ class RaceNodeReal(Node):
         self.planning_input=(tuple(pose),self.pose_t,candidate_idx,float(self.v_meas),
                              float(self.kappa_prev),float(self.lat_i))
         quality = ([] if self.session.sim else vehicle_status_issues(
-            *self.vehicle_state,now,self.cfg))
+            *self.vehicle_state,now,self.cfg,self.manual_mode))
         if self.scan_usable is False:
             quality.append('scan_invalid')
         cov = self.localization_cov()
@@ -2486,6 +2501,10 @@ def main():
     ap.add_argument('--stall-timeout', type=float, default=0.0,
                     help='end the run when the robot has not moved for this long')
     ap.add_argument('--force', action='store_true', help='start even when the self check fails')
+    ap.add_argument('--manual-mode-confirmed', action='store_true',
+                    help='skip only the /limo_status motion_mode check, with a warning; use after '
+                         'the wheels-off-the-ground steering check when /limo_status is not '
+                         'published. Every other self check and runtime watchdog stays on')
     ap.add_argument('--no-avoid', action='store_true', help='disable obstacle avoidance')
     ap.add_argument('--allow-reverse', action='store_true',
                     help='permit the reverse recovery as a last resort in q1-q3; '
@@ -2647,6 +2666,7 @@ def summarize(session, args, node):
         'laps_rejected': node.laps_rejected, 'lap_min_s': node.lap_min_s,
         'speed_cap': node.speed_cap,
         'selfcheck': sc, 'selfcheck_ok': not sc['fails'], 'forced': bool(args.force),
+        'manual_mode_confirmed': bool(getattr(args, 'manual_mode_confirmed', False)),
         'speed_max': node.speed_max, 'a_lat_max': node.a_lat_mode,
         'avoid_enable': node.avoid_enable,
         'obs_untrusted_at_end': node.obs_untrusted,
@@ -2776,6 +2796,8 @@ def write_md(session, r):
         L.append('- **FAIL**: %s' % fl)
     if r['forced']:
         L.append('- started with `--force`')
+    if r.get('manual_mode_confirmed'):
+        L.append('- started with `--manual-mode-confirmed` (motion_mode check skipped)')
     L.append('')
     L.append('## laps')
     L.append('')

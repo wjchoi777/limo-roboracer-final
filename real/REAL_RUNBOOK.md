@@ -95,6 +95,9 @@ ros2 topic echo /limo_status --once | head -20
 python3 real/diag/ackermann_test.py --model PRO --config real/config/default_PRO.yaml --stand --max-speed 0.2 --timeout 300
 ```
 
+`/limo_status` 가 없어 `REFUSING to drive: /limo_status never arrived` 가 나오면(1-B 에서 토픽이 없던 경우) 바퀴가 떠 있는지
+다시 확인한 뒤 같은 명령에 `--force-mode` 를 붙여 돈다. 이 플래그는 받침대 위에서만 쓴다.
+
 수동 절차(자동 절차가 거부되거나 눈으로 다시 보고 싶을 때):
 
 ```bash
@@ -120,6 +123,13 @@ sleep 3; kill -9 $PUB; date +%T.%N
   바닥 주행을 하지 않고 담당자에게 알린다. 이 경우 레이스 노드는 종료 시 0을 10회 이상 보내므로 정상 종료는 안전하지만,
   프로세스 강제 종료·통신 단절은 물리 비상정지에만 의존한다는 뜻이다.
 기록: 세 방향 결과, kill 후 정지까지 시간, `logs/PRO_*/ackermann_*.md`.
+
+**`/limo_status` 가 없는 로봇의 Ackermann 모드 확인(수동 모드 확인).** 수업 자료의 필수 토픽 목록에는 `/limo_status` 가 없으므로
+없을 수 있다. 그 경우 레이스 노드는 `motion_mode` 를 읽을 수 없어 `REFUSING TO START` 한다. 위 1-C 에서 `z:+0.4` 에
+**앞바퀴가 실제로 왼쪽으로 꺾이고** `z:-0.4` 에 오른쪽으로 꺾이는 것을 두 사람이 눈으로 확인했을 때만(차동 모드면 앞바퀴는 꺾이지 않고
+좌우 바퀴 속도만 달라진다) 레이스 명령에 `--manual-mode-confirmed` 를 붙인다. 이 플래그는 `motion_mode` 검사 **하나만** 경고로
+바꾸고, `/limo_status` 가 없으면 배터리도 확인되지 않는다는 경고를 남긴다. 나머지 자가 점검(scan, TF, 위치추정, 공분산)과 주행 중
+watchdog 은 그대로다. 리모컨으로 모드를 바꾼 뒤에는 1-C 를 다시 해야 플래그를 쓸 수 있다. 기록: 확인한 사람 2명, 시각.
 
 ### 1-D. 센서·TF (컨테이너 셸, 15분) — 필수
 
@@ -258,7 +268,9 @@ ros2 topic pub --once /race/estop std_msgs/msg/Bool '{data: false}'
 통과: 차가 경로를 따라 20초 주행, `estop ENGAGED` 에서 즉시 정지, 해제 후 `go` 전까지 출발하지 않음.
 보고서(`logs/PRO_*/race_node_real.md`)에서 `max |lateral error| < 0.20 m`, `tick_dt_max < 0.10 s`, `plan() max < 45 ms`,
 `tf age max < 0.3 s`, `stop reasons` 가 estop 외에 없음.
-실패 시: `REFUSING TO START` 사유를 고친다(TF 중복, status 없음, 공분산). 보호를 끄지 않는다. 출발 후 바로 정지하면
+실패 시: `REFUSING TO START` 사유를 고친다(TF 중복, status 없음, 공분산). 보호를 끄지 않는다.
+`no /limo_status message, cannot confirm Ackermann mode` 만 남고 1-C 의 수동 모드 확인을 마쳤으면 레이스 명령에
+`--manual-mode-confirmed` 를 붙인다(SELF CHECK 에 `WARN` 줄로 남고 보고서에 기록된다). `--force` 는 쓰지 않는다. 출발 후 바로 정지하면
 `holding, stop reasons:` 줄을 읽는다(`scan_stale/plan_stale` 은 계산 시간, `localization_untrusted` 는 AMCL 수렴).
 
 ### 2-B. 1랩 → 3랩, 속도 단계 상향 (70분)
@@ -321,6 +333,7 @@ python3 real/race/race_node_real.py --model PRO --config real/config/measured_PR
 |---|---|---|
 | 바퀴 띄우고 0 명령 | 1-C | 멎음 |
 | 전진·좌우 조향 방향 | 1-C | x+ 전진, z+ 좌회전 |
+| Ackermann 모드 | `/limo_status` motion_mode 1, 없으면 1-C 수동 모드 확인 + `--manual-mode-confirmed` | 받침대에서 좌우 조향 확인 |
 | estop | 2-A `/race/estop` 또는 `e` | 즉시 0, 해제 후 `go` 필요 |
 | 노드 강제 종료 시 정지 | 2-C(Ctrl+C, SIGTERM), 1-C(kill -9 송신기) | 0 발행 또는 드라이버 timeout 정지 |
 | 차체·라이다 TF 실측 → 설정 | 1-E, `measured_PRO.yaml` | 경로 재생성 후 selfcheck 통과 |
@@ -352,6 +365,7 @@ python3 real/race/race_node_real.py --model PRO --config real/config/measured_PR
 
 - `REFUSING TO START`: 사유별로 고친다. `--force` 는 쓰지 않는다.
 - `vehicle_status_missing`: `source real/race/tools/overlay.sh` 로 overlay 확인, `/limo_status` 발행 확인. 노드는 토픽이 나타나면 2 s 안에 자동 구독한다.
+  토픽 자체가 없는 로봇이면 1-C 수동 모드 확인 후 `--manual-mode-confirmed`(motion_mode 검사만 생략, 받침대 조향 확인이 전제).
 - `map -> odom` 이중 발행: 이전 AMCL 이 남아 있는 경우. `docker exec limo_race bash -lc 'ps -eo pid,args | grep -E "amcl|map_server|lifecycle" | grep -v grep'` 로 PID 확인 후 `kill -TERM <PID>`.
 - 랩이 이상하게 빨리 찍힘: `laps_rejected` 확인, 외부 랩 수를 기록으로 쓴다.
 - 차가 벽 쪽으로 붙어 멈춤: 리모컨으로 빼내고 `--initial-pose` 로 재시작. 후진 플래그는 쓰지 않는다.
