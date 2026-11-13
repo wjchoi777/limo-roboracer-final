@@ -37,6 +37,13 @@ inc 60 "bash $HERE/session.sh amcl --sim --yes --map-name sim_track --logdir $D/
 cat "$D/amcl_start.log"
 wait_log "$D/sessions/amcl.log" "localization is up" 60 || { note "- FAIL: AMCL session did not report localization"; cat "$D/sessions/amcl.log" | tail -20; exit 1; }
 note "- AMCL running detached (pid $(cat "$D/sessions/amcl.pid"))"
+inc 60 "python3 $HERE/set_initialpose.py --sim --map-name sim_track --logdir $D/initialpose" > "$D/initialpose.log" 2>&1
+RC_IP=$?
+cat "$D/initialpose.log"
+check "set_initialpose.py re-seeds AMCL from start_pose.yaml (rc $RC_IP)" "$([ $RC_IP = 0 ] && grep -q '^PASS' "$D/initialpose.log" && echo 1 || echo 0)"
+inc 60 "python3 $HERE/set_initialpose.py --sim --map-name sim_track --pose 0.3,0.0,0.0 --logdir $D/initialpose2" > "$D/initialpose2.log" 2>&1
+check "set_initialpose.py accepts an explicit --pose (rc $?)" "$(grep -q 'from command line' "$D/initialpose2.log" && grep -q 'sent /initialpose' "$D/initialpose2.log" && echo 1 || echo 0)"
+inc 60 "python3 $HERE/set_initialpose.py --sim --map-name sim_track --logdir $D/initialpose3" > "$D/initialpose3.log" 2>&1
 
 timeout 60 docker exec -d "$C" bash -lc "cd $WS && source /opt/ros/humble/setup.bash && export SESSION_DIR=$D/sessions SESSION_SOURCE=/opt/ros/humble/setup.bash && echo \$\$ > $D/launcher_shell.pid && bash $HERE/session.sh race --sim --map-name sim_track --path-npz $PATH_NPZ --mode q1 --laps $LAPS --timeout 400 --logdir $D/race > $D/race_start.log 2>&1 && sleep 600"
 wait_log "$D/sessions/race.log" "type  go" 90 || { note "- FAIL: race node did not reach the go prompt"; tail -30 "$D/sessions/race.log"; exit 1; }

@@ -20,6 +20,7 @@ bash real/race/tools/session.sh logs race                           # 로그 따
 bash real/race/tools/session.sh attach race                         # tmux 일 때만 키보드 go/e/q, 나올 때 Ctrl+b d
 bash real/race/tools/session.sh stop race                           # SIGINT → SIGTERM → SIGKILL 순서로 종료(=q)
 python3 real/race/tools/racectl.py go|estop|release|status          # 터미널 없이 출발·정지·해제·상태
+python3 real/race/tools/set_initialpose.py --model PRO --config real/config/measured_PRO.yaml --map-name track_real [--pose x,y,yaw]
 ```
 
 로봇 이미지에 tmux 가 있는지는 1-B 에서 확인한다(`command -v tmux`). 시뮬 검증은 setsid 경로로 했다
@@ -274,7 +275,8 @@ bash real/race/tools/session.sh amcl --model PRO --config real/config/measured_P
 bash real/race/tools/session.sh logs amcl
 ```
 
-차를 테이프 표시에 정확히 놓는다. 다른 위치에서 시작하려면 `--initial-pose x,y,yaw` 를 준다.
+차를 테이프 표시에 정확히 놓는다. 다른 위치에서 시작하려면 `--initial-pose x,y,yaw` 를 주거나, AMCL 이 뜬 뒤
+`set_initialpose.py --pose x,y,yaw` 로 다시 보낸다(2-D).
 레이스 세션(같은 컨테이너 셸에서):
 
 ```bash
@@ -341,6 +343,25 @@ python3 real/race/tools/racectl.py go
 다시 띄워 주행 중 `session.sh status race` 로 PID 를 읽고 `kill -TERM <PID>` → 정지 확인(stop 이 TERM 까지 가는 경우와 같다).
 둘 다 기록.
 
+### 2-D. 차를 뺐다가 다시 놓는 경우 (재위치 추정)
+
+규정: 트랙에서 뺀 차는 **나갔던 위치**에 다시 놓고, 초기 위치 전송은 키보드 사용 예외다. AMCL 은 들어 옮기는 동안 odom 이 멈추므로
+다시 놓은 자리로 알려 줘야 한다.
+
+1. 빼기 전에 `racectl.py estop`(또는 이미 멈춘 상태) → `racectl.py status` 의 `pose=x,y,yaw` 를 적는다. 노드가 죽어 있으면
+   `logs/PRO_*/race_raw.csv` 마지막 줄의 pose 를 쓴다.
+2. 차를 들어 올려 옮긴다. AMCL·레이스 세션은 끄지 않는다.
+3. 나갔던 자리(또는 테이프 출발 표시)에 바퀴 방향까지 맞춰 놓는다.
+4. 초기 위치 전송(한 줄):
+   ```bash
+   python3 real/race/tools/set_initialpose.py --model PRO --config real/config/measured_PRO.yaml --map-name track_real --pose <x>,<y>,<yaw>
+   ```
+   출발 표시에 놓았으면 `--pose` 없이(저장된 `start_pose.yaml` 사용). 출력의 `PASS: covariance within the self check limits` 와
+   `m from the seed` 가 0.3 m 안인지 본다. `WARN` 이면 2초 뒤 한 번 더 보내고, 그래도 크면 차 위치를 다시 맞춘다.
+5. `racectl.py release` → `racectl.py status` 가 `state=wait` → `racectl.py go`. AMCL 공분산이 아직 크면 노드가
+   `localization_untrusted` 로 스스로 홀드하고 수렴 뒤 출발한다.
+기록: 뺀 이유, 적어 둔 pose, set_initialpose 출력, 재출발까지 시간.
+
 ### 2-E. 킬 스위치 시연 (검사용, 5분)
 
 소프트 estop 은 토글식이다(`/race/estop` true/false, 키보드 `e`). 심사자 앞에서 0.3 m/s 주행 중:
@@ -400,10 +421,11 @@ python3 real/race/tools/racectl.py go
 | 하드웨어 킬 스위치 | 2-E 리모컨 모드 전환(받침대) | 바퀴 멎음, 시간 기록 |
 | 노드 강제 종료 시 정지 | 2-C(`session.sh stop`, SIGTERM), 1-C(kill -9 송신기) | 0 발행 또는 드라이버 timeout 정지 |
 | ssh 끊김 뒤 복귀 | 2-A 재접속 → `session.sh status`/`logs`, `racectl.py status` | 노드 유지, 명령 전달 |
+| 재위치 추정 | 2-D `set_initialpose.py` | `PASS`, seed 오차 < 0.3 m |
 | 차체·라이다 TF 실측 → 설정 | 1-E, `measured_PRO.yaml` | 경로 재생성 후 selfcheck 통과 |
 | odom TF 중복 | 1-D probe, selfcheck | stamp 역행 0 |
 | 매핑 품질 | 1-G | 폐합 < 0.2 m, 벽 연속 |
-| AMCL 초기 위치 | 테이프 표시 위치, `--initial-pose` | 공분산 xx/yy < 0.05 |
+| AMCL 초기 위치 | 테이프 표시 위치, `--initial-pose` 또는 `set_initialpose.py` | 공분산 xx/yy < 0.05 |
 | 속도 단계 상향 | `--speed-cap` 0.2→0.3→0.5→0.7→1.0 | 단계 기준 충족 |
 | 외부 타이머 | 스톱워치 + 영상 | 노드 랩타임과 함께 기록 |
 | 로그 push | 1-H `push_robot_logs.sh` | `pushed robot-logs` |
@@ -435,4 +457,4 @@ python3 real/race/tools/racectl.py go
 - `racectl.py` 가 `no subscriber` / `no /race/state`: 레이스 노드가 없거나 다른 ROS_DOMAIN_ID 다. `session.sh status race` 와
   `printenv ROS_DOMAIN_ID` 를 같은 컨테이너 셸에서 확인.
 - 랩이 이상하게 빨리 찍힘: `laps_rejected` 확인, 외부 랩 수를 기록으로 쓴다.
-- 차가 벽 쪽으로 붙어 멈춤: `racectl.py estop` → 리모컨으로 빼내고 `--initial-pose` 로 재시작. 후진 플래그는 쓰지 않는다.
+- 차가 벽 쪽으로 붙어 멈춤: `racectl.py estop` → 리모컨 또는 손으로 빼내 2-D 절차(`set_initialpose.py --pose`)로 재시작. 후진 플래그는 쓰지 않는다.

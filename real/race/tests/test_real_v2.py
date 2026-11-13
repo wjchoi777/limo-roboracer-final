@@ -15,7 +15,7 @@ import numpy as np
 import yaml
 
 RACE = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(RACE), str(RACE.parent / 'diag'), str(RACE / 'tests')]
+sys.path[:0] = [str(RACE), str(RACE.parent / 'diag'), str(RACE / 'tests'), str(RACE / 'localization')]
 import race_node_real as rn
 import diaglib
 from test_safety import FakePub, circle_path, make_checker
@@ -606,6 +606,82 @@ class KillSwitchToggle(unittest.TestCase):
             self.assertEqual(len(released), 2)
         finally:
             close_node(n)
+
+
+class InitialPoseTool(unittest.TestCase):
+    TOOL = RACE / 'tools' / 'set_initialpose.py'
+
+    def run_tool(self, *args, timeout=40):
+        env = dict(os.environ, ROS_DOMAIN_ID='219', ROS_LOCALHOST_ONLY='1')
+        with tempfile.TemporaryDirectory() as d:
+            return subprocess.run([sys.executable, str(self.TOOL), '--model', 'PRO', '--config',
+                                   str(RACE.parent / 'config' / 'default_PRO.yaml'), '--logdir', d,
+                                   *args], env=env, capture_output=True, text=True, timeout=timeout)
+
+    def test_refuses_the_map_origin_and_reports_a_missing_amcl(self):
+        res = self.run_tool('--map-name', 'no_such_map', '--wait', '1')
+        self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+        self.assertIn('refusing to seed the map origin', res.stdout)
+        res = self.run_tool('--map-name', 'no_such_map', '--pose', '1,2,0.5', '--wait', '1')
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn('nobody subscribes to /initialpose', res.stdout)
+
+    def test_seeds_a_fake_amcl_and_reads_back_the_pose(self):
+        import rclpy
+        from rclpy.node import Node
+        from geometry_msgs.msg import PoseWithCovarianceStamped
+        from std_srvs.srv import Empty
+        import launch_amcl as la
+        os.environ.setdefault('ROS_DOMAIN_ID', '219')
+        rclpy.init()
+        fake = Node('fake_amcl_for_test')
+        got = []
+        pub = fake.create_publisher(PoseWithCovarianceStamped, '/amcl_pose', la.LATCHED)
+        calls = []
+
+        def on_init(msg):
+            got.append(msg)
+            out = PoseWithCovarianceStamped()
+            out.header.frame_id = 'map'
+            out.header.stamp = fake.get_clock().now().to_msg()
+            out.pose.pose.position.x = msg.pose.pose.position.x + 0.1
+            out.pose.pose.position.y = msg.pose.pose.position.y
+            out.pose.pose.orientation = msg.pose.pose.orientation
+            c = [0.] * 36
+            c[0] = c[7] = 0.02
+            c[35] = 0.01
+            out.pose.covariance = c
+            pub.publish(out)
+
+        def on_nomotion(req, resp):
+            calls.append(1)
+            return resp
+
+        fake.create_subscription(PoseWithCovarianceStamped, '/initialpose', on_init, la.LATCHED)
+        fake.create_service(Empty, '/request_nomotion_update', on_nomotion)
+        import threading
+        stop = threading.Event()
+
+        def spin():
+            while not stop.is_set():
+                rclpy.spin_once(fake, timeout_sec=0.1)
+        th = threading.Thread(target=spin, daemon=True)
+        th.start()
+        try:
+            res = self.run_tool('--map-name', 'no_such_map', '--pose', '1,2,0.5', '--wait', '6',
+                                '--nomotion', '2')
+        finally:
+            stop.set()
+            th.join(2.)
+            fake.destroy_node()
+            rclpy.shutdown()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(len(got), 1)
+        self.assertAlmostEqual(got[0].pose.pose.position.x, 1.)
+        self.assertAlmostEqual(got[0].pose.covariance[0], .05)
+        self.assertIn('0.100 m from the seed', res.stdout)
+        self.assertIn('PASS', res.stdout)
+        self.assertEqual(len(calls), 2)
 
 
 if __name__ == '__main__':

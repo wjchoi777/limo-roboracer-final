@@ -252,6 +252,19 @@ stops it and disarms, `release` leaves it stopped until the next `go`, and
 the lap completes. `racectl.py` waits for the race node's subscription before
 publishing and fails loudly when no node is reachable.
 
+Re-seeding localization after the car was lifted and put back (the rules
+allow keyboard use for this):
+
+```bash
+python3 real/race/tools/set_initialpose.py --model PRO --config real/config/measured_PRO.yaml --map-name track_real
+python3 real/race/tools/set_initialpose.py --model PRO --config real/config/measured_PRO.yaml --map-name track_real --pose 1.20,-0.35,1.57
+```
+
+Without `--pose` it sends `race_initial` from the map's `start_pose.yaml`; it
+refuses to seed the map origin when neither exists. It requests a few
+stationary AMCL updates, prints the resulting `/amcl_pose`, its distance from
+the seed and the covariance against the self-check limits, and exits 0 on
+`PASS`, 3 on `WARN`, 1 when AMCL is not running.
 
 Before it moves it checks `/scan` rate, the `map -> base_link` age, duplicate
 odometry TF, `motion_mode`, battery, localization covariance and the wall
