@@ -293,7 +293,7 @@ python3 real/race/tools/racectl.py go
 `go`/`e`/`q` 를 직접 쳐도 된다(나올 때 Ctrl+b d, Ctrl+C 금지). 종료는 `session.sh stop race`(`q` 와 같은 정상 종료, 0 발행).
 소프트 estop 은 **토글** 이다: 키보드 `e` 는 켜고/끄고를 번갈아, `racectl.py estop` 은 켜기, `racectl.py release` 는 끄기.
 켜지면 즉시 0 을 발행하고 **출발 상태가 해제**되어, 끈 뒤에도 `go` 를 다시 보내기 전에는 움직이지 않는다.
-외부에서 estop 확인(한 번은 반드시):
+외부에서 estop 확인(한 번은 반드시, 2-E 의 시연 절차와 같다):
 
 ```bash
 python3 real/race/tools/racectl.py estop
@@ -341,6 +341,21 @@ python3 real/race/tools/racectl.py go
 다시 띄워 주행 중 `session.sh status race` 로 PID 를 읽고 `kill -TERM <PID>` → 정지 확인(stop 이 TERM 까지 가는 경우와 같다).
 둘 다 기록.
 
+### 2-E. 킬 스위치 시연 (검사용, 5분)
+
+소프트 estop 은 토글식이다(`/race/estop` true/false, 키보드 `e`). 심사자 앞에서 0.3 m/s 주행 중:
+
+1. `python3 real/race/tools/racectl.py estop` → 차가 즉시 멈추고 로그에 `estop ENGAGED from /race/estop`, status `started=0 estop=1 cmd=0.00,0.00`.
+2. `python3 real/race/tools/racectl.py release` → 차는 **움직이지 않는다**. status `state=wait started=0 estop=0`.
+3. `python3 real/race/tools/racectl.py go` 를 보내기 전까지 재출발하지 않음을 보여 준 뒤, 필요하면 `go` 로 재출발.
+tmux 백엔드면 attach 한 창에서 `e`(켜기) → `e`(끄기) → `go` 로 같은 시연을 한다.
+
+하드웨어 킬 스위치(실차 확인 항목, 1회차 받침대 위에서): 리모컨으로 모드를 바꾸면(원격 조종 모드 또는 Ackermann 이 아닌 모드)
+드라이버가 `/cmd_vel` 을 무시하는지, `/limo_status` 가 있으면 `motion_mode` 가 바뀌어 노드가 1 s 안에 `wrong_motion_mode` 로
+0 을 유지하는지 확인한다. 방법: `timeout 20 ros2 topic pub --rate 10 /cmd_vel ... x: 0.2` 로 바퀴를 돌리며 리모컨 모드를 전환 →
+바퀴가 멎는지, 멎기까지 시간을 기록. `/limo_status` 가 없는 로봇은 소프트웨어가 모드 전환을 알 수 없으므로 이 결과가 하드웨어
+킬 스위치의 유일한 근거다. 리모컨 모드 전환 뒤 Ackermann 으로 돌아오면 1-C 를 다시 한다.
+
 ## 3회차: Q2 정적 장애물 (2시간)
 
 전제: 2회차에서 0.5 m/s 이상 3랩 안정. 장애물: 한 변 0.5 m 미만 상자 2개, 간격 1 m 이상, 통과 폭 0.5 m 이상, 출발선 3 m 안에는 놓지 않음.
@@ -381,7 +396,8 @@ python3 real/race/tools/racectl.py go
 | 전진·좌우 조향 방향 | 1-C | x+ 전진, z+ 좌회전 |
 | Ackermann 모드 | `/limo_status` motion_mode 1, 없으면 1-C 수동 모드 확인 + `--manual-mode-confirmed` | 받침대에서 좌우 조향 확인 |
 | 세션 백엔드 | 1-B `command -v tmux`, `session.sh status` | tmux 또는 setsid 기록, 이전 세션 없음 |
-| estop | 2-A `racectl.py estop`→`release`→`go` 또는 `e` | 즉시 0, 해제 후 `go` 필요 |
+| estop(킬 스위치 시연) | 2-A/2-E `racectl.py estop`→`release`→`go` 또는 `e` | 즉시 0, 해제 후 `go` 필요 |
+| 하드웨어 킬 스위치 | 2-E 리모컨 모드 전환(받침대) | 바퀴 멎음, 시간 기록 |
 | 노드 강제 종료 시 정지 | 2-C(`session.sh stop`, SIGTERM), 1-C(kill -9 송신기) | 0 발행 또는 드라이버 timeout 정지 |
 | ssh 끊김 뒤 복귀 | 2-A 재접속 → `session.sh status`/`logs`, `racectl.py status` | 노드 유지, 명령 전달 |
 | 차체·라이다 TF 실측 → 설정 | 1-E, `measured_PRO.yaml` | 경로 재생성 후 selfcheck 통과 |

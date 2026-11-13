@@ -567,5 +567,46 @@ class DetachedSession(unittest.TestCase):
             self.assertIn('did not start', res.stderr)
 
 
+class KillSwitchToggle(unittest.TestCase):
+    def test_demonstration_sequence_toggle_on_stops_off_does_not_restart(self):
+        n = make_node(node_args(yes=False))
+        try:
+            n.initialized = True
+            n.on_go(S(data=True))
+            n.publish_cmd(.5, .1)
+            self.assertEqual(n.last_cmd, (.5, .05))
+            n.on_estop(S(data=True))
+            self.assertEqual(n.cmd_pub.sent[-1], (0., 0.))
+            self.assertTrue(n.estop and not n.started)
+            n.on_estop(S(data=True))
+            self.assertTrue(n.estop and not n.started)
+            n.publish_cmd(.5, .1)
+            self.assertEqual(n.last_cmd, (0., 0.))
+            n.on_estop(S(data=False))
+            self.assertFalse(n.estop)
+            self.assertFalse(n.started)
+            n.publish_cmd(.5, .1)
+            self.assertEqual(n.last_cmd, (0., 0.))
+            n.on_estop(S(data=False))
+            self.assertFalse(n.started)
+            n.on_go(S(data=True))
+            self.assertTrue(n.started)
+            n.publish_cmd(.5, .1)
+            self.assertEqual(n.last_cmd, (.5, .05))
+            n.kb.lines = ['e']
+            n.handle_keys()
+            self.assertTrue(n.estop)
+            n.kb.lines = ['e']
+            n.handle_keys()
+            self.assertFalse(n.estop)
+            self.assertFalse(n.started)
+            engaged = [e['msg'] for e in n.events if 'ENGAGED' in e['msg']]
+            released = [e['msg'] for e in n.events if 'released' in e['msg']]
+            self.assertEqual(len(engaged), 2)
+            self.assertEqual(len(released), 2)
+        finally:
+            close_node(n)
+
+
 if __name__ == '__main__':
     unittest.main()
