@@ -11,7 +11,9 @@
 
 목적: 로봇 앞에서 네트워크·인증 때문에 시간을 쓰지 않는다.
 
-1. GitHub fine-grained PAT 발급(이 저장소 Contents: read/write, 만료 1개월). 비밀번호 관리자에 저장.
+1. GitHub fine-grained PAT 발급(이 저장소 Contents: read/write, 만료 **실습 다음 날**로 짧게). 비밀번호 관리자에 저장.
+   로봇에서는 토큰을 **셸 변수로만** 쓴다(`read -rs`). 파일·URL·`git config`·`gh auth login`·credential helper 에 넣지 않는다.
+   실습이 끝나면 아래 "토큰 정리"를 하고, 집에 와서 PAT 를 폐기(revoke)한다.
 2. 태그와 이미지 확인(집 PC):
    ```bash
    GIT_TERMINAL_PROMPT=0 git ls-remote --tags https://github.com/wjchoi777/limo-roboracer-midterm.git real-v2
@@ -29,18 +31,24 @@
 목적: 코드와 이미지를 받고 올바른 커밋인지 확인한다.
 
 ```bash
+set +o history
 read -rs GITHUB_PAT && export GITHUB_PAT
+set -o history
+git config --global --get-regexp credential ; ls -la "$HOME/.git-credentials" 2>&1 | tail -1
 mkdir -p "$HOME/Documents" && cd "$HOME/Documents"
 GIT_TERMINAL_PROMPT=0 git clone --branch real-v2 --single-branch "https://wjchoi777:${GITHUB_PAT}@github.com/wjchoi777/limo-roboracer-midterm.git" limo-roboracer-midterm
 cd "$HOME/Documents/limo-roboracer-midterm"
 git remote set-url origin https://github.com/wjchoi777/limo-roboracer-midterm.git
+grep -c "${GITHUB_PAT}" .git/config
 git describe --tags --exact-match && git rev-parse HEAD && git status --short
 docker pull wj7777/limo_race:latest
 docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Id}}' wj7777/limo_race:latest
 ls "$HOME/Documents/limo_basic_ws/install/setup.bash"
 ```
 
-통과: `real-v2` 출력, 상태 비어 있음, `linux/arm64`, overlay setup.bash 존재.
+통과: `real-v2` 출력, 상태 비어 있음, `linux/arm64`, overlay setup.bash 존재, `grep -c` 가 `0`(원격 URL 에 토큰 없음),
+`credential` 설정 없음과 `~/.git-credentials` 없음(있으면 수업 공용 계정의 것일 수 있으니 지우지 말고 기록만 한다. 우리 토큰은 거기에 저장되지 않는다).
+`read -rs` 앞뒤의 `set ±o history` 는 토큰 줄이 bash history 에 남지 않게 한다. 토큰이 들어간 `git clone` 줄도 history 에 남으므로 종료 때 `history -c` 를 한다.
 실패: clone 인증 실패 → PAT 권한/만료 확인. overlay 없음 → 담당자에게 `limo_status` 메시지 패키지 위치 확인.
 기록: 커밋 해시, 이미지 ID, 로봇 사용자 이름, 호스트 ROS_DOMAIN_ID/RMW(`printenv ROS_DOMAIN_ID RMW_IMPLEMENTATION`).
 
@@ -179,14 +187,30 @@ python3 real/race/localization/launch_amcl.py --model PRO --config real/config/m
 
 ```bash
 cd "$HOME/Documents/limo-roboracer-midterm"
-export GITHUB_PAT   # 1-A 에서 읽어 둔 값. 새 셸이면 read -rs GITHUB_PAT && export GITHUB_PAT
-bash real/race/tools/push_robot_logs.sh --map track_real
+[ -n "${GITHUB_PAT:-}" ] || { set +o history; read -rs GITHUB_PAT && export GITHUB_PAT; set -o history; }
+bash real/race/tools/push_robot_logs.sh --map track_real --logs 'logs/PRO_*' --logs real/config
 git -C "$HOME/Documents/limo-roboracer-midterm" status --short
 ```
 
-통과: `pushed robot-logs to origin`. 코드 브랜치 상태는 비어 있어야 한다(설정 사본 `measured_PRO.yaml` 은 untracked 로 보인다;
-그 파일도 보존하려면 `--logs real/config` 를 추가하거나 내용을 메모해 둔다).
-실습 종료 전에 `docker rm -f limo_race` 와 코드 삭제는 수업 규칙에 따라 진행한다(이미지 `docker rmi wj7777/limo_race:latest`).
+통과: `pushed robot-logs to origin (<해시>)`. 코드 브랜치 상태는 비어 있어야 한다(설정 사본 `measured_PRO.yaml` 은 `real/config` 를
+함께 올렸으므로 보존된다). push 가 실패해도 커밋은 로컬 `robot-logs` 에 남고 **다음 실행이 그 커밋을 push 한다**.
+스크립트는 토큰을 push 명령 한 번에만 쓰고 git 설정·credential store 에 쓰지 않는다(push 중 수 초간 `ps` 에 URL 이 보일 수 있다).
+
+### 1-I. 토큰 정리 (호스트 셸, 2분) — 매 회차 마지막에 반드시
+
+```bash
+unset GITHUB_PAT
+grep -c "github_pat\|ghp_" "$HOME/.bash_history" 2>/dev/null; history | grep -c "github_pat\|ghp_"
+history -c && history -w
+ls -la "$HOME/.git-credentials" 2>&1 | tail -1
+git config --global --get-regexp credential ; echo "(no output above = no helper)"
+grep -rl "github_pat\|ghp_" "$HOME/Documents/limo-roboracer-midterm/.git/config" 2>/dev/null; echo "(no output = clean)"
+docker exec limo_race bash -lc 'history -c; rm -f /root/.bash_history /root/.git-credentials; git config --global --get-regexp credential; echo container-clean'
+```
+
+통과: 두 `grep -c` 가 `0` 이 되거나(`history -c` 뒤 다시 확인) 파일이 없음, `~/.git-credentials` 없음(또는 실습 전부터 있던 것 그대로),
+`.git/config` 에 토큰 없음. 그 뒤 수업 규칙대로 `docker rm -f limo_race`, `docker rmi wj7777/limo_race:latest`, 코드 삭제
+(`rm -rf "$HOME/Documents/limo-roboracer-midterm"`)를 하고, 집에서 PAT 를 폐기한다.
 
 ## 2회차: Q1 저속 → 1.0 m/s (2시간)
 
@@ -298,6 +322,7 @@ python3 real/race/race_node_real.py --model PRO --config real/config/measured_PR
 | 속도 단계 상향 | `--speed-cap` 0.2→0.3→0.5→0.7→1.0 | 단계 기준 충족 |
 | 외부 타이머 | 스톱워치 + 영상 | 노드 랩타임과 함께 기록 |
 | 로그 push | 1-H `push_robot_logs.sh` | `pushed robot-logs` |
+| 토큰 정리 | 1-I `unset`, `history -c`, `~/.git-credentials`·`.git/config` 확인 | 토큰 흔적 0 |
 
 ## 다음 판단을 위한 지표
 
