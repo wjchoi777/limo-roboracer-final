@@ -77,6 +77,7 @@ class FrenetPlanner:
         self.same_dir_cos = float(c.get('same_dir_cos', 0.6))
         self.yield_gap = float(c.get('yield_gap_m', 0.25))
         self.static_coincide = float(c.get('static_coincide_m', 0.35))
+        self.slope_cap = math.tan(math.radians(float(c.get('slope_cap_deg', 20.0))))
         self.budget_s = float(c.get('budget_ms', 45.0)) / 1000.0
         self.rollout_candidates = int(c.get('rollout_candidates', 2))
         self.rollout_slack = float(c.get('rollout_slack_m', 0.05))
@@ -363,6 +364,10 @@ class FrenetPlanner:
                     and time.monotonic() - self.blocked_since >= self.restart_after)
         if creep_ok:
             stages.append(3)
+        slopes = [dd0]
+        for alt in (max(-self.slope_cap, min(self.slope_cap, dd0)), 0.0):
+            if all(abs(alt - x) > 1e-6 for x in slopes):
+                slopes.append(alt)
         best = None
         for stage in stages:
             if time.monotonic() >= deadline:
@@ -377,11 +382,24 @@ class FrenetPlanner:
                 v_stage = min(self.stage_speed[stage], float(speed_max))
                 self.kappa_max = self.kappa_phys * (self.kappa_frac if stage == 0 else 1.0)
                 self._count('tried%d' % stage)
-            result = self._search(idxs, k0, s_local, d0, dd0, gates, check_pts, statics, dyn,
-                                  obstacle_age, need_obs, need_wall, v_stage, speed_max,
-                                  pose, v, kappa0, deadline, stage)
-            if result is not None:
-                best = result
+            if anchored and stage < 3:
+                result = self._committed(idxs, k0, s_local, prev, gates, check_pts, statics, dyn,
+                                         obstacle_age, need_obs, need_wall, v_stage, speed_max,
+                                         pose, v, kappa0, deadline, stage)
+                if result is not None:
+                    best = result
+                    self._count('committed%d' % stage)
+                    break
+            for slope in slopes:
+                result = self._search(idxs, k0, s_local, d0, slope, gates, check_pts, statics, dyn,
+                                      obstacle_age, need_obs, need_wall, v_stage, speed_max,
+                                      pose, v, kappa0, deadline, stage)
+                if result is not None:
+                    best = result
+                    if abs(slope - dd0) > 1e-6:
+                        self._count('slope_relaxed')
+                    break
+            if best is not None:
                 break
         self.last_plan_ms = 1000.0 * (time.monotonic() - started)
         if best is None:
@@ -394,6 +412,60 @@ class FrenetPlanner:
         sides = [it['offset'] for it in items if abs(it['offset']) > 0.02]
         self.last_side = float(np.sign(sides[0])) if sides else 0.0
         return idxs, off, cap, info
+
+    def _committed(self, idxs, k0, s_local, prev, gates, check_pts, statics, dyn, age,
+                   need_obs, need_wall, v_stage, speed_max, pose, v, kappa0, deadline, stage):
+        n_win = len(idxs)
+        prof = np.asarray(prev, dtype=float).copy()
+        if not np.isfinite(prof).all():
+            return None
+        xy = self._offset_xy(idxs[max(k0 - 1, 0):], prof[max(k0 - 1, 0):])
+        kap = self._curvature(xy, self._headings(xy, idxs[max(k0 - 1, 0):]))
+        if np.abs(kap[1:]).max() > self.kappa_phys:
+            self._note('stage', stage, 'committed kappa', float(np.abs(kap[1:]).max()))
+            return None
+        oc, wc = self._clearance(idxs, prof, check_pts, k0, n_win - 1)
+        if oc < need_obs or wc < need_wall:
+            self._note('stage', stage, 'committed clear obs', oc, 'wall', wc)
+            return None
+        for g in gates:
+            if g['dynamic']:
+                cands, _, _ = self._candidates(g, idxs, need_obs, need_wall)
+                if len(cands) == 0:
+                    self._note('stage', stage, 'committed dropped for a dynamic gate')
+                    return None
+        items = []
+        for g in gates:
+            d_hold = float(prof[min(max(g['ka_core'], 0), n_win - 1)])
+            items.append(dict(idx_a=int(idxs[g['ka']]), idx_b=int(idxs[g['kb']]),
+                              side='left' if d_hold > 1e-9 else 'right' if d_hold < -1e-9 else 'straight',
+                              offset=d_hold, obs_clear=oc, wall_clear=wc, feasible=True, held=True,
+                              rollout=False, relax_stage=stage, need_obs=need_obs,
+                              need_wall=need_wall, plan_obs_clear=oc, dynamic=bool(g['dynamic']),
+                              n_points=int(len(g['pts']))))
+        cap = self._caps(idxs, k0, s_local, prof, items, None, v_stage, speed_max, stage)
+        if self.checker is not None and pose is not None:
+            if time.monotonic() >= deadline:
+                return None
+            full = np.zeros(self.n)
+            full[idxs] = prof
+            vv = max(float(v), 0.15)
+            hz = self.checker.horizon_for(float(s_local[-1]), vv)
+            traj = self.checker.rollout_fast(pose, vv, kappa0, full, horizon=hz,
+                                             start_idx=int(idxs[k0]), deadline=deadline)
+            if traj is None:
+                return None
+            roc, rwc = self.checker.clearances(traj, statics, dynamic_obstacles=dyn, age=age)
+            if roc < max(need_obs - self.rollout_slack, self.creep_obs) or rwc < max(need_wall - 0.02, 0.0):
+                self._note('stage', stage, 'committed rollout obs', roc, 'wall', rwc)
+                return None
+            for it in items:
+                it['rollout'] = True
+                it['obs_clear'] = min(it['obs_clear'], roc)
+                it['wall_clear'] = min(it['wall_clear'], rwc)
+        for it in items:
+            it['speed_cap'] = float(cap[k0])
+        return prof, cap, items
 
     def _search(self, idxs, k0, s_local, d0, dd0, gates, check_pts, statics, dyn, age,
                 need_obs, need_wall, v_stage, speed_max, pose, v, kappa0, deadline, stage):

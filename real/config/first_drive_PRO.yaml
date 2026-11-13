@@ -190,6 +190,7 @@ race:
       same_dir_cos: 0.6
       yield_gap_m: 0.25
       static_coincide_m: 0.35
+      slope_cap_deg: 20.0
       budget_ms: 45.0
       rollout_candidates: 2
       rollout_slack_m: 0.05
