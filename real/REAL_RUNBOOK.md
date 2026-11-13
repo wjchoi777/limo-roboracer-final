@@ -1,6 +1,8 @@
 # 실차 런북 — LIMO PRO, 실습 1회 2시간 기준
 
-2026-11-12. 기준 소스 **`real-v2` 태그**(없으면 `real-v2-candidate`). 이 문서가 실차 운영 지침이다.
+**실차 기준 태그: `real-v2.2`**
+
+2026-11-13. 기준 소스 **`real-v2.2` 태그**. 이 문서가 실차 운영 지침이다.
 `real/race/REAL_V1.md` 는 이전 기준본의 기록이며 절차가 다르면 이 문서를 따른다.
 
 원칙: 2시간을 맞추기 위해 점검을 건너뛰지 않는다. `--force`, `--yes`, `--allow-reverse`, `--sim` 은
@@ -16,10 +18,10 @@
    실습이 끝나면 아래 "토큰 정리"를 하고, 집에 와서 PAT 를 폐기(revoke)한다.
 2. 태그와 이미지 확인(집 PC):
    ```bash
-   GIT_TERMINAL_PROMPT=0 git ls-remote --tags https://github.com/wjchoi777/limo-roboracer-midterm.git real-v2
+   GIT_TERMINAL_PROMPT=0 git ls-remote --tags https://github.com/wjchoi777/limo-roboracer-midterm.git real-v2.2
    docker manifest inspect wj7777/limo_race:latest | grep -E '"architecture"|"os"' | sort -u
    ```
-   통과: `refs/tags/real-v2` 한 줄, `arm64`/`linux` 표시. 실패: 태그가 없으면 `real-v2-candidate` 로 바꿔 쓴다.
+   통과: `refs/tags/real-v2.2` 한 줄, `arm64`/`linux` 표시. 실패: 태그가 보이지 않으면 네트워크·저장소 권한을 확인한다(다른 태그로 대체하지 않는다).
 3. 준비물: 줄자(3 m), 받침대(바퀴를 띄울 상자 2개), 마스킹 테이프, 스톱워치(스마트폰), 영상 촬영 거치대,
    노트북(ssh), 장애물용 상자 2개(한 변 0.5 m 미만), 이 문서 인쇄본.
 4. 이 문서의 명령을 메모 앱에 복사해 둔다. 로봇 사용자 이름(`agilex` 추정)과 홈 경로는 현장에서 확인.
@@ -36,7 +38,7 @@ read -rs GITHUB_PAT && export GITHUB_PAT
 set -o history
 git config --global --get-regexp credential ; ls -la "$HOME/.git-credentials" 2>&1 | tail -1
 mkdir -p "$HOME/Documents" && cd "$HOME/Documents"
-GIT_TERMINAL_PROMPT=0 git clone --branch real-v2 --single-branch "https://wjchoi777:${GITHUB_PAT}@github.com/wjchoi777/limo-roboracer-midterm.git" limo-roboracer-midterm
+GIT_TERMINAL_PROMPT=0 git clone --branch real-v2.2 --single-branch "https://wjchoi777:${GITHUB_PAT}@github.com/wjchoi777/limo-roboracer-midterm.git" limo-roboracer-midterm
 cd "$HOME/Documents/limo-roboracer-midterm"
 git remote set-url origin https://github.com/wjchoi777/limo-roboracer-midterm.git
 grep -c "${GITHUB_PAT}" .git/config
@@ -46,7 +48,7 @@ docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Id}}' wj7777/limo_ra
 ls "$HOME/Documents/limo_basic_ws/install/setup.bash"
 ```
 
-통과: `real-v2` 출력, 상태 비어 있음, `linux/arm64`, overlay setup.bash 존재, `grep -c` 가 `0`(원격 URL 에 토큰 없음),
+통과: `real-v2.2` 출력, 상태 비어 있음, `linux/arm64`, overlay setup.bash 존재, `grep -c` 가 `0`(원격 URL 에 토큰 없음),
 `credential` 설정 없음과 `~/.git-credentials` 없음(있으면 수업 공용 계정의 것일 수 있으니 지우지 말고 기록만 한다. 우리 토큰은 거기에 저장되지 않는다).
 `read -rs` 앞뒤의 `set ±o history` 는 토큰 줄이 bash history 에 남지 않게 한다. 토큰이 들어간 `git clone` 줄도 history 에 남으므로 종료 때 `history -c` 를 한다.
 실패: clone 인증 실패 → PAT 권한/만료 확인. overlay 없음 → 담당자에게 `limo_status` 메시지 패키지 위치 확인.
