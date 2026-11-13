@@ -198,6 +198,15 @@ race:
       beam: 3
       max_gates: 3
       check_stride: 2
+      wall_cost_ref_m: 0.25
+      wall_cost: 1.0
+      sweep_memory_s: 12.0
+      sweep_cross_frac: 0.6
+      sweep_move_speed_mps: 0.1
+      sweep_lost_hold_s: 3.0
+      sweep_yield_gap_m: 0.6
+      pass_speed_mps: 0.6
+      pass_reserve_s: 0.8
     align:
       enable: true
       trans_range_m: 0.15

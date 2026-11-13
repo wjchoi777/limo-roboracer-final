@@ -84,6 +84,18 @@ class FrenetPlanner:
         self.side_switch_cost = float(c.get('side_switch_cost', 0.3))
         self.beam = int(c.get('beam', 3))
         self.max_gates = int(c.get('max_gates', 3))
+        self.wall_ref = float(c.get('wall_cost_ref_m', 0.25))
+        self.wall_cost = float(c.get('wall_cost', 1.0))
+        self.sweep_memory = float(c.get('sweep_memory_s', 12.0))
+        self.sweep_cross_frac = float(c.get('sweep_cross_frac', 0.6))
+        self.sweep_move_speed = float(c.get('sweep_move_speed_mps', 0.1))
+        self.pass_speed = float(c.get('pass_speed_mps', 0.6))
+        self.pass_reserve = float(c.get('pass_reserve_s', 0.8))
+        self.sweep_lost_hold = float(c.get('sweep_lost_hold_s', 3.0))
+        self.sweep_yield_gap = float(c.get('sweep_yield_gap_m', 0.6))
+        self._yield_gap_k = None
+        self._now = 0.0
+        self.sweeps = []
         self.stride = int(c.get('check_stride', 2))
         self.length = float(body['length'])
         self.width = float(body['width'])
@@ -114,6 +126,145 @@ class FrenetPlanner:
     def _note(self, *args):
         if self.trace is not None:
             self.trace.append(' '.join(str(a) for a in args))
+
+    def _project_global(self, x, y):
+        d2 = ((self.path_xy - [x, y]) ** 2).sum(axis=1)
+        i = int(np.argmin(d2))
+        rel = np.array([x, y]) - self.path_xy[i]
+        lat = float(rel[0] * self.normals[i, 0] + rel[1] * self.normals[i, 1])
+        return i, lat
+
+    def _idx_dist(self, a, b):
+        d = abs(int(a) - int(b)) % self.n
+        return min(d, self.n - d)
+
+    def _in_sweep(self, sw, i, slack=0):
+        return ((int(i) - sw['ia']) % self.n) <= (sw['ib'] - sw['ia'] + 2 * slack) or \
+            ((int(i) - sw['ia'] + slack) % self.n) <= (sw['ib'] - sw['ia'] + 2 * slack)
+
+    def _update_sweeps(self, tracks, now):
+        join_k = max(1, int(round(self.gate_join / self.mean_ds)))
+        self.sweeps = [sw for sw in self.sweeps if now - sw['t_moving'] <= self.sweep_memory]
+        for t in tracks:
+            try:
+                x, y = float(t['x']), float(t['y'])
+                vx, vy = float(t.get('vx', 0.)), float(t.get('vy', 0.))
+                r = max(float(t.get('r', 0.1)), 0.1)
+            except (KeyError, TypeError, ValueError):
+                continue
+            if not all(math.isfinite(v) for v in (x, y, vx, vy, r)):
+                continue
+            speed = math.hypot(vx, vy)
+            if speed < self.sweep_move_speed:
+                continue
+            i, lat = self._project_global(x, y)
+            hit = None
+            for sw in self.sweeps:
+                if self._in_sweep(sw, i, join_k):
+                    hit = sw
+                    break
+            if hit is None:
+                hit = dict(ia=i, ib=i, lat_min=lat, lat_max=lat, r=r, v_max=speed, t_moving=now, n=0)
+                self.sweeps.append(hit)
+            else:
+                c = (hit['ia'] + hit['ib']) // 2
+                i_rel = i + int(round((c - i) / self.n)) * self.n
+                hit['ia'] = min(hit['ia'], i_rel)
+                hit['ib'] = max(hit['ib'], i_rel)
+                if hit['ib'] - hit['ia'] > self.n // 2:
+                    hit['ia'], hit['ib'] = c, c
+            hit['lat_min'] = min(hit['lat_min'], lat)
+            hit['lat_max'] = max(hit['lat_max'], lat)
+            hit['r'] = max(hit['r'], r)
+            hit['v_max'] = min(max(hit['v_max'], speed), 2.0)
+            hit['t_moving'] = now
+            hit['n'] += 1
+
+    def _crossing(self, sw):
+        ic = (sw['ia'] + sw['ib']) // 2 % self.n
+        corridor = float(self.left_b[ic] + self.right_b[ic])
+        extent = sw['lat_max'] - sw['lat_min'] + 2.0 * sw['r']
+        return sw['n'] >= 3 and extent >= self.sweep_cross_frac * corridor
+
+    def _sweep_gates(self, idxs, k0, tracks, s_local, speed_max):
+        gates = []
+        pad_k = max(1, int(math.ceil(self.hl / self.mean_ds)))
+        join_k = max(1, int(round(self.gate_join / self.mean_ds)))
+        pos = {int(i): k for k, i in enumerate(idxs)}
+        for sw in self.sweeps:
+            if not self._crossing(sw):
+                continue
+            ks = [pos[j % self.n] for j in range(sw['ia'], sw['ib'] + 1) if (j % self.n) in pos]
+            if not ks:
+                continue
+            ka, kb = min(ks), max(ks)
+            if kb + pad_k < k0:
+                continue
+            box = None
+            for t in tracks:
+                try:
+                    i, lat = self._project_global(float(t['x']), float(t['y']))
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if self._in_sweep(sw, i, join_k):
+                    box = (t, i, lat)
+                    break
+            gap_k = int(math.ceil(self.sweep_yield_gap / self.mean_ds))
+            full = dict(ka=max(ka - pad_k, 0), kb=min(kb + pad_k, len(idxs) - 1),
+                        ka_core=max(ka - pad_k - gap_k, 0), kb_core=kb,
+                        intervals=[(-10.0, 10.0)], dynamic=True, pts=np.zeros((0, 2)), sweep='yield',
+                        gap_k=gap_k)
+            if box is None:
+                if self._now - sw['t_moving'] <= self.sweep_lost_hold:
+                    gates.append(full)
+                    self._count('sweep_yield_lost')
+                else:
+                    self._count('sweep_no_track')
+                continue
+            t, i, lat_b = box
+            r = max(float(t.get('r', 0.1)), 0.1, sw['r'])
+            vx, vy = float(t.get('vx', 0.)), float(t.get('vy', 0.))
+            v_lat = vx * self.normals[i, 0] + vy * self.normals[i, 1]
+            v_b = max(sw['v_max'], self.sweep_move_speed)
+            need = self.hw + self.obs_clear[0]
+            room_l = float(self.left_b[idxs[ka:kb + 1]].min()) - self.hw - self.wall_clear[0]
+            room_r = float(self.right_b[idxs[ka:kb + 1]].min()) - self.hw - self.wall_clear[0]
+            free_left = room_l - (lat_b + r + need)
+            free_right = (lat_b - r - need) + room_r
+            if max(free_left, free_right) < 0.0:
+                self._count('sweep_yield_no_lane')
+                gates.append(full)
+                continue
+            box_pts = ob.box_outline(float(t['x']), float(t['y']), 2 * r, 2 * r, n=5)
+            if free_left >= free_right:
+                lane_edge = lat_b + r + self.obs_clear[0]
+                toward = v_lat > 0.05
+                ext = sw['lat_min']
+                full['intervals'] = [(-10.0, lat_b + r)]
+            else:
+                lane_edge = lat_b - r - self.obs_clear[0]
+                toward = v_lat < -0.05
+                ext = sw['lat_max']
+                full['intervals'] = [(lat_b - r, 10.0)]
+            full['pts'] = box_pts
+            if toward:
+                t_box = max(abs(lane_edge - lat_b) - r, 0.0) / v_b
+            else:
+                t_box = (abs(ext - lat_b) + max(abs(lane_edge - ext) - r, 0.0)) / v_b
+            v_pass = min(self.pass_speed, float(speed_max))
+            t_car = max(s_local[min(kb + pad_k, len(idxs) - 1)] - s_local[k0], 0.0) / max(v_pass, 0.05) + self.pass_reserve
+            if t_car < t_box:
+                kk = [k for k in range(max(pos.get(i, k0) - pad_k, 0), min(pos.get(i, k0) + pad_k, len(idxs) - 1) + 1)]
+                gates.append(dict(ka=min(kk), kb=max(kk), ka_core=min(kk), kb_core=max(kk),
+                                  intervals=[(lat_b - r, lat_b + r)], dynamic=False, pts=box_pts,
+                                  sweep='pass', pass_speed=v_pass))
+                self._count('sweep_pass')
+                self._note('sweep pass t_car', t_car, 't_box', t_box, 'lat_b', lat_b, 'v_lat', v_lat)
+            else:
+                gates.append(full)
+                self._count('sweep_yield')
+                self._note('sweep yield t_car', t_car, 't_box', t_box, 'lat_b', lat_b, 'v_lat', v_lat)
+        return gates
 
     def _hold(self, idxs, info, reason):
         off = np.zeros(len(idxs))
@@ -200,8 +351,8 @@ class FrenetPlanner:
         along = np.sqrt(np.maximum(d2[np.arange(len(k)), k] - lat ** 2, 0.))
         return k, lat, along
 
-    def _gates(self, idxs, k0, static_pts, dynamic, age, s_local):
-        gates = []
+    def _gates(self, idxs, k0, static_pts, dynamic, age, s_local, tracks=(), speed_max=1.0):
+        gates = self._sweep_gates(idxs, k0, tracks, s_local, speed_max) if self.sweeps else []
         pad_k = max(1, int(math.ceil(self.hl / self.mean_ds)))
         if len(static_pts):
             k, lat, along = self._project(static_pts, idxs)
@@ -260,6 +411,13 @@ class FrenetPlanner:
                 m['intervals'] += g['intervals']
                 m['dynamic'] = m['dynamic'] or g['dynamic']
                 m['pts'] = np.vstack([m['pts'], g['pts']])
+                if g.get('sweep') == 'yield' or m.get('sweep') == 'yield':
+                    m['sweep'] = 'yield'
+                    m['gap_k'] = max(m.get('gap_k') or 0, g.get('gap_k') or 0)
+                    m['ka_core'] = min(m['ka_core'], g['ka_core'])
+                elif g.get('sweep') == 'pass':
+                    m['sweep'] = 'pass'
+                    m['pass_speed'] = min(m.get('pass_speed', 9.), g['pass_speed'])
             else:
                 merged.append(dict(g))
         return merged[:self.max_gates]
@@ -297,8 +455,11 @@ class FrenetPlanner:
 
     def plan(self, start_idx, n_ahead, n_back, obs_pts, prev_offset, speed_max,
              pose=None, v=0.0, kappa0=0.0, prev_cap=None, static_obs=None,
-             dynamic_obstacles=(), obstacle_age=0., initial_lat_i=0.):
+             dynamic_obstacles=(), obstacle_age=0., initial_lat_i=0., dynamic_tracks=(), now=None):
         started = time.monotonic()
+        now = started if now is None else float(now)
+        self._now = now
+        self._update_sweeps(dynamic_tracks, now)
         deadline = started + self.budget_s
         idxs = (int(start_idx) + np.arange(-int(n_back), int(n_ahead))) % self.n
         n_win = len(idxs)
@@ -330,7 +491,7 @@ class FrenetPlanner:
         prev = np.asarray(prev_offset, dtype=float)[idxs]
         prev_active = bool(np.any(np.abs(prev) > 0.02))
 
-        gates = self._gates(idxs, k0, statics, dyn, obstacle_age, s_local)
+        gates = self._gates(idxs, k0, statics, dyn, obstacle_age, s_local, dynamic_tracks, speed_max)
         if not gates and not prev_active:
             self.blocked_since = None
             self.last_side = 0.0
@@ -434,6 +595,9 @@ class FrenetPlanner:
                 if len(cands) == 0:
                     self._note('stage', stage, 'committed dropped for a dynamic gate')
                     return None
+            if g.get('sweep') == 'pass':
+                self._note('stage', stage, 'committed dropped for a sweep pass gate')
+                return None
         items = []
         for g in gates:
             d_hold = float(prof[min(max(g['ka_core'], 0), n_win - 1)])
@@ -442,7 +606,8 @@ class FrenetPlanner:
                               offset=d_hold, obs_clear=oc, wall_clear=wc, feasible=True, held=True,
                               rollout=False, relax_stage=stage, need_obs=need_obs,
                               need_wall=need_wall, plan_obs_clear=oc, dynamic=bool(g['dynamic']),
-                              n_points=int(len(g['pts']))))
+                              n_points=int(len(g['pts'])), sweep=g.get('sweep'),
+                              pass_speed=g.get('pass_speed')))
         cap = self._caps(idxs, k0, s_local, prof, items, None, v_stage, speed_max, stage)
         if self.checker is not None and pose is not None:
             if time.monotonic() >= deadline:
@@ -471,6 +636,7 @@ class FrenetPlanner:
                 need_obs, need_wall, v_stage, speed_max, pose, v, kappa0, deadline, stage):
         n_win = len(idxs)
         yield_k = None
+        self._yield_gap_k = None
         active = []
         for g in gates:
             cands, room_l, room_r = self._candidates(g, idxs, need_obs, need_wall)
@@ -485,13 +651,17 @@ class FrenetPlanner:
             if g['ka'] <= k0 + 1 and g['kb'] >= k0:
                 g['inside'] = True
             active.append(g)
+            if g.get('sweep') == 'yield' and not g.get('inside'):
+                yield_k = g['ka']
+                self._yield_gap_k = g.get('gap_k')
+                break
         beams = [dict(k=k0, d=d0, dd=dd0, prof=np.full(n_win, np.nan), cost=0.0, items=[],
                       min_obs=float('inf'), min_wall=float('inf'))]
         beams[0]['prof'][k0] = d0
         if k0 > 0:
             beams[0]['prof'][:k0] = d0
         for g in active:
-            if yield_k is not None and g['ka'] >= yield_k:
+            if yield_k is not None and g['ka'] > yield_k:
                 break
             next_beams = []
             for b in beams:
@@ -505,6 +675,7 @@ class FrenetPlanner:
                 else:
                     fracs = (1.0, 0.6)
                 order = np.argsort([abs(c - b['d']) + (self.side_switch_cost if self.last_side * c < -1e-9 else 0.)
+                                    + self.wall_cost * max(0., self.wall_ref - min(g['room_l'] - c, g['room_r'] + c))
                                     for c in g['cands']])
                 for ci in order[:6]:
                     d_to = float(g['cands'][ci])
@@ -539,7 +710,8 @@ class FrenetPlanner:
                         cost = (b['cost'] + abs(d_to) * (s_local[g['kb']] - s_local[k_from])
                                 + 0.5 * float((kap[1:] ** 2).sum()) * self.mean_ds
                                 + (self.side_switch_cost if self.last_side * d_to < -1e-9 else 0.)
-                                + max(0., self.clear_ref - oc))
+                                + max(0., self.clear_ref - oc)
+                                + self.wall_cost * max(0., self.wall_ref - wc))
                         items = b['items'] + [dict(idx_a=int(idxs[g['ka']]), idx_b=int(idxs[g['kb']]),
                                                    side='left' if d_to > 1e-9 else 'right' if d_to < -1e-9 else 'straight',
                                                    offset=d_to, obs_clear=oc, wall_clear=wc,
@@ -547,7 +719,8 @@ class FrenetPlanner:
                                                    relax_stage=stage, need_obs=need_obs,
                                                    need_wall=need_wall, plan_obs_clear=oc,
                                                    room_l=g['room_l'], room_r=g['room_r'],
-                                                   dynamic=bool(g['dynamic']), n_points=int(len(g['pts'])))]
+                                                   dynamic=bool(g['dynamic']), n_points=int(len(g['pts'])),
+                                                   sweep=g.get('sweep'), pass_speed=g.get('pass_speed'))]
                         next_beams.append(dict(k=max(g['kb_core'], k_from + 1), d=d_to, dd=0.0, prof=prof, cost=cost,
                                                items=items, min_obs=min(b['min_obs'], oc),
                                                min_wall=min(b['min_wall'], wc)))
@@ -679,8 +852,10 @@ class FrenetPlanner:
         for it in items:
             if it.get('dynamic'):
                 cap[:] = np.minimum(cap, v_stage)
+            if it.get('sweep') == 'pass' and it.get('pass_speed'):
+                cap[:] = np.minimum(cap, float(it['pass_speed']))
         if yield_k is not None:
-            gap_k = int(math.ceil(self.yield_gap / self.mean_ds))
+            gap_k = self._yield_gap_k or int(math.ceil(self.yield_gap / self.mean_ds))
             k_stop = yield_k - gap_k
             if k_stop > k0:
                 cap[k_stop:] = 0.0

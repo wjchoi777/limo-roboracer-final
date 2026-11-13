@@ -332,6 +332,128 @@ class DynamicGates(unittest.TestCase):
         self.assertEqual(float(np.abs(off).max()), 0.0)
 
 
+def sweep_tracks(path, idx, lat, v_lat, r=0.2, static=False):
+    c = path['path_xy'][idx] + path['path_normals'][idx] * lat
+    n = path['path_normals'][idx]
+    return [dict(id=7, x=float(c[0]), y=float(c[1]), vx=float(v_lat * n[0]), vy=float(v_lat * n[1]),
+                 r=r, static=static)]
+
+
+def teach_sweep(planner, path, idx, amp=0.8, speed=0.3, t0=0.0):
+    t = t0
+    lat = -amp
+    direction = 1.0
+    while t < t0 + 2.0 * (2.0 * amp / speed):
+        planner.plan(idx - 60, 90, 5, np.zeros((0, 2)), np.zeros(800), 0.8,
+                     pose=pose_at(path, idx - 60), v=0.5,
+                     dynamic_tracks=sweep_tracks(path, idx, lat, direction * speed), now=t)
+        t += 0.25
+        lat += direction * speed * 0.25
+        if abs(lat) >= amp:
+            lat = max(-amp, min(amp, lat))
+            direction = -direction
+    return t
+
+
+class SweepMemory(unittest.TestCase):
+    def test_a_box_that_crossed_the_corridor_is_remembered_as_a_crossing_sweep(self):
+        path, planner, _ = circle_planner()
+        t = teach_sweep(planner, path, 160)
+        self.assertEqual(len(planner.sweeps), 1)
+        sw = planner.sweeps[0]
+        self.assertLess(sw['lat_min'], -0.7)
+        self.assertGreater(sw['lat_max'], 0.7)
+        self.assertTrue(planner._crossing(sw))
+        self.assertLessEqual(sw['ib'] - sw['ia'], 4)
+        planner.plan(100, 90, 5, np.zeros((0, 2)), np.zeros(800), 0.8, pose=pose_at(path, 100),
+                     v=0.5, dynamic_tracks=(), now=t + planner.sweep_memory + 1.0)
+        self.assertEqual(planner.sweeps, [])
+
+    def test_a_static_box_with_phantom_velocity_is_not_a_crossing_sweep(self):
+        path, planner, _ = circle_planner()
+        for k in range(12):
+            planner.plan(100, 90, 5, box_at(path, 160, -0.3), np.zeros(800), 0.8,
+                         pose=pose_at(path, 100), v=0.5,
+                         dynamic_tracks=sweep_tracks(path, 160, -0.3, 0.15, static=True), now=0.25 * k)
+        self.assertEqual(len(planner.sweeps), 1)
+        self.assertFalse(planner._crossing(planner.sweeps[0]))
+        idxs, off, cap, info = planner.plan(100, 90, 5, box_at(path, 160, -0.3), np.zeros(800), 0.8,
+                                            pose=pose_at(path, 100), v=0.5,
+                                            dynamic_tracks=sweep_tracks(path, 160, -0.3, 0.15, static=True),
+                                            now=4.0)
+        self.assertTrue(info and all(i['feasible'] for i in info))
+        self.assertFalse(any(i['side'] == 'yield' for i in info))
+
+    def test_the_box_parked_at_its_far_end_still_yields_instead_of_being_passed_as_static(self):
+        path, planner, _ = circle_planner()
+        t = teach_sweep(planner, path, 160)
+        tracks = sweep_tracks(path, 160, -0.8, 0.0, static=True)
+        idxs, off, cap, info = planner.plan(130, 90, 5, box_at(path, 160, -0.8), np.zeros(800), 0.8,
+                                            pose=pose_at(path, 130), v=0.5, dynamic_tracks=tracks, now=t)
+        self.assertTrue(any(i['side'] == 'yield' for i in info), info)
+        k_gate = list(idxs).index(160)
+        self.assertEqual(float(cap[k_gate]), 0.0)
+        self.assertGreater(float(cap[5]), 0.0)
+        self.assertGreaterEqual(float(off[k_gate - 12]), -0.2)
+        self.assertGreaterEqual(planner.relax_stats.get('sweep_yield', 0), 1)
+
+    def test_a_box_heading_for_the_far_wall_opens_a_timed_pass_on_the_other_side(self):
+        path, planner, _ = circle_planner()
+        t = teach_sweep(planner, path, 160)
+        tracks = sweep_tracks(path, 160, -0.35, -0.3)
+        start = 160 - int(round(1.2 / planner.mean_ds))
+        idxs, off, cap, info = planner.plan(start, 90, 5, box_at(path, 160, -0.35), np.zeros(800), 0.8,
+                                            pose=pose_at(path, start), v=0.5, dynamic_tracks=tracks, now=t)
+        self.assertTrue(info and all(i['feasible'] for i in info), info)
+        self.assertFalse(any(i['side'] == 'yield' for i in info))
+        self.assertTrue(any(i.get('sweep') == 'pass' for i in info))
+        k_gate = list(idxs).index(160)
+        self.assertGreater(float(off[k_gate]), 0.1)
+        self.assertGreater(float(cap[k_gate]), 0.0)
+        self.assertLessEqual(float(cap[5:k_gate + 1].max()), planner.pass_speed + 1e-6)
+        self.assertGreaterEqual(planner.relax_stats.get('sweep_pass', 0), 1)
+
+    def test_a_box_coming_back_toward_the_lane_yields_and_a_lost_track_holds_briefly(self):
+        path, planner, _ = circle_planner()
+        t = teach_sweep(planner, path, 160)
+        tracks = sweep_tracks(path, 160, 0.6, -0.3)
+        idxs, off, cap, info = planner.plan(130, 90, 5, np.zeros((0, 2)), np.zeros(800), 0.8,
+                                            pose=pose_at(path, 130), v=0.5, dynamic_tracks=tracks, now=t)
+        self.assertTrue(any(i['side'] == 'yield' for i in info))
+        idxs, off, cap, info = planner.plan(130, 90, 5, np.zeros((0, 2)), np.zeros(800), 0.8,
+                                            pose=pose_at(path, 130), v=0.5, dynamic_tracks=(), now=t + 1.0)
+        self.assertTrue(any(i['side'] == 'yield' for i in info))
+        self.assertEqual(planner.relax_stats.get('sweep_yield_lost', 0), 1)
+        idxs, off, cap, info = planner.plan(130, 90, 5, np.zeros((0, 2)), np.zeros(800), 0.8,
+                                            pose=pose_at(path, 130), v=0.5, dynamic_tracks=(),
+                                            now=t + planner.sweep_lost_hold + 1.0)
+        self.assertFalse(any(i['side'] == 'yield' for i in info))
+
+
+class WallAwareSide(unittest.TestCase):
+    def test_the_side_with_more_wall_room_wins_when_both_clear_the_obstacle(self):
+        path = circle_path()
+        path['left_b'] = np.full(800, 0.55)
+        path['right_b'] = np.full(800, 1.45)
+        checker = make_checker(path)
+        _, fc = frenet_cfg()
+        planner = fp.FrenetPlanner(checker.field, path, fc, BODY)
+        planner.attach_checker(checker)
+        obs = box_at(path, 160, -0.15, size=0.25)
+        idxs, off, cap, info = planner.plan(100, 90, 5, obs, np.zeros(800), 0.8,
+                                            pose=pose_at(path, 100), v=0.5)
+        self.assertTrue(info and all(i['feasible'] for i in info), info)
+        k_gate = list(idxs).index(160)
+        self.assertLess(float(off[k_gate]), -0.3)
+        self.assertGreaterEqual(min(i['wall_clear'] for i in info), 0.2)
+
+    def test_wall_cost_terms_are_in_the_candidate_cost(self):
+        _, fc = frenet_cfg()
+        self.assertEqual(fc.get('wall_cost_ref_m', 0.25), 0.25)
+        src = (RACE / 'frenet_planner.py').read_text()
+        self.assertIn("self.wall_cost * max(0., self.wall_ref - wc)", src)
+
+
 class NodeSelection(unittest.TestCase):
     def make(self, planner_key):
         import rclpy
