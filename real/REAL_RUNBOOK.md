@@ -434,13 +434,81 @@ python3 real/race/race_node_real.py --model PRO --config real/config/measured_PR
 - 돌아가기: `--planner offset`(또는 플래그를 빼면 기본 offset). 후진 플래그는 쓰지 않는다.
 - 시뮬 근거: 정적 20종 frenet 대 offset, Q1 회귀, slowdown 5 는 `real/REAL_V2_4.md` 와 `real/race/REPORT_PLANNER_V1.md` 11절.
 
-## 4회차 이후: 동적 장애물·Q3·본선 race 모드
+## 4회차: 동적 장애물·본선 race·Q3 (2시간)
 
-- 동적: 사람이 상자를 들고 트랙을 가로지르거나(cross) 앞에서 같은 방향으로 걷는다(follow). 0.5 m/s, `--mode q2`.
-  기록: `dynamic track ... -> stop/slow` 로그, 접촉, `max_stop_s`. 시뮬에서도 실패가 남아 있으므로 실패는 예상 범위이며 데이터 수집이 목적.
-- Q3: `--mode q3 --speed-cap <2회차 최고 안정 속도> --laps 0 --duration 60`. 외부 타이머로 최단 랩 기록.
-- 본선: `--mode race`(후진 플래그 거부됨) 로 1랩 확인 후 상대 차와 함께 시험. 다른 차가 맵에 찍히면 매핑 때 제거되므로 맵은 혼자 만든다.
-- 그 외: `race_node_real.py --help` 의 `--plan-slowdown` 으로 Jetson 여유를 측정한다(x2 에서도 `plan_stale` 이 없으면 여유 있음).
+3회차까지 Q1(2회차)·Q2 정적(3회차)이 끝난 상태에서 시작한다. 이 회차는 **다른 차량이 있는 상황**과 Q3 기록이 목표다.
+시뮬 근거는 `real/race/REPORT_DYN_V1.md`(차량형 상대차 8종)와 `real/FINAL_REPORT.md` 성능표다.
+
+### 4-A. 장애물 없이 재확인 (10분)
+```bash
+bash real/race/tools/session.sh race --model PRO --config real/config/measured_PRO.yaml --map-name track_real --mode q2 --speed-cap 0.5 --laps 1 --timeout 180
+python3 real/race/tools/racectl.py go
+```
+통과: 1랩 완주, `planner` 가 의도한 값, `plan_ms_max` < 50 ms, `plan_age_max` < 1.0 s, 정지 4.5 s 초과 0.
+실패: 3회차와 같은 대처. 이 단계가 안 되면 4회차의 나머지를 하지 않는다.
+
+### 4-B. 앞차 추종 — 사람이 끄는 상자 또는 다른 차 (40분)
+한 사람이 트랙 위를 **같은 방향으로** 0.3 m/s 정도로 걸으며 LIMO 크기 상자(또는 상대 차)를 앞에서 끈다.
+우리 차는 `--mode q2 --speed-cap 0.5` 로 출발한다. 간격이 1 m 이하로 좁아지면 걷는 사람이 멈춰 보고, 다시 걷는다.
+```bash
+bash real/race/tools/session.sh race --model PRO --config real/config/measured_PRO.yaml --map-name track_real --mode q2 --speed-cap 0.5 --laps 3 --stall-timeout 0 --timeout 600
+python3 real/race/tools/racectl.py go       # 사람이 먼저 걷기 시작한 뒤
+python3 real/race/tools/racectl.py estop    # 위험하면 즉시
+```
+기록: 최소 간격(줄자·영상), `max_stop_s`, `stop_reasons` 분포, `rejoin_giveups`, `wall_creep_events`, `reseed_events`, 접촉 여부.
+통과: 3랩 무접촉, 5 s 이상 정지 0회, 앞사람이 멈췄을 때 우리 차도 멈추고 **다시 움직인다**.
+실패 패턴:
+- 앞차 뒤에서 멈춘 채 안 움직임 → 로그에서 `rejoin_blocked` 또는 `localization_untrusted` 를 본다.
+  전자면 `rejoin_giveups` 가 올라가는지(3 s 뒤 경로 추종으로 되돌아오는지) 확인, 후자면 2-D 의 `set_initialpose.py`.
+- 앞차를 들이받음 → 즉시 `estop`, 속도 한 단계 내림(0.5 → 0.3), 간격 기록. 시뮬에서 접촉이 난 유일한 조건은
+  **상대차가 우리보다 빠른데 뒤에서 들어온 경우**다(후방 추돌, 규칙상 들어온 쪽 경고).
+
+### 4-C. 본선 연습 — 상대 차 1:1 (30분)
+반대편 출발선에서 같은 방향, `--mode race`(후진 플래그는 거부된다). 정적 장애물 3개는 규칙대로 놓고,
+선두가 절반 랩을 돌면 심판이 치운다는 가정으로 사람이 치운다.
+```bash
+bash real/race/tools/session.sh race --model PRO --config real/config/measured_PRO.yaml --map-name track_real --mode race --speed-cap 0.7 --laps 10 --stall-timeout 0 --timeout 900
+python3 real/race/tools/racectl.py go
+```
+기록: 완주 랩, 접촉(가벼운 접촉·후방 추돌은 경고), 추월 시도 횟수와 결과, `max_stop_s`.
+통과: 10랩 또는 심판 종료까지 큰 충돌 없이 완주, 5 s 이상 정지 0회.
+맵은 **혼자 만든다**(다른 차가 맵에 찍히면 영구 장애물이 된다).
+
+### 4-D. Q3 최단 랩 (20분)
+```bash
+bash real/race/tools/session.sh race --model PRO --config real/config/measured_PRO.yaml --map-name track_real --mode q3 --speed-cap <2회차 최고 안정 속도> --laps 0 --duration 60 --timeout 180
+python3 real/race/tools/racectl.py go
+```
+외부 스톱워치와 `race_node_real.json` 의 `laps` 를 함께 기록한다. 통과: 1분 안에 최소 1랩, 이탈·접촉 0.
+
+### 4-E. 로그 push (5분)
+1-H 와 같다.
+
+## 모드별 플래너와 되돌리기
+
+`real-v3` 의 기본값은 모드별로 다르다(근거는 `real/FINAL_REPORT.md` 결정표). 바꾸는 방법은 3-D 와 같다:
+`--planner offset|frenet` > `race.modes.<mode>.planner` > `race.obs2.planner`.
+
+| 상황 | 할 일 |
+|---|---|
+| 한 모드만 다른 플래너로 | 그 주행에 `--planner <값>` 을 붙인다 |
+| 회차 내내 고정 | config 의 `race.modes.<mode>.planner` 한 줄 |
+| 전부 offset(= real-v2.3 거동) | 모든 모드에 `planner: offset`, 또는 주행마다 `--planner offset` |
+| **real-v3 가 의심스러울 때 태그째 되돌리기** | 아래 절차 |
+
+```bash
+# 로봇에서 real-v2.4 로 되돌리기 (clone 디렉터리에서)
+cd ~/limo-roboracer-midterm
+git fetch --tags origin
+git checkout real-v2.4
+git status --short            # 비어 있어야 한다
+git describe --tags           # real-v2.4
+# 경로·설정은 태그에 들어 있으므로 재생성 없이 2-A 부터 다시 시작한다.
+# measured_PRO.yaml 처럼 회차 중에 만든 설정 파일은 태그 밖이므로 따로 보관한다(1-E).
+```
+`real-v2.4` 는 offset 기본·frenet 옵션까지만 있는 기준이고, 작업 3 의 복귀 수정(끼임 creep, 복귀 포기,
+정지 중 AMCL 재seed)은 들어 있지 않다. 되돌린 뒤에는 "앞차 뒤에서 영구 정지" 가 다시 날 수 있으므로
+4-B 는 하지 않는다.
 
 ## 매 회차 반드시 포함
 
@@ -474,11 +542,14 @@ python3 real/race/race_node_real.py --model PRO --config real/config/measured_PR
 | 정지 4.5 s 초과 횟수 | `max_stop_s`, CSV `stop_reasons` 구간 | 1회라도 있으면 원인(`stop_reasons`)별 분류 |
 | 곡률 실현 비율 | quick_calib `kappa_realized`, CSV `kappa_cmd` 대 odom yaw/v | 0.85 미만이면 `kappa_max`·경로 cap 재검토(드라이버 변환 먼저 확인) |
 | 속도 실현 비율 | quick_calib `speed_ratio`, CSV `v_meas/v_cmd` | 0.9–1.1 벗어나면 `speed_cmd_gain` 이 아니라 드라이버/배터리 확인 |
-| 계획 시간 | `plan_ms_max`, `scan_ms_max`, `scan_cb_overruns` | 45 ms 상회 지속이면 `budget_ms` 하향, `rollout_candidates` 축소 |
+| 계획 시간 | `plan_ms_max`, `scan_ms_max`, `scan_cb_overruns` | frenet 에서 50 ms 상회가 지속되면 `check_stride` 2(3-D). **`budget_ms`·`beam`·`rollout_candidates` 를 줄이면 오히려 느려진다**(`REAL_V2_4.md` 3절 측정) |
 | 제어 주기 | `tick_dt_max`, `tick_dt_p99`, `tick_late` | p99 > 0.05 s 면 `--threads`, CPU 점유 확인 |
 | 위치추정 | `tf_age_max`, `/amcl_pose` 공분산, `align quality_mean`, `laps_rejected` | 튐이 있으면 AMCL `alpha*`·`max_beams` 조정보다 맵 품질 먼저 |
 | 벽/장애물 여유 | `body_wall_clr` 최소, `relax_min_obs_clear` | 0.05 m 미만 반복이면 차체 치수·맵 재확인 |
 | 유령 장애물 | `ghost_avoid_events`, `tracks_seen` | > 0 이면 scan 정렬·yaw 공분산 확인 |
+| 복귀 포기(경로 추종 반환) | `rejoin_giveups`, 로그 `handing back to path following` | 회당 3회 이상이면 그 지점의 자세·벽 여유를 기록하고 속도 한 단계 내림 |
+| 끼임 creep | `wall_creep_events`, 로그 `rejoin wedged` | 0 이 정상. 반복되면 벽 여유 0.05 m 이하로 붙는 구간을 맵·경로에서 확인 |
+| 정지 중 AMCL 재seed | `reseed_events`, 로그 `re-seeded AMCL` | 1회는 정상 회복. 3회 이상이면 맵 품질·주변 장애물(차량) 배치를 기록 |
 
 ## 실패 시 공통 대처
 
@@ -490,4 +561,8 @@ python3 real/race/race_node_real.py --model PRO --config real/config/measured_PR
 - `racectl.py` 가 `no subscriber` / `no /race/state`: 레이스 노드가 없거나 다른 ROS_DOMAIN_ID 다. `session.sh status race` 와
   `printenv ROS_DOMAIN_ID` 를 같은 컨테이너 셸에서 확인.
 - 랩이 이상하게 빨리 찍힘: `laps_rejected` 확인, 외부 랩 수를 기록으로 쓴다.
-- 차가 벽 쪽으로 붙어 멈춤: `racectl.py estop` → 리모컨 또는 손으로 빼내 2-D 절차(`set_initialpose.py --pose`)로 재시작. 후진 플래그는 쓰지 않는다.
+- 차가 벽 쪽으로 붙어 멈춤: real-v3 는 2 s 뒤 벽 여유 없이 0.15 m/s 로 기어 나오려 하고(`wall_creep_events`), 3 s 동안
+  복귀 목표를 못 찾고 정상 플랜이 열려 있으면 경로 추종으로 되돌린다(`rejoin_giveups`). 그래도 안 움직이면
+  `racectl.py estop` → 리모컨 또는 손으로 빼내 2-D 절차(`set_initialpose.py --pose`)로 재시작. 후진 플래그는 쓰지 않는다.
+- 앞차·상대차 옆에서 멈춘 뒤 `localization_untrusted` 가 계속됨: real-v3 는 정지 상태에서 2 s 뒤 마지막으로 믿은
+  자세로 AMCL 을 다시 심는다(`reseed_events`). 그래도 공분산이 한계를 넘으면 차를 빼고 2-D 절차.
