@@ -157,10 +157,13 @@ def main():
         o = float(off[k])
         return (P[k, 0] + N[k, 0] * o, P[k, 1] + N[k, 1] * o, float(H[k]), k)
 
+    while node.now() <= 0.0:
+        rclpy.spin_once(node, timeout_sec=0.1)
     t0 = node.now()
     dt = 1.0 / args.rate
     next_t = 0.0
     ego_home = None
+    ego_hits = 0
     armed = args.start_trigger_m <= 0.0
     sent = failed = 0
     travel = 0.0
@@ -182,12 +185,21 @@ def main():
                 if node.ego_xy is not None:
                     if ego_home is None:
                         ego_home = node.ego_xy
-                    elif math.hypot(node.ego_xy[0] - ego_home[0],
-                                    node.ego_xy[1] - ego_home[1]) > args.start_trigger_m:
-                        armed = True
-                        t0 = node.now()
-                        print('  ego moved %.2f m, rival starts now'
-                              % args.start_trigger_m)
+                        print('  ego home map (%.2f, %.2f), waiting for it to move %.2f m'
+                              % (ego_home[0], ego_home[1], args.start_trigger_m))
+                    else:
+                        d = math.hypot(node.ego_xy[0] - ego_home[0],
+                                       node.ego_xy[1] - ego_home[1])
+                        ego_hits = ego_hits + 1 if d > args.start_trigger_m else 0
+                        if t - last_log >= 5.0:
+                            last_log = t
+                            print('  %6.1f s  waiting: ego moved %.3f m (%d hits)' % (t, d, ego_hits))
+                        if ego_hits >= 3:
+                            armed = True
+                            t0 = node.now()
+                            next_t = 0.0
+                            print('  ego moved %.3f m after %.1f s, rival starts now' % (d, t))
+                            continue
                 if not armed:
                     mx, my, myaw, k = place_at(s0)
                     if node.place(node.entity, mx, my, myaw,
@@ -207,19 +219,15 @@ def main():
             else:
                 failed += 1
             if node.ego_xy is not None:
-                near = int(np.argmin(((P - np.array(node.ego_xy)) ** 2).sum(axis=1))) \
-                    if ego_idx is None else \
-                    int(((ego_idx + np.arange(-12, 41)) % n)[np.argmin(
-                        ((P[(ego_idx + np.arange(-12, 41)) % n] - np.array(node.ego_xy)) ** 2).sum(axis=1))])
+                near = int(np.argmin(((P - np.array(node.ego_xy)) ** 2).sum(axis=1)))
                 if ego_idx is not None:
-                    d = (near - ego_idx) % n
-                    if d > n // 2:
-                        d -= n
-                    ego_travel += d * (total / n)
+                    step = (near - ego_idx) % n
+                    if step > n // 2:
+                        step -= n
+                    ego_travel += step * (total / n)
                 ego_idx = near
                 ego_s = float(s_path[near])
-            if remove and not removed and statics and \
-                    max(travel, ego_travel) >= 0.5 * total:
+            if remove and not removed and statics and travel >= 0.5 * total:
                 for o in statics:
                     node.place(o['name'], P[0, 0] + 1000.0, P[0, 1] + 1000.0, 0.0, z=0.25)
                 removed = True
