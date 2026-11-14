@@ -204,8 +204,8 @@ race:
       sweep_cross_frac: 0.6
       sweep_move_speed_mps: 0.1
       sweep_lost_hold_s: 3.0
-      sweep_yield_gap_m: 0.6
-      pass_speed_mps: 0.6
+      sweep_yield_gap_m: 0.9
+      pass_speed_mps: 0.7
       pass_reserve_s: 0.8
     align:
       enable: true

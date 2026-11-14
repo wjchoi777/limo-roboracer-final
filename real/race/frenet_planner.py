@@ -89,10 +89,10 @@ class FrenetPlanner:
         self.sweep_memory = float(c.get('sweep_memory_s', 12.0))
         self.sweep_cross_frac = float(c.get('sweep_cross_frac', 0.6))
         self.sweep_move_speed = float(c.get('sweep_move_speed_mps', 0.1))
-        self.pass_speed = float(c.get('pass_speed_mps', 0.6))
+        self.pass_speed = float(c.get('pass_speed_mps', 0.7))
         self.pass_reserve = float(c.get('pass_reserve_s', 0.8))
         self.sweep_lost_hold = float(c.get('sweep_lost_hold_s', 3.0))
-        self.sweep_yield_gap = float(c.get('sweep_yield_gap_m', 0.6))
+        self.sweep_yield_gap = float(c.get('sweep_yield_gap_m', 0.9))
         self.late_transition = bool(c.get('late_transition', False))
         self._yield_gap_k = None
         self._now = 0.0
@@ -184,8 +184,10 @@ class FrenetPlanner:
     def _crossing(self, sw):
         ic = (sw['ia'] + sw['ib']) // 2 % self.n
         corridor = float(self.left_b[ic] + self.right_b[ic])
-        extent = sw['lat_max'] - sw['lat_min'] + 2.0 * sw['r']
-        return sw['n'] >= 3 and extent >= self.sweep_cross_frac * corridor
+        lateral = sw['lat_max'] - sw['lat_min']
+        along = (sw['ib'] - sw['ia']) * self.mean_ds
+        return (sw['n'] >= 3 and lateral + 2.0 * sw['r'] >= self.sweep_cross_frac * corridor
+                and lateral >= 0.5 * corridor - 2.0 * sw['r'] and along <= max(lateral, 0.5))
 
     def _sweep_gates(self, idxs, k0, tracks, s_local, speed_max):
         gates = []
@@ -392,14 +394,18 @@ class FrenetPlanner:
             if not np.any(ok):
                 continue
             rr = max(r, 0.1)
-            ka, kb = int(k[ok].min()), int(k[ok].max())
+            boxes = np.vstack([ob.box_outline(px[j], py[j], 2 * rr, 2 * rr, n=5) for j in np.where(ok)[0]])
+            kb_, latb, alongb = self._project(boxes, idxs)
+            okb = alongb < 0.3 + rr
+            if not np.any(okb):
+                continue
+            ka, kb = int(kb_[okb].min()), int(kb_[okb].max())
             if kb + pad_k < k0:
                 continue
-            boxes = [ob.box_outline(px[j], py[j], 2 * rr, 2 * rr, n=5) for j in np.where(ok)[0]]
             gates.append(dict(ka=max(ka - pad_k, 0), kb=min(kb + pad_k, len(idxs) - 1),
                               ka_core=ka, kb_core=kb,
-                              intervals=[(float(lat[ok].min()) - rr, float(lat[ok].max()) + rr)],
-                              dynamic=True, pts=np.vstack(boxes)))
+                              intervals=[(float(latb[okb].min()), float(latb[okb].max()))],
+                              dynamic=True, pts=boxes))
             swept.append(len(gates) - 1)
         gates.sort(key=lambda g: g['ka'])
         merged = []
@@ -742,6 +748,20 @@ class FrenetPlanner:
                             next_beams.append(dict(k=max(g['kb_core'], k_from + 1), d=d_to, dd=0.0, prof=prof, cost=cost,
                                                    items=items, min_obs=min(b['min_obs'], oc),
                                                    min_wall=min(b['min_wall'], wc)))
+            if not next_beams and g.get('sweep') == 'yield' and yield_k is not None:
+                gap_k = self._yield_gap_k or int(math.ceil(self.yield_gap / self.mean_ds))
+                k_stop = max(yield_k - gap_k, k0)
+                kept = []
+                for b in beams:
+                    prof = b['prof'].copy()
+                    prof[b['k']:] = b['d']
+                    oc, wc = self._clearance(idxs, prof, check_pts, b['k'], min(max(k_stop, b['k']), n_win - 1))
+                    if oc >= need_obs and wc >= need_wall:
+                        kept.append(dict(b, prof=prof, k=max(k_stop, b['k'])))
+                if kept:
+                    self._count('sweep_yield_hold%d' % stage)
+                    beams = kept
+                    break
             if not next_beams:
                 self._count('gate_blocked%d' % stage)
                 return None
@@ -753,8 +773,14 @@ class FrenetPlanner:
                 return None
             prof = b['prof'].copy()
             k_from = b['k']
-            if yield_k is not None and k_from >= yield_k:
+            if yield_k is not None:
                 prof[k_from:] = b['d']
+                gap_k = self._yield_gap_k or int(math.ceil(self.yield_gap / self.mean_ds))
+                k_stop = min(max(yield_k - gap_k, k0), n_win - 1)
+                oc, wc = self._clearance(idxs, prof, check_pts, min(k_from, k_stop), k_stop)
+                if oc < self.creep_obs or wc < self.creep_wall:
+                    self._note('stage', stage, 'yield hold clear obs', oc, 'wall', wc)
+                    continue
             elif abs(b['d']) > 1e-9 or abs(b['dd']) > 1e-6:
                 k_end = n_win - 1
                 pad_k = max(1, int(math.ceil(self.hl / self.mean_ds)))
@@ -817,12 +843,23 @@ class FrenetPlanner:
                 reach = float(s_local[-1])
                 vv = max(float(v), 0.15)
                 hz = self.checker.horizon_for(reach, vv)
-                traj = self.checker.rollout_fast(pose, vv, kappa0, full, horizon=hz,
-                                                 start_idx=int(idxs[k0]), deadline=deadline)
-                if traj is None:
-                    self._count('rollout_timeout')
-                    return None
-                oc, wc = self.checker.clearances(traj, statics, dynamic_obstacles=dyn, age=age)
+                stop_now = False
+                if yield_k is not None:
+                    gap_k = self._yield_gap_k or int(math.ceil(self.yield_gap / self.mean_ds))
+                    s_stop = float(s_local[min(max(yield_k - gap_k, k0), n_win - 1)])
+                    stop_now = s_stop <= 0.3
+                    hz = min(hz, max(0.5, s_stop / vv))
+                if stop_now:
+                    traj = None
+                    oc, wc = self._clearance(idxs, prof, check_pts, k0, k0)
+                    self._count('yield_stop_now')
+                else:
+                    traj = self.checker.rollout_fast(pose, vv, kappa0, full, horizon=hz,
+                                                     start_idx=int(idxs[k0]), deadline=deadline)
+                    if traj is None:
+                        self._count('rollout_timeout')
+                        return None
+                    oc, wc = self.checker.clearances(traj, statics, dynamic_obstacles=dyn, age=age)
                 if oc < max(need_obs - self.rollout_slack, self.creep_obs) or wc < max(need_wall - 0.02, 0.0):
                     self._count('rollout_reject%d' % stage)
                     self._note('stage', stage, 'rollout reject obs', oc, 'wall', wc, 'need', need_obs, need_wall)
@@ -877,5 +914,7 @@ class FrenetPlanner:
             k_stop = yield_k - gap_k
             if k_stop > k0:
                 cap[k_stop:] = 0.0
+            elif yield_k > k0:
+                cap[k0:] = 0.0
         cap = shape_caps_backward(cap, self.ds[idxs], self.a_long)
         return np.minimum(cap, float(speed_max))

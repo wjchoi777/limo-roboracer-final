@@ -429,6 +429,40 @@ class SweepMemory(unittest.TestCase):
                                             now=t + planner.sweep_lost_hold + 1.0)
         self.assertFalse(any(i['side'] == 'yield' for i in info))
 
+    def test_a_box_crossing_the_lane_just_ahead_yields_in_place_instead_of_holding(self):
+        path, planner, _ = circle_planner()
+        t = teach_sweep(planner, path, 160)
+        tracks = sweep_tracks(path, 160, -0.3, 0.3)
+        start = 160 - int(round(1.0 / planner.mean_ds))
+        idxs, off, cap, info = planner.plan(start, 90, 5, box_at(path, 160, -0.3), np.zeros(800), 0.8,
+                                            pose=pose_at(path, start, lat=-0.35), v=0.3,
+                                            dynamic_tracks=tracks, now=t)
+        self.assertTrue(info and all(i['feasible'] for i in info), info)
+        self.assertTrue(any(i['side'] == 'yield' for i in info))
+        k_gate = list(idxs).index(160)
+        self.assertEqual(float(cap[k_gate]), 0.0)
+        self.assertEqual(float(cap[k_gate - 10]), 0.0)
+
+    def test_a_box_shuttling_along_the_path_is_not_a_crossing_sweep(self):
+        path, planner, _ = circle_planner()
+        t = 0.0
+        s_off = -0.8
+        direction = 1.0
+        while t < 12.0:
+            idx = 160 + int(round(s_off / planner.mean_ds))
+            c = path['path_xy'][idx] + path['path_normals'][idx] * 0.25
+            h = float(path['path_heading'][idx])
+            tracks = [dict(id=3, x=float(c[0]), y=float(c[1]), vx=direction * 0.35 * math.cos(h),
+                           vy=direction * 0.35 * math.sin(h), r=0.25, static=False)]
+            planner.plan(100, 90, 5, np.zeros((0, 2)), np.zeros(800), 0.8, pose=pose_at(path, 100),
+                         v=0.5, dynamic_tracks=tracks, now=t)
+            t += 0.25
+            s_off += direction * 0.35 * 0.25
+            if abs(s_off) >= 0.8:
+                direction = -direction
+        self.assertEqual(len(planner.sweeps), 1)
+        self.assertFalse(planner._crossing(planner.sweeps[0]))
+
 
 class WallAwareSide(unittest.TestCase):
     def test_the_side_with_more_wall_room_wins_when_both_clear_the_obstacle(self):
