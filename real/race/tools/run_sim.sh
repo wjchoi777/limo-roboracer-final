@@ -12,6 +12,10 @@ LOC="${LOC:-amcl}"
 MOVER="${MOVER:-}"
 LOCK_WAIT="${LOCK_WAIT:-1800}"
 RACE_SCRIPT="${RACE_SCRIPT:-$RACE/race_node_real.py}"
+MOVER_SCRIPT="${MOVER_SCRIPT:-$RACE/sim_worlds/dynamic_obstacle.py}"
+MOVER_ARGS="${MOVER_ARGS:-}"
+MOVER_DURATION="${MOVER_DURATION:-900}"
+RACE_TIMEOUT="${RACE_TIMEOUT:-700}"
 D="$WS/logs/tmp/$TAG"
 if [ "$LOC" = carto ]; then SCRIPT="$RACE/localization/launch_carto_loc.py"; LOC_JSON=launch_carto_loc.json
 else SCRIPT="$RACE/localization/launch_amcl.py"; LOC_JSON=launch_amcl.json; fi
@@ -108,7 +112,7 @@ start_monitor() {
 }
 start_mover() {
   [ -z "$MOVER" ] && return 0
-  timeout 60 docker exec -d limo_gazebo_humble bash -lc "cd $WS && source /opt/ros/humble/setup.bash && exec python3 -u $RACE/sim_worlds/dynamic_obstacle.py --pattern $MOVER --duration 900 > $D/mover.log 2>&1" || return 1
+  timeout 60 docker exec -d limo_gazebo_humble bash -lc "cd $WS && source /opt/ros/humble/setup.bash && exec python3 -u $MOVER_SCRIPT --pattern $MOVER --duration $MOVER_DURATION $MOVER_ARGS > $D/mover.log 2>&1" || return 1
   for i in $(seq 1 20); do
     if grep -q "service is up" "$D/mover.log" 2>/dev/null; then sleep 8; return 0; fi
     sleep 1
@@ -117,9 +121,9 @@ start_mover() {
 }
 run_race() {
   local race_line ws_quoted
-  printf -v race_line '%q ' python3 -u "$RACE_SCRIPT" --sim --yes --map-name sim_track --logdir "$D" "$@" --timeout 700
+  printf -v race_line '%q ' python3 -u "$RACE_SCRIPT" --sim --yes --map-name sim_track --logdir "$D" "$@" --timeout "$RACE_TIMEOUT"
   printf -v ws_quoted '%q' "$WS"
-  timeout 760 docker exec limo_gazebo_humble bash -lc "cd $ws_quoted && source /opt/ros/humble/setup.bash && $race_line" > "$D/run.log" 2>&1
+  timeout $((RACE_TIMEOUT + 90)) docker exec limo_gazebo_humble bash -lc "cd $ws_quoted && source /opt/ros/humble/setup.bash && $race_line" > "$D/run.log" 2>&1
   echo "race exit=$?"
 }
 start_sim || { echo 'sim failed'; exit 1; }

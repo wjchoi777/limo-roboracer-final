@@ -529,7 +529,9 @@ class RaceNodeReal(Node):
                             'simulator model' if body_sim else 'real vehicle'))
         self.aligner = ob.ScanAligner(self.field, o2.get('align', {}))
         self.tracker = ob.Tracker(o2.get('track', {}))
-        self.planner_kind = str(o2.get('planner', 'offset'))
+        self.planner_kind = str(getattr(args, 'planner', None)
+                                or mode.get('planner')
+                                or o2.get('planner', 'offset'))
         body_shape = {'length': self.body_len, 'width': self.body_wid}
         if self.planner_kind == 'offset':
             self.planner = ob.AvoidPlanner(self.field, bundle, o2.get('plan', {}), body_shape)
@@ -2540,6 +2542,8 @@ def load_bundle(session, args):
 def main():
     ap = diaglib.base_parser('race on the map with lidar localization, no world file')
     ap.add_argument('--mode', choices=['q1', 'q2', 'q3', 'race'], default='q1')
+    ap.add_argument('--planner', choices=['offset', 'frenet'], default=None,
+                    help='override race.modes.<mode>.planner and race.obs2.planner')
     ap.add_argument('--map-name', default='track_real')
     ap.add_argument('--map-yaml', default=None)
     ap.add_argument('--path-npz', default=None)

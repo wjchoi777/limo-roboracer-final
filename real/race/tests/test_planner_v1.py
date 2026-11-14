@@ -515,19 +515,22 @@ class WallAwareSide(unittest.TestCase):
 
 
 class NodeSelection(unittest.TestCase):
-    def make(self, planner_key):
+    def make(self, planner_key, mode_planner=None, arg_planner=None, mode='q2'):
         import rclpy
         cfg = yaml.safe_load((RACE.parent / 'config/default_PRO.yaml').read_text())
         cfg['topics']['cmd_vel'] = '/planner_v1_test/cmd_vel'
         cfg['race']['selfcheck']['require_limo_status'] = False
         cfg['race']['obs2']['planner'] = planner_key
+        if mode_planner is not None:
+            cfg['race']['modes'][mode]['planner'] = mode_planner
         bundle = circle_path()
         bundle['meta'] = {'a_lat_max': 1.4}
         bundle['field'] = make_checker(bundle).field
         bundle['odom_topic'] = '/planner_v1_test/odom'
-        args = S(mode='q2', allow_reverse=False, no_avoid=False, sim=False, gt_topic=None,
+        args = S(mode=mode, allow_reverse=False, no_avoid=False, sim=False, gt_topic=None,
                  yes=True, force=False, laps=3, stall_timeout=0., duration=None,
-                 speed_cap=None, map_name='test_track', threads=2, plan_slowdown=1)
+                 speed_cap=None, map_name='test_track', threads=2, plan_slowdown=1,
+                 planner=arg_planner)
         rclpy.init()
         n = rn.RaceNodeReal(S(sim=False, cfg=cfg), args, bundle)
         n.cmd_pub = FakePub()
@@ -555,6 +558,34 @@ class NodeSelection(unittest.TestCase):
             self.assertIs(n.planner.checker, n.checker)
             self.assertAlmostEqual(n.planner.ramp_in_m, 2.0)
             self.assertAlmostEqual(n.planner.a_lat, 1.2)
+        finally:
+            self.close(n)
+
+    def test_the_mode_key_overrides_the_global_planner_key(self):
+        n = self.make('offset', mode_planner='frenet')
+        try:
+            self.assertIsInstance(n.planner, fp.FrenetPlanner)
+            self.assertEqual(n.planner_kind, 'frenet')
+        finally:
+            self.close(n)
+
+    def test_another_mode_is_untouched_by_the_mode_key(self):
+        n = self.make('offset', mode_planner='frenet', mode='q1')
+        try:
+            self.assertIsInstance(n.planner, fp.FrenetPlanner)
+        finally:
+            self.close(n)
+        n = self.make('offset', mode_planner=None, mode='q1')
+        try:
+            self.assertIsInstance(n.planner, ob.AvoidPlanner)
+        finally:
+            self.close(n)
+
+    def test_the_command_line_override_wins_over_both_keys(self):
+        n = self.make('frenet', mode_planner='frenet', arg_planner='offset')
+        try:
+            self.assertIsInstance(n.planner, ob.AvoidPlanner)
+            self.assertEqual(n.planner_kind, 'offset')
         finally:
             self.close(n)
 
