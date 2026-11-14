@@ -93,10 +93,11 @@ class FrenetPlanner:
         self.pass_reserve = float(c.get('pass_reserve_s', 0.8))
         self.sweep_lost_hold = float(c.get('sweep_lost_hold_s', 3.0))
         self.sweep_yield_gap = float(c.get('sweep_yield_gap_m', 0.6))
+        self.late_transition = bool(c.get('late_transition', False))
         self._yield_gap_k = None
         self._now = 0.0
         self.sweeps = []
-        self.stride = int(c.get('check_stride', 2))
+        self.stride = int(c.get('check_stride', 1))
         self.length = float(body['length'])
         self.width = float(body['width'])
         self.hw = 0.5 * self.width
@@ -670,60 +671,77 @@ class FrenetPlanner:
                 k_from = b['k']
                 k_to = max(g['ka_core'], k_from + 1)
                 if g.get('inside') or k_to - k_from < 2:
-                    fracs = (1.0,)
-                    k_to = min(k_from + 1, n_win - 1)
+                    targets = ((min(k_from + 1, n_win - 1), 1.0, False),)
                 else:
-                    fracs = (1.0, 0.6)
+                    targets = [(k_to, 1.0, False), (k_to, 0.6, False)]
+                    if self.late_transition and g['kb_core'] - k_from >= 4 and g['kb_core'] > k_to:
+                        targets.append((min(g['kb_core'], n_win - 1), 1.0, True))
                 order = np.argsort([abs(c - b['d']) + (self.side_switch_cost if self.last_side * c < -1e-9 else 0.)
                                     + self.wall_cost * max(0., self.wall_ref - min(g['room_l'] - c, g['room_r'] + c))
                                     for c in g['cands']])
-                for ci in order[:6]:
-                    d_to = float(g['cands'][ci])
-                    for frac in fracs:
-                        if g.get('inside'):
-                            if abs(d_to - b['d']) > self.d_step * 2.5:
-                                self._note('stage', stage, 'inside skip d', d_to, 'from', b['d'])
+                trials = [(float(g['cands'][ci]), False) for ci in order[:6]]
+                if all(abs(c - b['d']) > 1e-9 for c, _ in trials) and abs(b['dd']) < 0.35:
+                    trials.append((float(b['d']), True))
+                produced = 0
+                for late_pass in (False, True):
+                    if late_pass and (produced or not any(t[2] for t in targets)):
+                        break
+                    for d_to, hold_cur in trials:
+                        for k_to, frac, late in targets:
+                            if late != late_pass:
                                 continue
-                            seg = np.full(g['kb'] + 1, np.nan)
-                            seg[k_from:] = b['d']
-                            d_to = b['d']
-                        else:
-                            seg = self._segment(s_local, k_from, k_to, b['d'], b['dd'], d_to,
-                                                g['kb'], frac)
-                        if seg is None:
-                            self._note('stage', stage, 'segment none d', d_to, 'frac', frac)
-                            continue
-                        prof = b['prof'].copy()
-                        prof[k_from:g['kb'] + 1] = seg[k_from:g['kb'] + 1]
-                        lo = max(k_from - 1, 0)
-                        xy = self._offset_xy(idxs[lo:g['kb'] + 1], prof[lo:g['kb'] + 1])
-                        hd = self._headings(xy, idxs[lo:g['kb'] + 1])
-                        kap = self._curvature(xy, hd)
-                        if np.abs(kap[1:]).max() > self.kappa_max:
-                            self.kappa_reject += 1
-                            self._note('stage', stage, 'kappa reject d', d_to, 'frac', frac, 'k', float(np.abs(kap[1:]).max()))
-                            continue
-                        oc, wc = self._clearance(idxs, prof, check_pts, k_from, g['kb'])
-                        if oc < need_obs or wc < need_wall:
-                            self._note('stage', stage, 'clear reject d', d_to, 'frac', frac, 'obs', oc, 'wall', wc)
-                            continue
-                        cost = (b['cost'] + abs(d_to) * (s_local[g['kb']] - s_local[k_from])
-                                + 0.5 * float((kap[1:] ** 2).sum()) * self.mean_ds
-                                + (self.side_switch_cost if self.last_side * d_to < -1e-9 else 0.)
-                                + max(0., self.clear_ref - oc)
-                                + self.wall_cost * max(0., self.wall_ref - wc))
-                        items = b['items'] + [dict(idx_a=int(idxs[g['ka']]), idx_b=int(idxs[g['kb']]),
-                                                   side='left' if d_to > 1e-9 else 'right' if d_to < -1e-9 else 'straight',
-                                                   offset=d_to, obs_clear=oc, wall_clear=wc,
-                                                   feasible=True, held=False, rollout=False,
-                                                   relax_stage=stage, need_obs=need_obs,
-                                                   need_wall=need_wall, plan_obs_clear=oc,
-                                                   room_l=g['room_l'], room_r=g['room_r'],
-                                                   dynamic=bool(g['dynamic']), n_points=int(len(g['pts'])),
-                                                   sweep=g.get('sweep'), pass_speed=g.get('pass_speed'))]
-                        next_beams.append(dict(k=max(g['kb_core'], k_from + 1), d=d_to, dd=0.0, prof=prof, cost=cost,
-                                               items=items, min_obs=min(b['min_obs'], oc),
-                                               min_wall=min(b['min_wall'], wc)))
+                            extra = 0.05 if late else 0.0
+                            if g.get('inside') or hold_cur:
+                                if abs(d_to - b['d']) > self.d_step * 2.5:
+                                    self._note('stage', stage, 'inside skip d', d_to, 'from', b['d'])
+                                    continue
+                                seg = np.full(g['kb'] + 1, np.nan)
+                                seg[k_from:] = b['d']
+                                d_to = b['d']
+                                if hold_cur:
+                                    self._count('hold_current_tried')
+                            else:
+                                seg = self._segment(s_local, k_from, k_to, b['d'], b['dd'], d_to,
+                                                    g['kb'], frac)
+                            if seg is None:
+                                self._note('stage', stage, 'segment none d', d_to, 'frac', frac)
+                                continue
+                            prof = b['prof'].copy()
+                            prof[k_from:g['kb'] + 1] = seg[k_from:g['kb'] + 1]
+                            lo = max(k_from - 1, 0)
+                            xy = self._offset_xy(idxs[lo:g['kb'] + 1], prof[lo:g['kb'] + 1])
+                            hd = self._headings(xy, idxs[lo:g['kb'] + 1])
+                            kap = self._curvature(xy, hd)
+                            if np.abs(kap[1:]).max() > self.kappa_max:
+                                self.kappa_reject += 1
+                                self._note('stage', stage, 'kappa reject d', d_to, 'frac', frac, 'k', float(np.abs(kap[1:]).max()))
+                                continue
+                            oc, wc = self._clearance(idxs, prof, check_pts, k_from, g['kb'])
+                            if oc < need_obs + extra or wc < need_wall + extra:
+                                self._note('stage', stage, 'clear reject d', d_to, 'frac', frac, 'obs', oc, 'wall', wc)
+                                continue
+                            produced += 1
+                            if late:
+                                self._count('late_transition_used')
+                            cost = (b['cost'] + abs(d_to) * (s_local[g['kb']] - s_local[k_from])
+                                    + 0.5 * float((kap[1:] ** 2).sum()) * self.mean_ds
+                                    + (self.side_switch_cost if self.last_side * d_to < -1e-9 else 0.)
+                                    + max(0., self.clear_ref - oc)
+                                    + self.wall_cost * max(0., self.wall_ref - wc))
+                            items = b['items'] + [dict(idx_a=int(idxs[g['ka']]), idx_b=int(idxs[g['kb']]),
+                                                       side='left' if d_to > 1e-9 else 'right' if d_to < -1e-9 else 'straight',
+                                                       offset=d_to, obs_clear=oc, wall_clear=wc,
+                                                       feasible=True, held=False, rollout=False,
+                                                       relax_stage=stage, need_obs=need_obs,
+                                                       need_wall=need_wall, plan_obs_clear=oc,
+                                                       room_l=g['room_l'], room_r=g['room_r'],
+                                                       dynamic=bool(g['dynamic']), n_points=int(len(g['pts'])),
+                                                       sweep=g.get('sweep'), pass_speed=g.get('pass_speed'))]
+                            if hold_cur:
+                                self._count('hold_current_used')
+                            next_beams.append(dict(k=max(g['kb_core'], k_from + 1), d=d_to, dd=0.0, prof=prof, cost=cost,
+                                                   items=items, min_obs=min(b['min_obs'], oc),
+                                                   min_wall=min(b['min_wall'], wc)))
             if not next_beams:
                 self._count('gate_blocked%d' % stage)
                 return None

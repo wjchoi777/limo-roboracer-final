@@ -197,7 +197,7 @@ race:
       side_switch_cost: 0.3
       beam: 3
       max_gates: 3
-      check_stride: 2
+      check_stride: 1
       wall_cost_ref_m: 0.25
       wall_cost: 1.0
       sweep_memory_s: 12.0
@@ -260,7 +260,7 @@ race:
       commit_eps_m: 0.06
       speed_min_mps: 0.15
       speed_clear_ref_m: 0.34
-      check_stride: 2
+      check_stride: 1
       rollout_candidates: 4
       coarse_step_m: 0.12
       budget_ms: 45.0
