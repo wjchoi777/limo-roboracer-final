@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'diag'))
 import diaglib
 import racelib as rl
 import obstacles as ob
+import frenet_planner as fp
 
 import rclpy
 import rclpy.executors
@@ -528,9 +529,20 @@ class RaceNodeReal(Node):
                             'simulator model' if body_sim else 'real vehicle'))
         self.aligner = ob.ScanAligner(self.field, o2.get('align', {}))
         self.tracker = ob.Tracker(o2.get('track', {}))
-        self.planner = ob.AvoidPlanner(
-            self.field, bundle, o2.get('plan', {}),
-            {'length': self.body_len, 'width': self.body_wid})
+        self.planner_kind = str(o2.get('planner', 'offset'))
+        body_shape = {'length': self.body_len, 'width': self.body_wid}
+        if self.planner_kind == 'offset':
+            self.planner = ob.AvoidPlanner(self.field, bundle, o2.get('plan', {}), body_shape)
+        elif self.planner_kind == 'frenet':
+            fcfg = dict(o2.get('frenet', {}))
+            fcfg.setdefault('kappa_max', ctl.get('kappa_max', 2.0))
+            fcfg.setdefault('a_lat_max', self.a_lat_mode)
+            fcfg.setdefault('a_long_max', cfg.get('limits', {}).get('a_long_max', 0.6))
+            self.planner = fp.FrenetPlanner(self.field, bundle, fcfg, body_shape,
+                                            plan_cfg=o2.get('plan', {}))
+        else:
+            raise SystemExit('race.obs2.planner must be offset or frenet, not %r'
+                             % self.planner_kind)
         rcfg = o2.get('rollout', {})
         self.rollout_enable = bool(rcfg.get('enable', True))
         ctl_roll = dict(ctl)
@@ -1136,12 +1148,17 @@ class RaceNodeReal(Node):
         _prev_offset = self.offset_full
         _prev_cap = self.speed_cap_full
         _t_plan0 = time.time()
+        _plan_extra = {}
+        if self.planner_kind == 'frenet':
+            _plan_extra['dynamic_tracks'] = [
+                dict(id=t.id, x=float(t.x[0]), y=float(t.x[1]), vx=float(t.x[2]), vy=float(t.x[3]),
+                     r=max(t.radius(), .1), static=bool(t.static)) for t in confirmed]
         idxs, off, cap, info = self.planner.plan(
             _plan_idx, n_ahead, 5, plan_obs, _prev_offset, self.speed_max,
             pose=pose, v=_plan_v, kappa0=_plan_kappa, prev_cap=_prev_cap,
             static_obs=obs, obstacle_age=max(0.,time.time()-scan_t),
             dynamic_obstacles=[(*t.pos(),*t.vel(),max(t.radius(),.1)) for t in motion_tracks],
-            initial_lat_i=_plan_lat_i)
+            initial_lat_i=_plan_lat_i, **_plan_extra)
         self.plan_ms = 1000.0 * (time.time() - _t_plan0)
         self.plan_ms_max = max(self.plan_ms_max, self.plan_ms)
         if getattr(self.args, 'debug_plans', False) and any(not i['feasible'] for i in info):
@@ -2744,6 +2761,8 @@ def summarize(session, args, node):
         },
         'rollout_enabled': node.rollout_enable,
         'relax_stats': dict(node.planner.relax_stats),
+        'planner': getattr(node, 'planner_kind', 'offset'),
+        'plan_ms_last_internal': getattr(node.planner, 'last_plan_ms', None),
         'relax_min_obs_clear': node.relax_min_obs_clear,
         'plan_slowdown': node.plan_slowdown,
         'threads': max(2, args.threads),

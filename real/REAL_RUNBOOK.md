@@ -401,6 +401,25 @@ python3 real/race/tools/racectl.py go
 ### 3-C. 로그 push (5분)
 1-H 와 같다. `plan_debug_*.npz` 는 수 MB 이므로 함께 올린다.
 
+### 3-D. 새 플래너(planner-v1, Frenet) 시험 절차 — 선택, 3-B 가 규칙 하한에서 실패할 때만
+
+실차 기준은 `real-v2.2`(오프셋 플래너)다. 브랜치 `planner-v1` 의 Frenet 플래너는 config 키 하나로 켠다.
+코드·안전 장치·명령은 같고 `race.obs2.planner` 만 다르다.
+
+```bash
+git fetch origin planner-v1 && git checkout planner-v1
+sed 's/^    planner: offset$/    planner: frenet/' real/config/measured_PRO.yaml > logs/tmp/frenet_PRO.yaml
+grep -n 'planner:' logs/tmp/frenet_PRO.yaml
+python3 real/race/race_node_real.py --model PRO --config logs/tmp/frenet_PRO.yaml --map-name track_real --mode q2 --speed-cap 0.5 --laps 0 --duration 300 --timeout 420 --debug-plans
+```
+
+- 먼저 장애물 없이 1랩: `race_node_real.json` 의 `planner` 가 `frenet`, `plan_ms_max` 가 2 ms 아래(장애물 없으면 계획 비용 ≈ 0)인지 본다.
+- 장애물 1개 → 2개(간격 1 m, 지그재그 배치 포함). 3-B 와 같은 항목을 기록하고, 추가로 `relax_stats` 의
+  `stage0/1/2`, `tried_creep`, `yield`, `dynamic_treated_static`, `no_feasible_plan` 을 적는다.
+- Jetson 계산 시간: `plan_ms_max` 가 50 ms 를 넘거나 `plan_age_max` 가 0.6 s 를 넘으면 `race.obs2.frenet.budget_ms` 를 35 로 내리고 `beam` 을 2 로 줄인다.
+- 정지 뒤 재출발: 멈춘 지 2 s(`restart_after_s`)가 지나면 여유 양수 후보를 0.1 m/s(`creep_mps`)로 허용한다. 이때도 접촉하면 `creep_obs_clear_m` 을 0.03 으로 올리고 기록한다.
+- 돌아가기: `--config real/config/measured_PRO.yaml`(planner: offset) 또는 `git checkout real-v2.2`. 후진 플래그는 쓰지 않는다.
+
 ## 4회차 이후: 동적 장애물·Q3·본선 race 모드
 
 - 동적: 사람이 상자를 들고 트랙을 가로지르거나(cross) 앞에서 같은 방향으로 걷는다(follow). 0.5 m/s, `--mode q2`.

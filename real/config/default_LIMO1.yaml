@@ -167,6 +167,45 @@ race:
     hold_m: 0.0
     tight_slack: 0.0
   obs2:
+    planner: offset
+    frenet:
+      d_step_m: 0.05
+      transition_min_m: 0.6
+      return_m: 1.2
+      gate_join_m: 0.6
+      kappa_frac: 0.92
+      anchor_tol_m: 0.08
+      obs_clear_m: [0.20, 0.12, 0.06]
+      wall_clear_m: [0.05, 0.03, 0.02]
+      stage_speed_mps: [0.8, 0.3, 0.2]
+      speed_floor_mps: 0.3
+      speed_clear_ref_m: 0.34
+      restart_after_s: 2.0
+      creep_mps: 0.1
+      creep_obs_clear_m: 0.01
+      creep_wall_clear_m: 0.0
+      dyn_horizon_s: 2.5
+      dyn_step_s: 0.25
+      same_dir_cos: 0.6
+      yield_gap_m: 0.25
+      static_coincide_m: 0.35
+      slope_cap_deg: 20.0
+      budget_ms: 45.0
+      rollout_candidates: 2
+      rollout_slack_m: 0.05
+      side_switch_cost: 0.3
+      beam: 3
+      max_gates: 3
+      check_stride: 1
+      wall_cost_ref_m: 0.25
+      wall_cost: 1.0
+      sweep_memory_s: 12.0
+      sweep_cross_frac: 0.6
+      sweep_move_speed_mps: 0.1
+      sweep_lost_hold_s: 3.0
+      sweep_yield_gap_m: 0.9
+      pass_speed_mps: 0.7
+      pass_reserve_s: 0.8
     align:
       enable: true
       trans_range_m: 0.15
@@ -220,7 +259,7 @@ race:
       commit_eps_m: 0.06
       speed_min_mps: 0.3
       speed_clear_ref_m: 0.34
-      check_stride: 2
+      check_stride: 1
       rollout_candidates: 4
       coarse_step_m: 0.12
       budget_ms: 45.0
