@@ -234,6 +234,9 @@ race:
     cluster_min_points: 3
     track:
       gate_m: 0.5
+      vehicle_hold_s: 0.8
+      vehicle_hold_size_m: 0.30
+      vehicle_hold_range_m: 1.5
       confirm_hits: 3
       dynamic_speed: 0.1
       dynamic_hits: 4
@@ -330,7 +333,7 @@ race:
       speed_mps: 0.3
       lookahead_m: 0.22
       search_ahead_m: 3.0
-      rollout_horizon_s: 5.0
+      rollout_horizon_s: 12.0
       footprint_clear_m: 0.03
       obstacle_clear_m: 0.1
       block_handover_s: 1.5
@@ -353,6 +356,12 @@ race:
     require_limo_status: true
     settle_s: 3.0
   localization:
+    reseed:
+      enable: true
+      after_s: 2.0
+      min_interval_s: 3.0
+      max_move_m: 0.05
+      max_events: 20
     amcl:
       min_particles: 500
       max_particles: 2000

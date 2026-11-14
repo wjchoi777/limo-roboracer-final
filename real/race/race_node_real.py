@@ -227,6 +227,55 @@ def trajectory_clearances(checker, traj, obs_pts, dynamic_obstacles=(), age=0.0)
                               dynamic_obstacles=dynamic_obstacles, age=age)
 
 
+def defer_vehicle_track(track, pose, now, hold_s, size_m, range_m):
+    """True while a newly seen, car-sized track far ahead must not become a gate.
+
+    A rival driving away is reborn as a static track every time it leaves and
+    re-enters the detection range, and each birth made the planner commit a
+    lateral pass around a car that was not there any more. Deferring the gate
+    for hold_s only delays the decision: the clearance caps, the dynamic guard
+    and the next plan are unchanged, and the track is far enough to brake for.
+    """
+    if hold_s <= 0.0:
+        return False
+    try:
+        age = float(now) - float(track.t_first)
+        big = max(float(track.size[0]), float(track.size[1]))
+        gap = math.hypot(float(track.x[0]) - pose[0], float(track.x[1]) - pose[1])
+    except (TypeError, ValueError, IndexError):
+        return False
+    if not (math.isfinite(age) and math.isfinite(big) and math.isfinite(gap)):
+        return False
+    return bool(age < hold_s and big >= size_m and gap > range_m)
+
+
+def reseed_due(untrusted_s, moved_m, since_last_s, events, cfg):
+    """True when a stationary car should re-seed AMCL from its last trusted pose.
+
+    A car-sized obstacle standing in front of the lidar flattens the likelihood
+    field, so the covariance grows while the car is held and never recovers:
+    no motion -> no useful update -> the hold is permanent. Re-seeding is what
+    the operator does with set_initialpose.py, and the car is not moving.
+    """
+    if not cfg.get('enable', True):
+        return False
+    if not all(math.isfinite(float(v)) for v in (untrusted_s, moved_m, since_last_s)):
+        return False
+    return bool(untrusted_s >= float(cfg.get('after_s', 2.0))
+                and moved_m <= float(cfg.get('max_move_m', 0.05))
+                and since_last_s >= float(cfg.get('min_interval_s', 3.0))
+                and int(events) < int(cfg.get('max_events', 20)))
+
+
+def rejoin_candidate_order(start, span):
+    """Indices 1..span once each, beginning at start, so a standing car that
+    runs out of search budget resumes instead of retrying the same few."""
+    if span < 1:
+        return []
+    s = 1 if start < 1 or start > span else int(start)
+    return [((s - 1 + j) % span) + 1 for j in range(span)]
+
+
 def rejoin_path_clear(checker, pose, tgt_xy, obs_pts, v=0.3, kappa0=0.0,
                       horizon=9.0, dynamic_obstacles=(), age=0.0, deadline=None):
     traj = target_trajectory(checker, pose, tgt_xy, v, kappa0, horizon,
@@ -529,6 +578,12 @@ class RaceNodeReal(Node):
                             'simulator model' if body_sim else 'real vehicle'))
         self.aligner = ob.ScanAligner(self.field, o2.get('align', {}))
         self.tracker = ob.Tracker(o2.get('track', {}))
+        _tr = o2.get('track', {})
+        self.vehicle_hold_s = float(_tr.get('vehicle_hold_s', 0.8))
+        self.vehicle_hold_size_m = float(_tr.get('vehicle_hold_size_m', 0.30))
+        self.vehicle_hold_range_m = float(_tr.get('vehicle_hold_range_m', 1.5))
+        self.vehicle_hold_events = 0
+        self._veh_hold_log = 0.0
         self.planner_kind = str(getattr(args, 'planner', None)
                                 or mode.get('planner')
                                 or o2.get('planner', 'offset'))
@@ -578,6 +633,14 @@ class RaceNodeReal(Node):
         self.body_obs_clr = float('inf')
         self.rejoin_state = 'off'
         self.rejoin_armed = False
+        self.rejoin_cursor = 1
+        self.rejoin_cursor_resumes = 0
+        _rs = cfg.get('race', {}).get('localization', {}).get('reseed', {})
+        self.reseed_cfg = dict(_rs)
+        self.reseed_events = 0
+        self.reseed_last = 0.0
+        self.untrusted_since = None
+        self.last_trusted_pose = None
         self.rejoin_block_s = float(rj.get('block_handover_s', 1.5))
         self.rejoin_handovers = 0
         self.force_stuck = False
@@ -1116,12 +1179,24 @@ class RaceNodeReal(Node):
         self.n_dynamic = len(dynamics)
 
         obs_pts = []
+        deferred = 0
         for t in statics:
+            if defer_vehicle_track(t, pose, scan_t, self.vehicle_hold_s,
+                                   self.vehicle_hold_size_m, self.vehicle_hold_range_m):
+                deferred += 1
+                continue
             obs_pts.append(ob.box_outline(t.x[0], t.x[1],
                                           max(t.size[0], self.obs_cell),
                                           max(t.size[1], self.obs_cell), n=6))
         obs = np.vstack(obs_pts) if obs_pts else np.zeros((0, 2))
-        self.obs_count = len(statics)
+        self.obs_count = len(statics) - deferred
+        if deferred:
+            self.vehicle_hold_events += 1
+            if now - self._veh_hold_log > 2.0:
+                self._veh_hold_log = now
+                self.log('%d car-sized track(s) seen for less than %.1f s and more than '
+                         '%.1f m ahead: gate deferred' % (deferred, self.vehicle_hold_s,
+                                                          self.vehicle_hold_range_m))
 
         if len(statics) and now - self.last_obs_log > 2.0:
             self.last_obs_log = now
@@ -1467,6 +1542,39 @@ class RaceNodeReal(Node):
             self.amcl_ms_max = max(self.amcl_ms_max, self.amcl_ms)
         self.amcl_last_wall = w
 
+    def reseed_localization_if_due(self, now):
+        pose = self.last_trusted_pose
+        if pose is None:
+            return
+        if not reseed_due(now - (self.untrusted_since or now), self.moved_window_m,
+                          now - self.reseed_last, self.reseed_events, self.reseed_cfg):
+            return
+        self.reseed_last = now
+        self.reseed_events += 1
+        amcl = self.cfg.get('race', {}).get('localization', {}).get('amcl', {})
+        from geometry_msgs.msg import PoseWithCovarianceStamped
+        if getattr(self, 'initialpose_pub', None) is None:
+            self.initialpose_pub = self.create_publisher(
+                PoseWithCovarianceStamped, '/initialpose', 10)
+        msg = PoseWithCovarianceStamped()
+        msg.header.frame_id = 'map'
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.pose.pose.position.x = float(pose[0])
+        msg.pose.pose.position.y = float(pose[1])
+        _, _, qz, qw = rl.yaw_to_quat(float(pose[2]))
+        msg.pose.pose.orientation.z = qz
+        msg.pose.pose.orientation.w = qw
+        cov = [0.0] * 36
+        cov[0] = float(self.reseed_cfg.get('cov_xx', amcl.get('initial_cov_xx', 0.05)))
+        cov[7] = float(self.reseed_cfg.get('cov_yy', amcl.get('initial_cov_yy', 0.05)))
+        cov[35] = float(self.reseed_cfg.get('cov_aa', amcl.get('initial_cov_aa', 0.03)))
+        msg.pose.covariance = cov
+        self.initialpose_pub.publish(msg)
+        self.log('localization untrusted for %.1f s while stopped: re-seeded AMCL at the '
+                 'last trusted pose (%.2f, %.2f, %.2f), event %d'
+                 % (now - (self.untrusted_since or now), pose[0], pose[1], pose[2],
+                    self.reseed_events))
+
     def refresh_localization_while_stopped(self, now):
         # AMCL's motion threshold can otherwise make a covariance stop permanent:
         # no movement -> no measurement update -> covariance never recovers.
@@ -1631,13 +1739,18 @@ class RaceNodeReal(Node):
             self.stop_reasons = quality
             self.halt()
             if 'localization_untrusted' in quality:
+                if self.untrusted_since is None:
+                    self.untrusted_since = now
                 self.refresh_localization_while_stopped(now)
+                self.reseed_localization_if_due(now)
             self.lat_i = 0.
             self.kappa_prev = 0.
             self.record(pose,age,0.,0.,0.,0.)
             self.check_stall(now,0.)
             return
         self._last_quality_stop=None
+        self.untrusted_since = None
+        self.last_trusted_pose = (float(pose[0]), float(pose[1]), float(pose[2]))
 
         idx = candidate_idx
         d = (idx - self.nearest_idx) % self.n_path
@@ -1903,7 +2016,8 @@ class RaceNodeReal(Node):
         self.record(pose, age, lat_err, head_err, kappa, v_cmd, kappa_pp)
         self.check_stall(now, v_cmd)
 
-    def rejoin_pick_target(self, pose, lat_err, obs_pts=None, snap_off=None):
+    def rejoin_pick_target(self, pose, lat_err, obs_pts=None, snap_off=None,
+                           budget_s=0.02):
         if self.checker is None:
             return None
         n_ahead = max(4, int(round(self.rejoin_search_m / self.planner.mean_ds)))
@@ -1911,9 +2025,18 @@ class RaceNodeReal(Node):
             obs_pts = np.empty((0, 2))
         best = None
         self.rejoin_rejects = 0
-        deadline = time.monotonic() + 0.02
-        for k in range(1, n_ahead):
-            if time.monotonic() >= deadline:
+        deadline = time.monotonic() + budget_s
+        span = max(1, n_ahead - 1)
+        order = rejoin_candidate_order(getattr(self, 'rejoin_cursor', 1), span)
+        for pos, k in enumerate(order):
+            # Always try one candidate per call, or a starved budget would set
+            # the cursor back to where it already was and never advance.
+            if pos and time.monotonic() >= deadline:
+                # The pose does not change while the car is held, so starting
+                # from the first candidate again would retry the same few for
+                # ever. Resume from here on the next tick instead.
+                self.rejoin_cursor = order[pos]
+                self.rejoin_cursor_resumes += 1
                 break
             i = (self.nearest_idx + k) % self.n_path
             offset = 0.0 if snap_off is None else float(snap_off[i])
@@ -1970,7 +2093,10 @@ class RaceNodeReal(Node):
                 self.rejoin_rejects += 1
                 continue
             best = (i, d, kappa_need)
+            self.rejoin_cursor = 1
             break
+        else:
+            self.rejoin_cursor = 1
         return best
 
     def rejoin_tick(self, now, pose, lat_err, nominal_blocked=False, heading_error=0.):
@@ -2766,6 +2892,10 @@ def summarize(session, args, node):
         'rollout_enabled': node.rollout_enable,
         'relax_stats': dict(node.planner.relax_stats),
         'planner': getattr(node, 'planner_kind', 'offset'),
+        'rejoin_rejects_total': getattr(node, 'rejoin_rejects_total', 0),
+        'reseed_events': getattr(node, 'reseed_events', 0),
+        'vehicle_hold_events': getattr(node, 'vehicle_hold_events', 0),
+        'rejoin_cursor_resumes': getattr(node, 'rejoin_cursor_resumes', 0),
         'plan_ms_last_internal': getattr(node.planner, 'last_plan_ms', None),
         'relax_min_obs_clear': node.relax_min_obs_clear,
         'plan_slowdown': node.plan_slowdown,

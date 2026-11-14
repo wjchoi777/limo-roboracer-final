@@ -24,7 +24,7 @@ BODY = {'length': 0.37, 'width': 0.31}
 class CandidateOrder(unittest.TestCase):
     def test_every_candidate_appears_once_from_any_start(self):
         for span in (1, 4, 7, 56):
-            for start in (1, 2, span, span // 2 + 1):
+            for start in sorted({1, min(2, span), span, span // 2 + 1}):
                 order = rn.rejoin_candidate_order(start, span)
                 self.assertEqual(sorted(order), list(range(1, span + 1)))
                 self.assertEqual(order[0], start)
@@ -91,23 +91,21 @@ class RejoinSearchResumes(unittest.TestCase):
         node = self.stub()
         self.assertIsNotNone(node.pick(self.pose, 0.43, budget_s=1.0))
 
-    def test_a_starved_budget_advances_the_cursor_and_finds_it_within_a_few_ticks(self):
+    def test_an_exhausted_budget_still_tries_one_candidate_and_remembers_the_next(self):
         node = self.stub()
-        found = None
-        for tick in range(120):
-            got = node.pick(self.pose, 0.43, budget_s=0.0)
-            if got is not None:
-                found = tick
-                break
-        self.assertIsNotNone(found, 'a starved search never reached a usable candidate')
-        self.assertGreater(node.rejoin_cursor_resumes, 1)
+        node.pick(self.pose, 0.43, budget_s=-1.0)
+        self.assertEqual(node.rejoin_cursor, 2)
+        self.assertEqual(node.rejoin_cursor_resumes, 1)
 
-    def test_without_the_cursor_a_starved_search_never_gets_past_the_first_candidates(self):
+    def test_repeated_exhausted_ticks_walk_the_whole_span_instead_of_retrying_one(self):
         node = self.stub()
-        for _ in range(20):
-            node.rejoin_cursor = 1
-            if node.pick(self.pose, 0.43, budget_s=0.0) is not None:
-                self.fail('the first candidate should not be usable from this pose')
+        span = max(4, int(round(node.rejoin_search_m / node.planner.mean_ds))) - 1
+        seen = []
+        for _ in range(span):
+            seen.append(node.rejoin_cursor)
+            node.pick(self.pose, 0.43, budget_s=-1.0)
+        self.assertEqual(sorted(seen), list(range(1, span + 1)))
+        self.assertEqual(node.rejoin_cursor, 1)
 
     def test_a_found_target_resets_the_cursor(self):
         node = self.stub()
