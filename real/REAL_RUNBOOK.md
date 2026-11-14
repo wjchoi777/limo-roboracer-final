@@ -401,24 +401,38 @@ python3 real/race/tools/racectl.py go
 ### 3-C. 로그 push (5분)
 1-H 와 같다. `plan_debug_*.npz` 는 수 MB 이므로 함께 올린다.
 
-### 3-D. 새 플래너(planner-v1, Frenet) 시험 절차 — 선택, 3-B 가 규칙 하한에서 실패할 때만
+### 3-D. Frenet 플래너로 바꿔 보기 — 선택, 3-B 가 규칙 하한에서 실패할 때만
 
-실차 기준은 `real-v2.2`(오프셋 플래너)다. 브랜치 `planner-v1` 의 Frenet 플래너는 config 키 하나로 켠다.
-코드·안전 장치·명령은 같고 `race.obs2.planner` 만 다르다.
+`real-v2.4` 부터 두 플래너가 한 태그 안에 있다. 기본은 모든 모드에서 offset 이고, 바꾸는 방법은 셋 중 하나다.
+코드·안전 장치·명령·로그는 같고 계획 생성만 다르다.
 
 ```bash
-git fetch origin planner-v1 && git checkout planner-v1
-sed 's/^    planner: offset$/    planner: frenet/' real/config/measured_PRO.yaml > logs/tmp/frenet_PRO.yaml
-grep -n 'planner:' logs/tmp/frenet_PRO.yaml
-python3 real/race/race_node_real.py --model PRO --config logs/tmp/frenet_PRO.yaml --map-name track_real --mode q2 --speed-cap 0.5 --laps 0 --duration 300 --timeout 420 --debug-plans
+# (1) 그 주행만 바꾸기 — 권장
+python3 real/race/race_node_real.py --model PRO --config real/config/measured_PRO.yaml --map-name track_real \
+  --mode q2 --planner frenet --speed-cap 0.5 --laps 0 --duration 300 --timeout 420 --debug-plans
+
+# (2) 모드별로 고정 — config 한 줄 (race.modes.q2.planner)
+#     race: modes: q2: { speed_max: 0.8, a_lat_max: 1.2, allow_reverse: false, planner: frenet }
+
+# (3) 전 모드 — config 한 줄 (race.obs2.planner: frenet)
 ```
 
-- 먼저 장애물 없이 1랩: `race_node_real.json` 의 `planner` 가 `frenet`, `plan_ms_max` 가 2 ms 아래(장애물 없으면 계획 비용 ≈ 0)인지 본다.
+우선순위는 `--planner` > `race.modes.<mode>.planner` > `race.obs2.planner` 다.
+`race_node_real.json` 의 `planner` 항목에 실제로 쓴 플래너가 남는다.
+
+- 먼저 장애물 없이 1랩: `planner` 가 `frenet`, `plan_ms_max` 가 2 ms 아래(장애물 없으면 계획 비용 ≈ 0)인지 본다.
 - 장애물 1개 → 2개(간격 1 m, 지그재그 배치 포함). 3-B 와 같은 항목을 기록하고, 추가로 `relax_stats` 의
-  `stage0/1/2`, `tried_creep`, `yield`, `dynamic_treated_static`, `no_feasible_plan` 을 적는다.
-- Jetson 계산 시간: `plan_ms_max` 가 50 ms 를 넘거나 `plan_age_max` 가 0.6 s 를 넘으면 `race.obs2.frenet.budget_ms` 를 35 로 내리고 `beam` 을 2 로 줄인다.
+  `stage0/1/2`, `tried_creep`, `yield`, `dynamic_treated_static`, `no_feasible_plan`, `budget_exhausted` 를 적는다.
+- **Jetson 계산 시간**(시뮬 `--plan-slowdown 5` 로 측정한 결론, `REAL_V2_4.md`):
+  `plan_age_max` 가 1.2 s 를 넘거나 로그에 `plan_stale` 이 반복되면 **`race.obs2.frenet.check_stride` 를 2 로** 올린다
+  (010 world ×5 에서 plan_stale 38행 → 11행, plan_age 1.64 → 1.54 s). 대신 각진 통과에서 여유를 2~3 cm 낙관하므로,
+  이때는 `--speed-cap` 을 한 단계 내려서 쓴다.
+  **`budget_ms` 를 내리거나 `beam`·`max_gates` 를 줄이는 것은 하지 말 것**: 탐색이 실패해 완화 단계가 더 돌기 때문에
+  오히려 느려진다(예산 30·beam 2·게이트 2: plan_stale 37~40행, plan_age 1.72~1.75 s). `rollout_candidates` 만 1 로
+  줄이는 것도 더 나빴다(stale 69행).
 - 정지 뒤 재출발: 멈춘 지 2 s(`restart_after_s`)가 지나면 여유 양수 후보를 0.1 m/s(`creep_mps`)로 허용한다. 이때도 접촉하면 `creep_obs_clear_m` 을 0.03 으로 올리고 기록한다.
-- 돌아가기: `--config real/config/measured_PRO.yaml`(planner: offset) 또는 `git checkout real-v2.2`. 후진 플래그는 쓰지 않는다.
+- 돌아가기: `--planner offset`(또는 플래그를 빼면 기본 offset). 후진 플래그는 쓰지 않는다.
+- 시뮬 근거: 정적 20종 frenet 대 offset, Q1 회귀, slowdown 5 는 `real/REAL_V2_4.md` 와 `real/race/REPORT_PLANNER_V1.md` 11절.
 
 ## 4회차 이후: 동적 장애물·Q3·본선 race 모드
 
