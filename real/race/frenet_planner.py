@@ -395,15 +395,18 @@ class FrenetPlanner:
             if not np.any(ok):
                 continue
             rr = max(r, 0.1)
-            r_k = int(math.ceil(rr / self.mean_ds))
-            ka, kb = int(k[ok].min()) - r_k, int(k[ok].max()) + r_k
+            boxes = np.vstack([ob.box_outline(px[j], py[j], 2 * rr, 2 * rr, n=5) for j in np.where(ok)[0]])
+            kb_, latb, alongb = self._project(boxes, idxs)
+            okb = alongb < 0.3 + rr
+            if not np.any(okb):
+                continue
+            ka, kb = int(kb_[okb].min()), int(kb_[okb].max())
             if kb + pad_k < k0:
                 continue
-            boxes = [ob.box_outline(px[j], py[j], 2 * rr, 2 * rr, n=5) for j in np.where(ok)[0]]
             gates.append(dict(ka=max(ka - pad_k, 0), kb=min(kb + pad_k, len(idxs) - 1),
-                              ka_core=max(ka, 0), kb_core=min(kb, len(idxs) - 1),
-                              intervals=[(float(lat[ok].min()) - rr, float(lat[ok].max()) + rr)],
-                              dynamic=True, pts=np.vstack(boxes)))
+                              ka_core=ka, kb_core=kb,
+                              intervals=[(float(latb[okb].min()), float(latb[okb].max()))],
+                              dynamic=True, pts=boxes))
             swept.append(len(gates) - 1)
         gates.sort(key=lambda g: g['ka'])
         merged = []
