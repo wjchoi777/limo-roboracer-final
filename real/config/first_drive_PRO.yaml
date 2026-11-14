@@ -68,9 +68,9 @@ race:
     smoothing_step: 0.3
     recenter_rounds: 2
     race_margin: 0.36
-    race_iters: 3000
+    race_iters: 9000
     kappa_cap: 0.0
-    kappa_rounds: 300
+    kappa_rounds: 800
     kappa_floor: 0.24
     kappa_allow: 0.12
     clear_floor: 0.0
@@ -83,7 +83,7 @@ race:
     smooth_win_race: 7
     smooth_win_recenter: 5
     smooth_iters_center: 30
-    smooth_iters_race: 20
+    smooth_iters_race: 30
     smooth_iters_recenter: 20
     recenter_smooth_win: 21
     smooth_iters_final: 8
@@ -101,6 +101,8 @@ race:
     candidates2: 0:2
     smooth_win_center: 9
     smooth_iters_center: 30
+  viz:
+    rate_hz: 2.0
   control:
     rate_hz: 30.0
     lookahead_base: 0.2
@@ -121,18 +123,22 @@ race:
     slow_factor: 0.4
   modes:
     q1:
+      planner: offset
       speed_max: 0.2
       a_lat_max: 0.3
       allow_reverse: false
     q2:
+      planner: frenet
       speed_max: 0.2
       a_lat_max: 0.3
       allow_reverse: false
     q3:
+      planner: offset
       speed_max: 0.2
       a_lat_max: 0.3
       allow_reverse: false
     race:
+      planner: frenet
       speed_max: 0.2
       a_lat_max: 0.3
       allow_reverse: false

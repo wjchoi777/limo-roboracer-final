@@ -222,6 +222,52 @@ class DeferVehicleGate(unittest.TestCase):
                                       x=np.array([2.0, 0.0, 0.0, 0.0]))))
 
 
+class VisualisationThrottle(unittest.TestCase):
+    """RViz topics must not cost a scan callback anything when nobody listens."""
+
+    class Pub:
+        def __init__(self, subs):
+            self.subs = subs
+            self.sent = 0
+
+        def get_subscription_count(self):
+            return self.subs
+
+        def publish(self, msg):
+            self.sent += 1
+
+    def node(self, subs=1, period=0.5):
+        n = S(viz_period=period, _viz_last=0.0, viz_skipped=0,
+              local_pub=self.Pub(subs), obs_pub=self.Pub(subs),
+              path_xy=np.zeros((4, 2)), path_normals=np.zeros((4, 2)),
+              path_heading=np.zeros(4), n_path=4)
+        from builtin_interfaces.msg import Time
+        n.get_clock = lambda: S(now=lambda: S(to_msg=lambda: Time()))
+        return n
+
+    def call(self, n, obs=((1.0, 2.0),)):
+        rn.RaceNodeReal.publish_local(n, [0, 1], [0.0, 0.0], list(obs))
+
+    def test_nothing_is_built_when_nobody_subscribes(self):
+        n = self.node(subs=0)
+        self.call(n)
+        self.assertEqual(n.local_pub.sent, 0)
+        self.assertEqual(n.obs_pub.sent, 0)
+        self.assertEqual(n.viz_skipped, 1)
+
+    def test_a_subscriber_gets_it_but_only_at_the_configured_rate(self):
+        n = self.node(subs=1, period=60.0)
+        self.call(n)
+        self.assertEqual(n.local_pub.sent, 1)
+        self.call(n)
+        self.assertEqual(n.local_pub.sent, 1)
+
+    def test_a_zero_rate_switches_it_off(self):
+        n = self.node(subs=1, period=0.0)
+        self.call(n)
+        self.assertEqual(n.local_pub.sent, 0)
+
+
 class StationaryReseed(unittest.TestCase):
     CFG = {'enable': True, 'after_s': 2.0, 'min_interval_s': 3.0,
            'max_move_m': 0.05, 'max_events': 20}

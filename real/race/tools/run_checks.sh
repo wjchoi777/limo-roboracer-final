@@ -18,6 +18,6 @@ for suite in test_safety test_obstacles test_review_regressions test_tracking_co
   echo "$suite: PASS"
 done
 "$TASK_PYTHON" -m compileall -q real/race real/diag
-bash -n docker/run_robot.sh real/race/tools/run_sim.sh real/race/tools/simctl.sh real/race/tools/run_checks.sh real/race/tools/overlay.sh real/race/tools/session.sh real/race/tools/test_session_detach.sh real/race/tools/push_robot_logs.sh
+bash -n docker/run_robot.sh real/race/tools/run_sim.sh real/race/tools/simctl.sh real/race/tools/run_checks.sh real/race/tools/overlay.sh real/race/tools/session.sh real/race/tools/test_session_detach.sh real/race/tools/push_robot_logs.sh real/diag/jetson_load.sh real/diag/cam_check.sh
 git diff --check
 echo "checks passed; logs $TASK_CHECK_LOG"

@@ -521,6 +521,10 @@ class NodeSelection(unittest.TestCase):
         cfg['topics']['cmd_vel'] = '/planner_v1_test/cmd_vel'
         cfg['race']['selfcheck']['require_limo_status'] = False
         cfg['race']['obs2']['planner'] = planner_key
+        # The shipped config sets a planner per mode; these tests are about the
+        # global key, so clear the mode key unless the test is about it.
+        for m in cfg['race']['modes'].values():
+            m.pop('planner', None)
         if mode_planner is not None:
             cfg['race']['modes'][mode]['planner'] = mode_planner
         bundle = circle_path()

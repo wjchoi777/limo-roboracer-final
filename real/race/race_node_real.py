@@ -799,6 +799,10 @@ class RaceNodeReal(Node):
         self.path_pub = self.create_publisher(Path, '/race_path', LATCHED)
         self.local_pub = self.create_publisher(Path, '/local_path', 10)
         self.obs_pub = self.create_publisher(Marker, '/obstacles', 10)
+        self.viz_period = (1.0 / float(rc.get('viz', {}).get('rate_hz', 2.0))
+                           if float(rc.get('viz', {}).get('rate_hz', 2.0)) > 0.0 else 0.0)
+        self._viz_last = 0.0
+        self.viz_skipped = 0
         self.create_subscription(LaserScan, topics.get('scan', '/scan'), self.on_scan, SENSOR,
                                  callback_group=self.cb_plan)
         self.create_subscription(Bool, '/race/estop', self.on_estop, 10)
@@ -1371,6 +1375,21 @@ class RaceNodeReal(Node):
         self.path_pub.publish(msg)
 
     def publish_local(self, idxs, off, obs):
+        # RViz only: no control path reads these. Building ~110 PoseStamped and a
+        # point Marker on every scan is pure overhead on the robot, where nothing
+        # subscribes during a run, so throttle it and skip it when nobody listens.
+        now = time.time()
+        if self.viz_period <= 0.0 or now - self._viz_last < self.viz_period:
+            return
+        try:
+            want = (self.local_pub.get_subscription_count()
+                    + self.obs_pub.get_subscription_count())
+        except AttributeError:
+            want = 1
+        if not want:
+            self.viz_skipped += 1
+            return
+        self._viz_last = now
         stamp = self.get_clock().now().to_msg()
         lp = Path()
         lp.header.frame_id = 'map'
@@ -2000,9 +2019,13 @@ class RaceNodeReal(Node):
                         self.body_wid,self.dynguard.clear_min,motion_age)[0] for t in trajectories)
             static_safe=True
             if rejoining:
+                # A car wedged against a wall is already inside the wall margin, so
+                # demanding it here only refuses the creep the search just approved.
+                # The obstacle margin stays: creeping may touch a wall, never a box.
+                wall_need = 0. if getattr(self,'rejoin_creep',False) else self.rejoin_margin
                 for trajectory in trajectories:
                     oc,wc=trajectory_clearances(self.checker,trajectory,snap.obs_pts)
-                    if not rejoin_is_safe(oc,wc,self.rejoin_obs_margin,self.rejoin_margin,
+                    if not rejoin_is_safe(oc,wc,self.rejoin_obs_margin,wall_need,
                                           cur_obs_clear=self.body_obs_clr):
                         static_safe=False
                         break
@@ -2979,6 +3002,7 @@ def summarize(session, args, node):
         'vehicle_hold_events': getattr(node, 'vehicle_hold_events', 0),
         'wall_creep_events': getattr(node, 'wall_creep_events', 0),
         'rejoin_giveups': getattr(node, 'rejoin_giveups', 0),
+        'viz_skipped': getattr(node, 'viz_skipped', 0),
         'rejoin_cursor_resumes': getattr(node, 'rejoin_cursor_resumes', 0),
         'plan_ms_last_internal': getattr(node.planner, 'last_plan_ms', None),
         'relax_min_obs_clear': node.relax_min_obs_clear,
