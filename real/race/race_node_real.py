@@ -191,13 +191,13 @@ def integrate_arc(x, y, yaw, distance, kappa):
 
 
 def target_trajectory(checker, pose, target, v, kappa0, horizon, require_reach=True,
-                      v_target=None, accel=.6, deadline=None):
+                      v_target=None, accel=.6, deadline=None, dt=None):
     # Match the fixed-target rejoin controller, including steering slew.
     x, y, yaw = pose
     if require_reach and math.hypot(target[0] - x, target[1] - y) > v * horizon + 0.03:
         return None
     kappa = kappa0
-    dt = min(checker.dt, 0.05)
+    dt = min(checker.dt, 0.05 if dt is None else dt)
     traj = [(0.0, x, y, yaw)]
     for j in range(int(math.ceil(horizon / dt))):
         if deadline is not None and j%8==0 and time.monotonic()>=deadline:
@@ -277,9 +277,10 @@ def rejoin_candidate_order(start, span):
 
 
 def rejoin_path_clear(checker, pose, tgt_xy, obs_pts, v=0.3, kappa0=0.0,
-                      horizon=9.0, dynamic_obstacles=(), age=0.0, deadline=None):
+                      horizon=9.0, dynamic_obstacles=(), age=0.0, deadline=None,
+                      dt=None):
     traj = target_trajectory(checker, pose, tgt_xy, v, kappa0, horizon,
-                             deadline=deadline)
+                             deadline=deadline, dt=dt)
     return trajectory_clearances(checker, traj, obs_pts, dynamic_obstacles, age)
 
 
@@ -302,14 +303,14 @@ def rejoin_is_safe(obs_clear, wall_clear, obs_margin, wall_margin,
 def rejoin_future_is_safe(checker, pose, target, obs_pts, speed, measured_speed,
                           kappa0, horizon, obs_margin, wall_margin, current_clear,
                           dynamic_obstacles=(), dynamic_margin=.18, age=0.,
-                          accel=.6, deadline=None):
+                          accel=.6, deadline=None, dt=None):
     """A reachable target must also have a safe continuation after reaching it."""
     trajectories = [
         target_trajectory(checker, pose, target, speed, kappa0, horizon,
-                          require_reach=False, deadline=deadline),
+                          require_reach=False, deadline=deadline, dt=dt),
         target_trajectory(checker, pose, target, abs(measured_speed), kappa0,
                           horizon, require_reach=False, v_target=speed,
-                          accel=accel, deadline=deadline)]
+                          accel=accel, deadline=deadline, dt=dt)]
     for trajectory in trajectories:
         if trajectory is None:
             return False
@@ -624,6 +625,8 @@ class RaceNodeReal(Node):
         self.rejoin_ld = float(rj.get('lookahead_m', 0.22))
         self.rejoin_search_m = float(rj.get('search_ahead_m', 3.0))
         self.rejoin_horizon = float(rj.get('rollout_horizon_s', 5.0))
+        self.rejoin_dt = float(rj.get('rollout_dt_s', 0.05))
+        self.rejoin_budget_s = max(1e-3, float(rj.get('search_budget_ms', 20.0)) / 1000.0)
         self.rejoin_margin = float(rj.get('footprint_clear_m', 0.03))
         self.rejoin_obs_margin = float(rj.get('obstacle_clear_m', 0.10))
         self.rejoin_rejects = 0
@@ -2017,7 +2020,7 @@ class RaceNodeReal(Node):
         self.check_stall(now, v_cmd)
 
     def rejoin_pick_target(self, pose, lat_err, obs_pts=None, snap_off=None,
-                           budget_s=0.02):
+                           budget_s=None):
         if self.checker is None:
             return None
         n_ahead = max(4, int(round(self.rejoin_search_m / self.planner.mean_ds)))
@@ -2025,7 +2028,8 @@ class RaceNodeReal(Node):
             obs_pts = np.empty((0, 2))
         best = None
         self.rejoin_rejects = 0
-        deadline = time.monotonic() + budget_s
+        deadline = time.monotonic() + (self.rejoin_budget_s if budget_s is None
+                                       else budget_s)
         span = max(1, n_ahead - 1)
         order = rejoin_candidate_order(getattr(self, 'rejoin_cursor', 1), span)
         for pos, k in enumerate(order):
@@ -2063,11 +2067,18 @@ class RaceNodeReal(Node):
                         self.checker, pose, (x, y), obs_pts,
                         v=max(self.rejoin_speed, abs(self.v_meas)),
                         kappa0=self.kappa_prev, horizon=self.rejoin_horizon,
+                        dt=self.rejoin_dt,
                         dynamic_obstacles=self.recovery_dynamic,
                         age=getattr(self, 'recovery_dynamic_age',
                                     max(self.plan_age_now or 0.0, 0.0)), deadline=deadline)
-                except Exception:
+                except Exception as exc:
+                    # A silent reject here disables the whole recovery, so say
+                    # it once instead of holding for ever without a reason.
                     oc, wc = -1.0, -1.0
+                    if not getattr(self, '_rejoin_clear_warned', False):
+                        self._rejoin_clear_warned = True
+                        self.log('rejoin clearance check raised %s: %s'
+                                 % (type(exc).__name__, exc))
                 if not rejoin_is_safe(oc, wc, self.rejoin_obs_margin,
                                       self.rejoin_margin,
                                       cur_obs_clear=self.body_obs_clr):
@@ -2089,7 +2100,7 @@ class RaceNodeReal(Node):
                     age=getattr(self, 'recovery_dynamic_age',
                                 max(self.plan_age_now or 0.0, 0.0)),
                     accel=float(cfg.get('limits', {}).get('a_long_max', .6)),
-                    deadline=deadline):
+                    deadline=deadline, dt=self.rejoin_dt):
                 self.rejoin_rejects += 1
                 continue
             best = (i, d, kappa_need)

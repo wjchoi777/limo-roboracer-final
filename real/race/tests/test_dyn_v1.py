@@ -38,7 +38,11 @@ class CandidateOrder(unittest.TestCase):
 class Stub:
     """The attributes rejoin_pick_target reads, nothing else."""
 
+    def log(self, text):
+        self.logs.append(text)
+
     def __init__(self, pose, path, field, checker, cfg):
+        self.logs = []
         self.checker = checker
         self.field = field
         self.planner = S(mean_ds=float(path['path_ds'].mean()))
@@ -54,6 +58,8 @@ class Stub:
         self.rejoin_obs_margin = float(rj['obstacle_clear_m'])
         self.rejoin_speed = float(rj['speed_mps'])
         self.rejoin_horizon = float(rj['rollout_horizon_s'])
+        self.rejoin_dt = float(rj.get('rollout_dt_s', 0.05))
+        self.rejoin_budget_s = float(rj.get('search_budget_ms', 20.0)) / 1000.0
         self.kappa_max = float(cfg['race']['control']['kappa_max'])
         self.rejoin_rejects = 0
         self.rejoin_cursor = 1
@@ -106,6 +112,12 @@ class RejoinSearchResumes(unittest.TestCase):
             node.pick(self.pose, 0.43, budget_s=-1.0)
         self.assertEqual(sorted(seen), list(range(1, span + 1)))
         self.assertEqual(node.rejoin_cursor, 1)
+
+    def test_a_missing_attribute_is_reported_instead_of_silently_holding(self):
+        node = self.stub()
+        del node.rejoin_dt
+        self.assertIsNone(node.pick(self.pose, 0.43, budget_s=1.0))
+        self.assertTrue(any('rejoin clearance check raised' in m for m in node.logs))
 
     def test_a_found_target_resets_the_cursor(self):
         node = self.stub()

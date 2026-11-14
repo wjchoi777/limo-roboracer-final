@@ -234,7 +234,7 @@ race:
     cluster_min_points: 3
     track:
       gate_m: 0.5
-      vehicle_hold_s: 0.8
+      vehicle_hold_s: 0.0
       vehicle_hold_size_m: 0.30
       vehicle_hold_range_m: 1.5
       confirm_hits: 3
@@ -334,6 +334,8 @@ race:
       lookahead_m: 0.22
       search_ahead_m: 3.0
       rollout_horizon_s: 12.0
+      rollout_dt_s: 0.05
+      search_budget_ms: 8.0
       footprint_clear_m: 0.03
       obstacle_clear_m: 0.1
       block_handover_s: 1.5
