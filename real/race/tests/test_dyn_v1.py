@@ -185,10 +185,20 @@ class RejoinHandsBackWhenItFindsNothing(unittest.TestCase):
         self.assertEqual(self.tick(n, 111.0, lat=0.9), {'reachable': False})
         self.assertEqual(n.rejoin_state, 'forward')
 
-    def test_reverse_still_wins_when_it_is_allowed(self):
+    def test_reverse_is_for_a_blocked_plan_not_for_an_open_one(self):
+        # With --allow-reverse the reverse is withheld by its own gates, so an
+        # open plan must still get the hand-back instead of waiting for it.
         n = self.node(allow_reverse=True)
         self.tick(n, 100.0)
-        self.tick(n, 104.0)
+        self.assertIsNone(self.tick(n, 104.0))
+        self.assertEqual(n.rejoin_giveups, 1)
+        self.assertEqual(n.rejoin_handovers, 0)
+        self.assertFalse(n.force_stuck)
+
+    def test_a_blocked_plan_hands_over_to_reverse_when_it_is_allowed(self):
+        n = self.node(allow_reverse=True)
+        self.tick(n, 100.0, nominal_blocked=True)
+        self.tick(n, 104.0, nominal_blocked=True)
         self.assertEqual(n.rejoin_handovers, 1)
         self.assertEqual(n.rejoin_giveups, 0)
         self.assertTrue(n.force_stuck)

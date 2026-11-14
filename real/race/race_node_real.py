@@ -2232,24 +2232,14 @@ class RaceNodeReal(Node):
             self.rejoin_blocked_since = None
         if self.rejoin_blocked_since is not None and \
                 now - self.rejoin_blocked_since > self.rejoin_block_s:
-            if self.allow_reverse:
-                self.log('REJOIN: forward recovery blocked for %.1f s (%s), handing over '
-                         'to the reverse recovery'
-                         % (now - self.rejoin_blocked_since,
-                            'no reachable target' if tgt is None else 'no measured motion'))
-                self.rejoin_events.append({'t': self.run_time(),
-                                           'event': 'handover_to_reverse',
-                                           'lat_err': lat_err})
-                self.rejoin_blocked_since = None
-                self.rejoin_handovers += 1
-                self.force_stuck = True
-            elif (tgt is None and not nominal_blocked
+            if (tgt is None and not nominal_blocked
                     and now - self.rejoin_blocked_since
                     > getattr(self, 'rejoin_handover_s', 3.0)):
-                # Standing still fails Fully Autonomous after 5 s. The nominal
-                # plan is open (cap > 0) and every command still goes through the
-                # final-command trajectory guard, so hand control back to path
-                # following instead of holding on a recovery that found nothing.
+                # The plan is open at this very tick, so driving it beats both
+                # standing still and reversing. Measured: with --allow-reverse the
+                # reverse is withheld by its own gates ("a forward escape still
+                # looks possible", standstill under 2.5 s) and this hand-back never
+                # ran, so the car stood until the stall timer.
                 self.log('rejoin found no target for %.1f s while the plan is clear '
                          '(lateral error %.3f m): handing back to path following'
                          % (now - self.rejoin_blocked_since, lat_err))
@@ -2262,6 +2252,17 @@ class RaceNodeReal(Node):
                 self.rejoin_giveups = getattr(self, 'rejoin_giveups', 0) + 1
                 self.lat_i = 0.0
                 return None
+            if self.allow_reverse:
+                self.log('REJOIN: forward recovery blocked for %.1f s (%s), handing over '
+                         'to the reverse recovery'
+                         % (now - self.rejoin_blocked_since,
+                            'no reachable target' if tgt is None else 'no measured motion'))
+                self.rejoin_events.append({'t': self.run_time(),
+                                           'event': 'handover_to_reverse',
+                                           'lat_err': lat_err})
+                self.rejoin_blocked_since = None
+                self.rejoin_handovers += 1
+                self.force_stuck = True
             elif now - getattr(self, '_norev_warn', 0.0) > 5.0:
                 self._norev_warn = now
                 self.log('REJOIN: forward recovery blocked for %.1f s and allow_reverse is '
