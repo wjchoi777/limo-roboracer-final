@@ -1,6 +1,8 @@
 # planner-v1 — Frenet 샘플링 회피 플래너, 측정 결과
 
-> 2026-11-14 갱신: 7~10절에 planner-v1.1(태그 `planner-v1.1-candidate`) 작업을 기록했다. 정적 20종 16/20(offset 7/20), Q1 131.3 s, follow 통과, shuttle·cross 미해결.
+> 2026-11-14 갱신: 7~10절에 planner-v1.1(태그 `planner-v1.1-candidate`) 작업을, 11절에 같은 코드 한 가지(dea3363)로
+> 다시 돌린 정적 20종을 기록했다. **11절이 최신 판정이다: 12/20**(offset 7/20, 접촉 0). 9a절의 16/20 은 코드가 섞인 측정이었다.
+> Q1 131.3 s, follow 통과, shuttle·cross 미해결.
 
 2026-11-13/14. 브랜치 `planner-v1`(기준 `real-v2.2` = 2b574bb). 실차 기준은 **real-v2.2 그대로**이며,
 새 플래너는 `race.obs2.planner: frenet` 으로만 켜진다(기본 `offset`). 설계는 `PLANNER_V1_DESIGN.md`.
