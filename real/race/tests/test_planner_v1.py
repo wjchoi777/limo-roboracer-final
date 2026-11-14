@@ -196,6 +196,19 @@ class NoSolution(unittest.TestCase):
         self.assertEqual(float(cap.max()), 0.0)
         self.assertGreaterEqual(planner.relax_stats.get('tried_creep', 0), 1)
 
+    def test_a_hold_keeps_the_line_the_car_was_following(self):
+        path, planner, obs = self.wall_scene(0.0)
+        pose = pose_at(path, 100, lat=-0.3)
+        prev = np.zeros(800)
+        prev[90:200] = -0.3
+        idxs, off, cap, info = planner.plan(100, 90, 5, obs, prev, 0.8, pose=pose, v=0.5)
+        self.assertEqual(float(cap.max()), 0.0)
+        self.assertFalse(info[0]['feasible'])
+        self.assertTrue(np.allclose(off, prev[idxs]))
+        self.assertEqual(planner.relax_stats.get('hold_keeps_previous_line', 0), 1)
+        idxs, off, cap, info = planner.plan(100, 90, 5, obs, np.zeros(800), 0.8, pose=pose_at(path, 100), v=0.5)
+        self.assertEqual(float(np.abs(off).max()), 0.0)
+
     def test_a_gap_too_narrow_for_the_margins_is_taken_at_creep_after_the_hold_budget(self):
         path, planner, obs = self.wall_scene(0.31 + 2 * 0.04)
         pose = pose_at(path, 100)

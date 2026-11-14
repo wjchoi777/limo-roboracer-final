@@ -270,8 +270,8 @@ class FrenetPlanner:
                 self._note('sweep yield t_car', t_car, 't_box', t_box, 'lat_b', lat_b, 'v_lat', v_lat)
         return gates
 
-    def _hold(self, idxs, info, reason):
-        off = np.zeros(len(idxs))
+    def _hold(self, idxs, info, reason, keep=None):
+        off = np.zeros(len(idxs)) if keep is None else np.asarray(keep, dtype=float).copy()
         cap = np.zeros(len(idxs))
         info.append(dict(idx_a=int(idxs[0]), idx_b=int(idxs[-1]), side='hold', offset=0.,
                          obs_clear=0., wall_clear=0., feasible=False, held=False,
@@ -574,7 +574,10 @@ class FrenetPlanner:
         if best is None:
             if self.blocked_since is None:
                 self.blocked_since = time.monotonic()
-            return self._hold(idxs, info, 'no_candidate_%s' % ('budget' if time.monotonic() >= deadline else 'geometry'))
+            keep = prev if (prev_active and np.isfinite(prev).all()) else None
+            if keep is not None:
+                self._count('hold_keeps_previous_line')
+            return self._hold(idxs, info, 'no_candidate_%s' % ('budget' if time.monotonic() >= deadline else 'geometry'), keep)
         self.blocked_since = None
         off, cap, items = best
         info.extend(items)
