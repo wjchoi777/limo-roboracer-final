@@ -22,9 +22,20 @@ else SCRIPT="$RACE/localization/launch_amcl.py"; LOC_JSON=launch_amcl.json; fi
 
 bash "$LOCKER" acquire "run_sim:$TAG" "$LOCK_WAIT" || exit 3
 CLEANED=0
+stop_mover() {
+  # A mover that outlives its run reconnects to the next run's Gazebo and
+  # teleports the same model, so every later run is contaminated. PID only.
+  local pid
+  [ -f "$D/mover.pid" ] || return 0
+  pid="$(cat "$D/mover.pid" 2>/dev/null)"
+  [[ "$pid" =~ ^[0-9]+$ ]] || return 0
+  timeout 30 docker exec limo_gazebo_humble bash -lc \
+    "kill -TERM $pid 2>/dev/null; for i in 1 2 3 4 5; do kill -0 $pid 2>/dev/null || exit 0; sleep 1; done; kill -KILL $pid 2>/dev/null; true" >/dev/null 2>&1 || true
+}
 cleanup() {
   [ "$CLEANED" -eq 1 ] && return
   CLEANED=1
+  stop_mover
   timeout 300 bash "$SIMCTL" stop >/dev/null 2>&1 || true
   if [ -f "$D/groundtruth.csv" ] && [ -f "$D/race_node_real.json" ]; then
     python3 "$HERE/sim_groundtruth.py" --outdir "$D" --summarize > "$D/verification.log" 2>&1 || true
@@ -112,7 +123,8 @@ start_monitor() {
 }
 start_mover() {
   [ -z "$MOVER" ] && return 0
-  timeout 60 docker exec -d limo_gazebo_humble bash -lc "cd $WS && source /opt/ros/humble/setup.bash && exec python3 -u $MOVER_SCRIPT --pattern $MOVER --duration $MOVER_DURATION $MOVER_ARGS > $D/mover.log 2>&1" || return 1
+  stop_mover
+  timeout 60 docker exec -d limo_gazebo_humble bash -lc "cd $WS && source /opt/ros/humble/setup.bash && echo \$\$ > $D/mover.pid && exec python3 -u $MOVER_SCRIPT --pattern $MOVER --duration $MOVER_DURATION $MOVER_ARGS > $D/mover.log 2>&1" || return 1
   for i in $(seq 1 20); do
     if grep -q "service is up" "$D/mover.log" 2>/dev/null; then sleep 8; return 0; fi
     sleep 1

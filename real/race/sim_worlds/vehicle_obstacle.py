@@ -113,6 +113,8 @@ def main():
     ap.add_argument('--warmup', type=float, default=2.0)
     ap.add_argument('--car', default='limo')
     ap.add_argument('--remove-half-lap', action='store_true')
+    ap.add_argument('--exit-after-failures', type=int, default=120,
+                    help='stop when this many placements in a row fail (the sim went away)')
     ap.add_argument('--start-trigger-m', type=float, default=0.25,
                     help='hold the rival on its start line until the ego has moved this far')
     args = ap.parse_args()
@@ -166,6 +168,7 @@ def main():
     ego_hits = 0
     armed = args.start_trigger_m <= 0.0
     sent = failed = 0
+    run_failed = 0
     travel = 0.0
     ego_s = None
     ego_travel = 0.0
@@ -216,8 +219,14 @@ def main():
             mx, my, myaw, k = place_at(s0 + travel)
             if node.place(node.entity, mx, my, myaw, z=0.5 * float(meta.get('height', 0.25))):
                 sent += 1
+                run_failed = 0
             else:
                 failed += 1
+                run_failed += 1
+                if args.exit_after_failures > 0 and run_failed >= args.exit_after_failures:
+                    print('  %d placements in a row failed: the simulator is gone, stopping'
+                          % run_failed)
+                    break
             if node.ego_xy is not None:
                 near = int(np.argmin(((P - np.array(node.ego_xy)) ** 2).sum(axis=1)))
                 if ego_idx is not None:
