@@ -225,6 +225,40 @@ bash real/race/tools/session.sh logs amcl
 통과: 경로 `PASS`(WARN 이면 사유 기록), AMCL 로그에 `localization is up`, `map -> base_link available`, 공분산 xx/yy < 0.05, aa < 0.03,
 `odom -> base_link: single publisher`. AMCL 세션은 다음 단계까지 유지하고, 끝낼 때 `session.sh stop amcl` 로 끝낸다.
 
+### 1-G2. 계산량 측정 (컨테이너 셸, 10분) — 필수, 맵이 끝난 뒤
+
+로봇이 우리 노드를 돌릴 수 있는지 먼저 숫자로 본다. 시뮬 x86 에서 레이스 노드는 **코어 하나를 꽉 채우고**
+(평균 100.7 %), 그 중 scan 콜백이 79~93 ms, 그 안에서 `ScanAligner.align` 이 45 ms 다(`FINAL_REPORT.md` 4b절).
+Orin Nano 는 코어당 3~5배 느리므로 **경량화 없이는 `plan_stale` 정지가 반복될 수 있다.**
+
+```bash
+bash real/diag/cam_check.sh 20                       # 카메라 노드가 도는지, 얼마나 먹는지
+bash real/race/tools/session.sh race --model PRO --config real/config/measured_PRO.yaml --map-name track_real --mode q1 --speed-cap 0.3 --laps 1 --timeout 240
+bash real/diag/jetson_load.sh ~/load_lap1.csv 90 2   # 주행 중 다른 셸에서
+python3 real/race/tools/racectl.py go
+```
+
+기록: `race_node_real.py` 평균·p95 %CPU, `amcl` %, bringup 합계 %, 코어 수, 그리고 주행 보고서의
+`plan_ms_max`, `plan_age_max`, `tick_dt_p99`, `scan_ms_max`.
+
+| 보이는 값 | 뜻 | 할 일 |
+|---|---|---|
+| race_node < 90 %, `plan_age_max` < 0.8 s | 여유 있음 | 그대로 간다 |
+| race_node ≈ 100 %, `plan_age_max` 0.8~1.2 s | 한 코어가 포화 | 경량화 0단계(카메라)만 적용하고 2회차에서 다시 본다 |
+| `plan_age_max` > 1.2 s 또는 로그에 `plan_stale` 반복 | 못 따라감 | 아래 순서대로 **가장 낮은 단계만** 적용하고 매번 다시 측정 |
+
+```bash
+bash real/diag/cam_check.sh 20                                   # 0단계: 카메라 없는 bringup 사본(절차는 스크립트 출력)
+python3 real/diag/make_light_config.py --stage 1 real/config/measured_PRO.yaml ~/light1_PRO.yaml
+python3 real/diag/make_light_config.py --stage 2 real/config/measured_PRO.yaml ~/light2_PRO.yaml
+python3 real/diag/make_light_config.py --stage 3 real/config/measured_PRO.yaml ~/light3_PRO.yaml
+# 쓸 때: --config ~/light1_PRO.yaml
+```
+
+**경량화는 기본값이 아니다.** 각 단계는 여유나 랩타임을 대가로 내준다(단계별 측정값은 `FINAL_REPORT.md` 4b절).
+CPU 가 모자란 것이 측정으로 확인됐을 때만, 가장 낮은 단계부터, 적용 뒤 랩타임을 다시 재고 기록한다.
+속도를 내리는 것(`--speed-cap`)은 경량화보다 **뒤**에 쓴다(기록이 직접 깎인다).
+
 ### 1-H. 로그 push (호스트 셸, 5분) — 매 회차 마지막에
 
 ```bash
@@ -319,6 +353,10 @@ Wi-Fi 가 끊긴 동안은 물리 비상정지 담당자만 차를 세울 수 �
 `holding, stop reasons:` 줄을 읽는다(`scan_stale/plan_stale` 은 계산 시간, `localization_untrusted` 는 AMCL 수렴).
 
 ### 2-B. 1랩 → 3랩, 속도 단계 상향 (70분)
+
+속도를 올릴 때마다 1-G2 의 `jetson_load.sh` 를 한 번씩 같이 돌려 `race_node_real.py` %CPU 와
+`plan_age_max` 가 어떻게 변하는지 기록한다(속도가 오르면 탐지 범위가 늘어 scan 비용도 오른다).
+
 
 한 번에 한 가지만 바꾼다. 순서: 0.2 → 0.3 → 0.5 → 0.7 → 1.0 m/s. 각 단계 3랩, 외부 스톱워치·영상 병행.
 
