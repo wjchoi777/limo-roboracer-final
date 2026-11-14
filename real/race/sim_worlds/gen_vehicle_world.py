@@ -50,8 +50,14 @@ def main():
     ap.add_argument('--length', type=float, default=0.37)
     ap.add_argument('--width', type=float, default=0.31)
     ap.add_argument('--height', type=float, default=0.25)
+    ap.add_argument('--rival-lat', type=float, default=0.0,
+                    help='park the rival this far off the centre line (use 1.6 to take it '
+                         'out of the corridor for the static-only tests)')
     ap.add_argument('--start-m', type=float, default=3.0,
                     help='rival start distance along the path from the ego start line')
+    ap.add_argument('--relocations', type=int, default=0,
+                    help='also store this many extra rule-compliant placement sets '
+                         'for the static boxes, for the per-lap relocation test')
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
 
@@ -84,18 +90,43 @@ def main():
         blocks.append(MODEL % (k, w[0], w[1], 0.0, o['size'], o['size'], o['size'], o['size']))
     i0 = int(round(args.start_m / mean_ds)) % len(P)
     heading = float(data['path_heading'][i0])
-    w = rl.se2_compose(T_world_map, [float(P[i0, 0]), float(P[i0, 1]), heading])
+    rx = float(P[i0, 0] + N[i0, 0] * args.rival_lat)
+    ry = float(P[i0, 1] + N[i0, 1] * args.rival_lat)
+    w = rl.se2_compose(T_world_map, [rx, ry, heading])
     blocks.append(CAR % (args.entity, w[0], w[1], 0.5 * args.height, w[2],
                          args.length, args.width, args.height,
                          args.length, args.width, args.height))
     with open(args.out, 'w') as fh:
         fh.write(base_text[:idx] + STATE_PLUGIN + ''.join(blocks) + base_text[idx:])
 
+    relocations = []
+    if args.statics > 0 and args.relocations > 0:
+        # The Gazebo boxes keep the size they were created with, so plan every
+        # later layout for the largest of them: a smaller box in that slot only
+        # leaves a wider gap.
+        big = max(float(o['size']) for o in obstacles)
+        cfg = {'size_min': big, 'size_max': big, 'min_sep': 1.0, 'pass_width': 0.50,
+               'wall_keep': 0.03, 'min_count': args.statics, 'max_count': args.statics,
+               'start_guard_m': 3.0, 'mean_ds': mean_ds}
+        tries = 0
+        while len(relocations) < args.relocations and tries < 200:
+            tries += 1
+            placed = generate(args.seed + 7919 * (len(relocations) + 1) + tries, data, field, cfg)
+            if len(placed) != args.statics:
+                continue
+            relocations.append(placed)
+        if len(relocations) < args.relocations:
+            print('could only build %d of %d relocation sets' % (len(relocations), args.relocations))
+            return 2
+
     meta = {'world': args.out, 'entity': args.entity, 'map_name': args.map_name,
             'length': args.length, 'width': args.width, 'height': args.height,
             'start_idx': i0, 'start_m': args.start_m, 'mean_ds': mean_ds,
+            'rival_lat': args.rival_lat,
             'statics': [dict(name='gen_obstacle_%d' % k, **o)
                         for k, o in enumerate(obstacles, start=1)],
+            'relocations': [[dict(name='gen_obstacle_%d' % k, **o)
+                             for k, o in enumerate(s, start=1)] for s in relocations],
             'T_world_map': list(T_world_map), 'T_map_world': list(T_map_world)}
     with open(args.out.replace('.world', '.json'), 'w') as fh:
         json.dump(meta, fh, indent=2)

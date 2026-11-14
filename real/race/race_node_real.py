@@ -627,6 +627,14 @@ class RaceNodeReal(Node):
         self.rejoin_horizon = float(rj.get('rollout_horizon_s', 5.0))
         self.rejoin_dt = float(rj.get('rollout_dt_s', 0.05))
         self.rejoin_budget_s = max(1e-3, float(rj.get('search_budget_ms', 20.0)) / 1000.0)
+        self.wall_creep_after_s = float(rj.get('wall_creep_after_s', 2.0))
+        self.wall_creep_speed = float(rj.get('wall_creep_speed_mps', 0.15))
+        self.wall_creep_events = 0
+        self.rejoin_creep = False
+        self.rejoin_handover_s = float(rj.get('handover_after_s', 3.0))
+        self.rejoin_suppress_s = float(rj.get('suppress_s', 2.0))
+        self.rejoin_suppressed_until = 0.0
+        self.rejoin_giveups = 0
         self.rejoin_margin = float(rj.get('footprint_clear_m', 0.03))
         self.rejoin_obs_margin = float(rj.get('obstacle_clear_m', 0.10))
         self.rejoin_rejects = 0
@@ -1932,7 +1940,9 @@ class RaceNodeReal(Node):
               'plan_slow_after': self.plan_slow_after,
               'plan_slow_factor': self.plan_slow_factor,
               'scan_age': scan_age, 'scan_stop_after': self.scan_stop_after,
-              'rejoining': rejoining, 'rejoin_speed': self.rejoin_speed,
+              'rejoining': rejoining,
+              'rejoin_speed': (min(self.rejoin_speed, self.wall_creep_speed)
+                               if self.rejoin_creep else self.rejoin_speed),
               'rejoin_reachable': (rejoin is None or bool(rejoin.get('reachable'))),
               'v_min': self.v_min, 'v_gain': self.v_gain,
               'estop': bool(self.estop), 'halted': bool(self.halted)}
@@ -2032,6 +2042,15 @@ class RaceNodeReal(Node):
                                        if budget_s is None else budget_s)
         span = max(1, n_ahead - 1)
         order = rejoin_candidate_order(getattr(self, 'rejoin_cursor', 1), span)
+        creep = None
+        blocked_s = (0.0 if getattr(self, 'rejoin_blocked_since', None) is None
+                     else max(0.0, time.time() - self.rejoin_blocked_since))
+        creep_allowed = bool(
+            getattr(self, 'wall_creep_after_s', 0.0) > 0.0
+            and blocked_s >= self.wall_creep_after_s
+            and math.isfinite(self.body_wall_clr) and 0.0 <= self.body_wall_clr
+            and self.body_wall_clr < self.rejoin_margin + 0.03)
+        self.rejoin_creep = False
         for pos, k in enumerate(order):
             # Always try one candidate per call, or a starved budget would set
             # the cursor back to where it already was and never advance.
@@ -2083,6 +2102,14 @@ class RaceNodeReal(Node):
                 if not rejoin_is_safe(oc, wc, self.rejoin_obs_margin,
                                       self.rejoin_margin,
                                       cur_obs_clear=self.body_obs_clr):
+                    # A car wedged against a wall cannot keep the wall margin on
+                    # any forward arc. The rules allow touching a wall and keep
+                    # driving; standing still for 5 s fails Fully Autonomous. So
+                    # remember this candidate as a creep fallback and go on.
+                    if (creep_allowed and creep is None
+                            and rejoin_is_safe(oc, wc, self.rejoin_obs_margin, 0.0,
+                                               cur_obs_clear=self.body_obs_clr)):
+                        creep = (i, d, kappa_need)
                     self.rejoin_rejects += 1
                     continue
             # A close first target can be reachable while the commanded speed
@@ -2102,6 +2129,18 @@ class RaceNodeReal(Node):
                                 max(self.plan_age_now or 0.0, 0.0)),
                     accel=float(cfg.get('limits', {}).get('a_long_max', .6)),
                     deadline=deadline, dt=getattr(self, 'rejoin_dt', 0.05)):
+                if (creep_allowed and creep is None and rejoin_future_is_safe(
+                        self.checker, pose, (x, y), obs_pts, self.wall_creep_speed,
+                        self.v_meas, self.kappa_prev,
+                        getattr(guard, 'horizon_s', 2.), self.rejoin_obs_margin, 0.0,
+                        self.body_obs_clr,
+                        dynamic_obstacles=self.recovery_dynamic,
+                        dynamic_margin=getattr(guard, 'clear_min', .18),
+                        age=getattr(self, 'recovery_dynamic_age',
+                                    max(self.plan_age_now or 0.0, 0.0)),
+                        accel=float(cfg.get('limits', {}).get('a_long_max', .6)),
+                        deadline=deadline, dt=getattr(self, 'rejoin_dt', 0.05))):
+                    creep = (i, d, kappa_need)
                 self.rejoin_rejects += 1
                 continue
             best = (i, d, kappa_need)
@@ -2109,6 +2148,16 @@ class RaceNodeReal(Node):
             break
         else:
             self.rejoin_cursor = 1
+        if best is None and creep is not None:
+            self.rejoin_creep = True
+            self.wall_creep_events += 1
+            self.rejoin_cursor = 1
+            if time.time() - getattr(self, '_creep_log', 0.0) > 2.0:
+                self._creep_log = time.time()
+                self.log('rejoin wedged at %.3f m from the wall for %.1f s: creeping to the '
+                         'path at %.2f m/s with no wall margin'
+                         % (self.body_wall_clr, blocked_s, self.wall_creep_speed))
+            return creep
         return best
 
     def rejoin_tick(self, now, pose, lat_err, nominal_blocked=False, heading_error=0.):
@@ -2121,6 +2170,8 @@ class RaceNodeReal(Node):
             return None
         if self.rejoin_state == 'off':
             if mag < self.rejoin_trigger and not nominal_blocked:
+                return None
+            if now < getattr(self, 'rejoin_suppressed_until', 0.0):
                 return None
             self.rejoin_state = 'forward'
             self.rejoin_since = now
@@ -2169,6 +2220,25 @@ class RaceNodeReal(Node):
                 self.rejoin_blocked_since = None
                 self.rejoin_handovers += 1
                 self.force_stuck = True
+            elif (tgt is None and not nominal_blocked
+                    and now - self.rejoin_blocked_since
+                    > getattr(self, 'rejoin_handover_s', 3.0)):
+                # Standing still fails Fully Autonomous after 5 s. The nominal
+                # plan is open (cap > 0) and every command still goes through the
+                # final-command trajectory guard, so hand control back to path
+                # following instead of holding on a recovery that found nothing.
+                self.log('rejoin found no target for %.1f s while the plan is clear '
+                         '(lateral error %.3f m): handing back to path following'
+                         % (now - self.rejoin_blocked_since, lat_err))
+                self.rejoin_events.append({'t': self.run_time(), 'event': 'handover_to_plan',
+                                           'lat_err': lat_err})
+                self.rejoin_state = 'off'
+                self.rejoin_target = None
+                self.rejoin_blocked_since = None
+                self.rejoin_suppressed_until = now + getattr(self, 'rejoin_suppress_s', 2.0)
+                self.rejoin_giveups = getattr(self, 'rejoin_giveups', 0) + 1
+                self.lat_i = 0.0
+                return None
             elif now - getattr(self, '_norev_warn', 0.0) > 5.0:
                 self._norev_warn = now
                 self.log('REJOIN: forward recovery blocked for %.1f s and allow_reverse is '
@@ -2907,6 +2977,8 @@ def summarize(session, args, node):
         'rejoin_rejects_total': getattr(node, 'rejoin_rejects_total', 0),
         'reseed_events': getattr(node, 'reseed_events', 0),
         'vehicle_hold_events': getattr(node, 'vehicle_hold_events', 0),
+        'wall_creep_events': getattr(node, 'wall_creep_events', 0),
+        'rejoin_giveups': getattr(node, 'rejoin_giveups', 0),
         'rejoin_cursor_resumes': getattr(node, 'rejoin_cursor_resumes', 0),
         'plan_ms_last_internal': getattr(node.planner, 'last_plan_ms', None),
         'relax_min_obs_clear': node.relax_min_obs_clear,

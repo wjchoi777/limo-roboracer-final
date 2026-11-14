@@ -130,6 +130,70 @@ class RejoinSearchResumes(unittest.TestCase):
         self.assertEqual(node.rejoin_cursor, 1)
 
 
+class RejoinHandsBackWhenItFindsNothing(unittest.TestCase):
+    """Standing still fails Fully Autonomous after 5 s, so a recovery that finds
+    no target while the nominal plan is open must give control back."""
+
+    def node(self, **kw):
+        n = S(rejoin_armed=True, rejoin_state='forward', rejoin_since=0.0,
+              rejoin_trigger=0.35, rejoin_clear=0.15, rejoin_clear_heading=0.25,
+              rejoin_blocked_since=None, rejoin_block_s=1.5, rejoin_handover_s=3.0,
+              rejoin_suppress_s=2.0, rejoin_suppressed_until=0.0, rejoin_giveups=0,
+              rejoin_handovers=0, allow_reverse=False, force_stuck=False,
+              rejoin_events=[], depart_events=[], max_lat_err_seen=0.0,
+              moved_window_m=0.0, motion_eps=0.02, lat_i=0.0, rejoin_target=None,
+              rejoin_obs_pts=None, rejoin_snap_off=None, args=S(mode='q2'),
+              nearest_idx=0, rejoin_speed=0.3,
+              logs=[])
+        n.log = n.logs.append
+        n.run_time = lambda: 10.0
+        n.rejoin_pick_target = lambda *a, **k: None
+        for k2, v in kw.items():
+            setattr(n, k2, v)
+        return n
+
+    def tick(self, n, now, lat=0.5, nominal_blocked=False):
+        return rn.RaceNodeReal.rejoin_tick(n, now, (0., 0., 0.), lat,
+                                           nominal_blocked, 0.0)
+
+    def test_it_holds_while_the_give_up_time_has_not_passed(self):
+        n = self.node()
+        self.assertEqual(self.tick(n, 100.0), {'reachable': False})
+        self.assertEqual(self.tick(n, 102.0), {'reachable': False})
+        self.assertEqual(n.rejoin_state, 'forward')
+        self.assertEqual(n.rejoin_giveups, 0)
+
+    def test_it_hands_back_to_path_following_after_the_give_up_time(self):
+        n = self.node()
+        self.tick(n, 100.0)
+        self.assertIsNone(self.tick(n, 104.0))
+        self.assertEqual(n.rejoin_state, 'off')
+        self.assertEqual(n.rejoin_giveups, 1)
+        self.assertEqual(n.rejoin_suppressed_until, 106.0)
+        self.assertTrue(any('handing back' in m for m in n.logs))
+
+    def test_a_blocked_plan_keeps_the_hold(self):
+        n = self.node()
+        self.tick(n, 100.0, nominal_blocked=True)
+        self.assertEqual(self.tick(n, 104.0, nominal_blocked=True), {'reachable': False})
+        self.assertEqual(n.rejoin_giveups, 0)
+
+    def test_the_cooldown_stops_an_immediate_retrigger(self):
+        n = self.node(rejoin_state='off', rejoin_suppressed_until=110.0)
+        self.assertIsNone(self.tick(n, 105.0, lat=0.9))
+        self.assertEqual(n.rejoin_state, 'off')
+        self.assertEqual(self.tick(n, 111.0, lat=0.9), {'reachable': False})
+        self.assertEqual(n.rejoin_state, 'forward')
+
+    def test_reverse_still_wins_when_it_is_allowed(self):
+        n = self.node(allow_reverse=True)
+        self.tick(n, 100.0)
+        self.tick(n, 104.0)
+        self.assertEqual(n.rejoin_handovers, 1)
+        self.assertEqual(n.rejoin_giveups, 0)
+        self.assertTrue(n.force_stuck)
+
+
 class DeferVehicleGate(unittest.TestCase):
     def track(self, age=0.1, size=0.37, x=2.0):
         return S(t_first=10.0 - age, size=np.array([size, size]),
