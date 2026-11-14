@@ -113,9 +113,13 @@ class RejoinSearchResumes(unittest.TestCase):
         self.assertEqual(sorted(seen), list(range(1, span + 1)))
         self.assertEqual(node.rejoin_cursor, 1)
 
-    def test_a_missing_attribute_is_reported_instead_of_silently_holding(self):
+    def test_a_raising_clearance_check_is_reported_instead_of_silently_holding(self):
+        def boom(*a, **k):
+            raise RuntimeError('clearance backend is gone')
         node = self.stub()
-        del node.rejoin_dt
+        node.checker = S(dt=self.checker.dt, kappa_max=self.checker.kappa_max,
+                         kappa_rate=self.checker.kappa_rate, length=BODY['length'],
+                         width=BODY['width'], clearances=boom)
         self.assertIsNone(node.pick(self.pose, 0.43, budget_s=1.0))
         self.assertTrue(any('rejoin clearance check raised' in m for m in node.logs))
 

@@ -2028,8 +2028,8 @@ class RaceNodeReal(Node):
             obs_pts = np.empty((0, 2))
         best = None
         self.rejoin_rejects = 0
-        deadline = time.monotonic() + (self.rejoin_budget_s if budget_s is None
-                                       else budget_s)
+        deadline = time.monotonic() + (getattr(self, 'rejoin_budget_s', 0.02)
+                                       if budget_s is None else budget_s)
         span = max(1, n_ahead - 1)
         order = rejoin_candidate_order(getattr(self, 'rejoin_cursor', 1), span)
         for pos, k in enumerate(order):
@@ -2040,7 +2040,7 @@ class RaceNodeReal(Node):
                 # from the first candidate again would retry the same few for
                 # ever. Resume from here on the next tick instead.
                 self.rejoin_cursor = order[pos]
-                self.rejoin_cursor_resumes += 1
+                self.rejoin_cursor_resumes = getattr(self, 'rejoin_cursor_resumes', 0) + 1
                 break
             i = (self.nearest_idx + k) % self.n_path
             offset = 0.0 if snap_off is None else float(snap_off[i])
@@ -2067,7 +2067,7 @@ class RaceNodeReal(Node):
                         self.checker, pose, (x, y), obs_pts,
                         v=max(self.rejoin_speed, abs(self.v_meas)),
                         kappa0=self.kappa_prev, horizon=self.rejoin_horizon,
-                        dt=self.rejoin_dt,
+                        dt=getattr(self, 'rejoin_dt', 0.05),
                         dynamic_obstacles=self.recovery_dynamic,
                         age=getattr(self, 'recovery_dynamic_age',
                                     max(self.plan_age_now or 0.0, 0.0)), deadline=deadline)
@@ -2075,10 +2075,11 @@ class RaceNodeReal(Node):
                     # A silent reject here disables the whole recovery, so say
                     # it once instead of holding for ever without a reason.
                     oc, wc = -1.0, -1.0
-                    if not getattr(self, '_rejoin_clear_warned', False):
+                    log = getattr(self, 'log', None)
+                    if callable(log) and not getattr(self, '_rejoin_clear_warned', False):
                         self._rejoin_clear_warned = True
-                        self.log('rejoin clearance check raised %s: %s'
-                                 % (type(exc).__name__, exc))
+                        log('rejoin clearance check raised %s: %s'
+                            % (type(exc).__name__, exc))
                 if not rejoin_is_safe(oc, wc, self.rejoin_obs_margin,
                                       self.rejoin_margin,
                                       cur_obs_clear=self.body_obs_clr):
@@ -2100,7 +2101,7 @@ class RaceNodeReal(Node):
                     age=getattr(self, 'recovery_dynamic_age',
                                 max(self.plan_age_now or 0.0, 0.0)),
                     accel=float(cfg.get('limits', {}).get('a_long_max', .6)),
-                    deadline=deadline, dt=self.rejoin_dt):
+                    deadline=deadline, dt=getattr(self, 'rejoin_dt', 0.05)):
                 self.rejoin_rejects += 1
                 continue
             best = (i, d, kappa_need)
