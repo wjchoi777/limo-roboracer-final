@@ -463,6 +463,19 @@ class SweepMemory(unittest.TestCase):
         self.assertEqual(len(planner.sweeps), 1)
         self.assertFalse(planner._crossing(planner.sweeps[0]))
 
+    def test_a_predicted_crossing_right_ahead_does_not_stop_the_car_on_the_spot(self):
+        path, planner, _ = circle_planner()
+        gate_idx = 112
+        pose = pose_at(path, 100)
+        c = path['path_xy'][gate_idx] + path['path_normals'][gate_idx] * (-0.3)
+        n = path['path_normals'][gate_idx]
+        dyn = [(float(c[0]), float(c[1]), float(0.4 * n[0]), float(0.4 * n[1]), 0.2)]
+        idxs, off, cap, info = planner.plan(100, 90, 5, np.zeros((0, 2)), np.zeros(800), 0.8,
+                                            pose=pose, v=0.6, dynamic_obstacles=dyn)
+        self.assertTrue(info)
+        if any(i['side'] == 'yield' for i in info):
+            self.assertGreater(float(cap[5]), 0.0)
+
 
 class WallAwareSide(unittest.TestCase):
     def test_the_side_with_more_wall_room_wins_when_both_clear_the_obstacle(self):

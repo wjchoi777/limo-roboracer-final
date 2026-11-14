@@ -95,6 +95,7 @@ class FrenetPlanner:
         self.sweep_yield_gap = float(c.get('sweep_yield_gap_m', 0.9))
         self.late_transition = bool(c.get('late_transition', False))
         self._yield_gap_k = None
+        self._yield_sweep = False
         self._now = 0.0
         self.sweeps = []
         self.stride = int(c.get('check_stride', 1))
@@ -644,6 +645,7 @@ class FrenetPlanner:
         n_win = len(idxs)
         yield_k = None
         self._yield_gap_k = None
+        self._yield_sweep = False
         active = []
         for g in gates:
             cands, room_l, room_r = self._candidates(g, idxs, need_obs, need_wall)
@@ -651,6 +653,8 @@ class FrenetPlanner:
             if len(cands) == 0:
                 if g['dynamic']:
                     yield_k = g['ka']
+                    self._yield_sweep = g.get('sweep') == 'yield'
+                    self._yield_gap_k = g.get('gap_k')
                     break
                 self._count('gate_no_candidate%d' % stage)
                 self._note('stage', stage, 'gate has no 1-D candidate', g['ka'], g['kb'], g['intervals'])
@@ -660,6 +664,7 @@ class FrenetPlanner:
             active.append(g)
             if g.get('sweep') == 'yield' and not g.get('inside'):
                 yield_k = g['ka']
+                self._yield_sweep = True
                 self._yield_gap_k = g.get('gap_k')
                 break
         beams = [dict(k=k0, d=d0, dd=dd0, prof=np.full(n_win, np.nan), cost=0.0, items=[],
@@ -847,7 +852,7 @@ class FrenetPlanner:
                 if yield_k is not None:
                     gap_k = self._yield_gap_k or int(math.ceil(self.yield_gap / self.mean_ds))
                     s_stop = float(s_local[min(max(yield_k - gap_k, k0), n_win - 1)])
-                    stop_now = s_stop <= 0.3
+                    stop_now = s_stop <= 0.3 and self._yield_sweep
                     hz = min(hz, max(0.5, s_stop / vv))
                 if stop_now:
                     traj = None
@@ -914,7 +919,7 @@ class FrenetPlanner:
             k_stop = yield_k - gap_k
             if k_stop > k0:
                 cap[k_stop:] = 0.0
-            elif yield_k > k0:
+            elif yield_k > k0 and self._yield_sweep:
                 cap[k0:] = 0.0
         cap = shape_caps_backward(cap, self.ds[idxs], self.a_long)
         return np.minimum(cap, float(speed_max))
