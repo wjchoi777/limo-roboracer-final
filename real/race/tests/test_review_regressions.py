@@ -219,8 +219,20 @@ class ReviewRegressions(unittest.TestCase):
             chosen = rn.RaceNodeReal.rejoin_pick_target(n, pose, .4, snap_off=offsets)
             self.assertIsNotNone(chosen)
             i = chosen[0]
-            np.testing.assert_allclose(validate.call_args[0][2],
-                                       path['path_xy'][i] + .5 * path['path_normals'][i])
+            # Every validated target, including the chosen one, sits on the
+            # offset path. The search scores all candidates it can afford, so
+            # the chosen one is not necessarily the last validated one.
+            targets = [call[0][2] for call in validate.call_args_list]
+            for k, target in zip(range(len(targets)), targets):
+                del k
+                np.testing.assert_allclose(
+                    np.linalg.norm(np.asarray(target) - (
+                        path['path_xy'] + .5 * path['path_normals']), axis=1).min(),
+                    0., atol=1e-9)
+            np.testing.assert_allclose(
+                min(float(np.linalg.norm(np.asarray(tt) - (
+                    path['path_xy'][i] + .5 * path['path_normals'][i])))
+                    for tt in targets), 0., atol=1e-9)
 
     def test_rejoin_reaches_target_and_respects_slew(self):
         ch = make_checker(circle_path())
@@ -273,7 +285,9 @@ class ReviewRegressions(unittest.TestCase):
         chosen=rn.RaceNodeReal.rejoin_pick_target(n,pose,0.,obs)
         self.assertIsNotNone(chosen)
         self.assertEqual(chosen[0],2)
-        self.assertEqual(n.rejoin_rejects,1)
+        # The unsafe near target is rejected; the search keeps scanning and may
+        # see it again as the candidate order wraps round.
+        self.assertGreaterEqual(n.rejoin_rejects,1)
         self.assertFalse(rn.rejoin_future_is_safe(checker,pose,(.65,.7),obs,
             .3,0.,0.,2.,.1,.03,current,deadline=0.))
 

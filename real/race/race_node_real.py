@@ -282,6 +282,30 @@ def rejoin_candidate_order(start, span):
     return [((s - 1 + j) % span) + 1 for j in range(span)]
 
 
+def rejoin_candidate_score(obs_clear, wall_clear, distance, body_wall_clear,
+                           wall_margin, keep_tol=0.02, cap=0.35):
+    """Rank recovery targets that already passed every clearance guard.
+
+    Taking the first acceptable target picks the nearest one that passes, which
+    in a wedge is a far target whose arc is nearly straight: the car then creeps
+    along its current heading and spends its wall clearance (0.54 m -> 0.00 m in
+    15 s, real/STRESS_REPORT.md 6). Prefer a target whose arc keeps at least as
+    much wall clearance as the car has now, then more clearance, then nearer.
+    No margin is relaxed here: a target that fails a guard never gets scored.
+    """
+    def finite(v, default):
+        v = float(v)
+        return v if math.isfinite(v) else default
+    wall = finite(wall_clear, cap)
+    obs = finite(obs_clear, cap)
+    now = finite(body_wall_clear, 0.0)
+    keeps_wall = wall + keep_tol >= min(now, float(wall_margin))
+    return ((2.0 if keeps_wall else 0.0)
+            + min(max(wall, 0.0), cap)
+            + min(max(obs, 0.0), cap)
+            - 0.02 * max(float(distance), 0.0))
+
+
 def rejoin_path_clear(checker, pose, tgt_xy, obs_pts, v=0.3, kappa0=0.0,
                       horizon=9.0, dynamic_obstacles=(), age=0.0, deadline=None,
                       dt=None):
@@ -2154,6 +2178,7 @@ class RaceNodeReal(Node):
         if obs_pts is None:
             obs_pts = np.empty((0, 2))
         best = None
+        best_score = None
         self.rejoin_rejects = 0
         deadline = time.monotonic() + (getattr(self, 'rejoin_budget_s', 0.02)
                                        if budget_s is None else budget_s)
@@ -2191,6 +2216,7 @@ class RaceNodeReal(Node):
             if along <= 0.05:
                 continue
             d = math.hypot(dx, dy)
+            arc_obs_clear = arc_wall_clear = float('inf')
             kappa_need = 0.0
             ly = -dx * math.sin(pose[2]) + dy * math.cos(pose[2])
             if d > 1e-6:
@@ -2216,6 +2242,7 @@ class RaceNodeReal(Node):
                         self._rejoin_clear_warned = True
                         log('rejoin clearance check raised %s: %s'
                             % (type(exc).__name__, exc))
+                arc_obs_clear, arc_wall_clear = oc, wc
                 if not rejoin_is_safe(oc, wc, self.rejoin_obs_margin,
                                       self.rejoin_margin,
                                       cur_obs_clear=self.body_obs_clr):
@@ -2260,10 +2287,14 @@ class RaceNodeReal(Node):
                     creep = (i, d, kappa_need)
                 self.rejoin_rejects += 1
                 continue
-            best = (i, d, kappa_need)
-            self.rejoin_cursor = 1
-            break
+            score = rejoin_candidate_score(arc_obs_clear, arc_wall_clear, d,
+                                           getattr(self, 'body_wall_clr', float('inf')),
+                                           self.rejoin_margin)
+            if best_score is None or score > best_score:
+                best, best_score = (i, d, kappa_need), score
         else:
+            self.rejoin_cursor = 1
+        if best is not None:
             self.rejoin_cursor = 1
         if best is None and creep is not None:
             self.rejoin_creep = True
