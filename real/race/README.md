@@ -10,7 +10,7 @@ otherwise wait for you. Add `--sim` in Gazebo.
 ## Revision and qualification
 
 The real-car baseline is the **`real-v1` tag** (the preflight_heading_20261110_1601
-source, see `REAL_V1.md`); the robot checks out tag **`real-v2.3`**, which adds the
+source, see `REAL_V1.md`); the robot checks out tag **`real-v3`**, which adds the
 operational fixes listed in
 `real/IMPROVEMENT_PLAN.md`, and `real/REAL_RUNBOOK.md` is the session-by-session
 procedure for the robot. `REPORT_0I.md` documents the historical 1–16/K5 fixes;
