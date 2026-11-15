@@ -24,6 +24,10 @@
 - **안전 장치(플래너 무관)**: 최종 명령 궤적 가드, `plan_age` slow/stop, scan·TF 신선도, estop 토글, SIGTERM 0 발행,
   NaN 차단, 후진 금지(모든 모드), 정지 상태 재seed, 복귀 포기 후 경로 추종 반환.
 - **운영**: Wi-Fi 가 끊겨도 노드는 로봇 안에서 계속 돈다(`session.sh`). 재접속 후 `racectl.py` 로 go/estop/상태.
+- **진단·대비 도구**(`real/diag/`): `jetson_load.sh`(주행 중 프로세스별 CPU, `/proc` 델타), `cam_check.sh`(카메라 노드·토픽과 그 비용,
+  카메라 없는 bringup 사본 절차), `make_light_config.py`(CPU 부족 시 단계별 경량화 config 사본).
+- **시뮬 시험 세트**(`real/race/sim_worlds/`): `gen_worlds.py`(정적 20종), `gen_vehicle_world.py`+`vehicle_obstacle.py`(차량형 상대차),
+  `relocate_obstacles.py`(랩마다 규칙 준수 재배치), `run_dyn_set.sh`(8종 일괄). 판정은 `tools/sim_groundtruth.py` 가 독립적으로 한다.
 
 ## 2. 작업 1~4 에서 바뀐 것
 
