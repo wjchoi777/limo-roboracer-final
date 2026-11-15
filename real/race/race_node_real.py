@@ -58,6 +58,12 @@ CSV_COLS = ['t', 'lap', 'mode', 'state', 'map_x', 'map_y', 'map_yaw', 'tf_age',
             'plan_age', 'rtf', 'amcl_ms', 'scan_valid_frac', 'scan_below_min',
             'scan_near_m', 'body_wall_clr', 'relax_stage', 'stop_reasons']
 
+SLIM_COLS = ['t', 'lap', 'state', 'stop_reasons', 'map_x', 'map_y', 'map_yaw',
+             'lat_err', 'v_cmd', 'v_meas', 'kappa_cmd', 'avoiding', 'n_tracks',
+             'obs_clear', 'wall_clear', 'body_wall_clr', 'scan_ms', 'plan_ms',
+             'plan_age', 'tf_age', 'loop_dt']
+SLIM_PERIOD_S = 0.5
+
 
 class Keyboard(threading.Thread):
     def __init__(self, auto):
@@ -706,6 +712,11 @@ class RaceNodeReal(Node):
         self.amcl_ms = 0.0
         self.amcl_ms_max = 0.0
         self.amcl_last_wall = None
+        self.amcl_count = 0
+        self.go_pending = False
+        self._converge_since = None
+        self._converge_t0 = None
+        self._converge_log = 0.0
         if session.sim:
             self.create_subscription(Clock, '/clock', self.on_clock, SENSOR,
                                      callback_group=self.cb_sensor)
@@ -865,6 +876,9 @@ class RaceNodeReal(Node):
         self.stopped_since = None
         self.last_progress_t = None
         self.rows = []
+        self.exam_log = bool(getattr(args, 'exam_log', False))
+        self._slim_t = float('-inf')
+        self._slim_key = None
         self.laps = []
         self.loc_err = []
         self.lat_abs = []
@@ -970,12 +984,18 @@ class RaceNodeReal(Node):
         self.set_estop(msg.data, '/race/estop')
 
     def request_go(self, source='keyboard'):
+        pending = False
         with self.out_lock:
             can_start = not (self.started or self.estop or self.halted or not self.initialized)
             if can_start:
                 self.started = True
+            elif not self.initialized and not self.estop and not self.halted:
+                self.go_pending = True
+                pending = True
         if can_start:
             self.log('GO from %s' % source)
+        elif pending:
+            self.log('출발 신호를 받았다 (%s). 위치추정이 수렴한 뒤 출발한다' % source)
         elif not self.started:
             self.log('go from %s ignored (initialized=%s estop=%s halted=%s)'
                      % (source, self.initialized, self.estop, self.halted))
@@ -1539,9 +1559,14 @@ class RaceNodeReal(Node):
                              % (cov[0], cov[1], cxy))
             elif cov[2] > caa:
                 fails.append('localization yaw covariance %.4f over %.2f' % (cov[2], caa))
+            elif self.amcl_count < int(self.sck.get('converge_updates', 3)):
+                fails.append('localization has only %d /amcl_pose updates, under the %d needed '
+                             'to call it converged'
+                             % (self.amcl_count, int(self.sck.get('converge_updates', 3))))
             else:
-                notes.append('localization covariance xx %.4f yy %.4f aa %.4f'
-                             % (cov[0], cov[1], cov[2]))
+                notes.append('localization converged: covariance xx %.4f yy %.4f aa %.4f '
+                             'over %d /amcl_pose updates'
+                             % (cov[0], cov[1], cov[2], self.amcl_count))
         else:
             notes.append('no /amcl_pose covariance available (Cartographer publishes none)')
         if pose is not None:
@@ -1566,11 +1591,73 @@ class RaceNodeReal(Node):
     def _on_amcl(self, msg):
         c = msg.pose.covariance
         self._amcl_cov = (float(c[0]), float(c[7]), float(c[35]))
+        self.amcl_count += 1
         w = time.time()
         if self.amcl_last_wall is not None:
             self.amcl_ms = 1000.0 * (w - self.amcl_last_wall)
             self.amcl_ms_max = max(self.amcl_ms_max, self.amcl_ms)
         self.amcl_last_wall = w
+
+    def localization_converged(self, now):
+        cov = self.localization_cov()
+        cxy = float(self.sck.get('cov_xy_max', 0.25))
+        caa = float(self.sck.get('cov_yaw_max', 0.20))
+        need = int(self.sck.get('converge_updates', 3))
+        hold = float(self.sck.get('converge_hold_s', 1.5))
+        ok = (cov is not None and all(math.isfinite(v) for v in cov)
+              and self.amcl_count >= need
+              and max(cov) > 0.0
+              and cov[0] <= cxy and cov[1] <= cxy and cov[2] <= caa)
+        if not ok:
+            self._converge_since = None
+            return False, cov
+        if self._converge_since is None:
+            self._converge_since = now
+        return (now - self._converge_since) >= hold, cov
+
+    def wait_for_localization(self, now):
+        if self._converge_t0 is None:
+            self._converge_t0 = now
+        done, cov = self.localization_converged(now)
+        if done:
+            return True
+        if cov is None and self.amcl_count == 0 and now - self._converge_t0 > 10.0:
+            print('  /amcl_pose 가 없다(Cartographer 등): 공분산 수렴 조건을 건너뛴다', flush=True)
+            return True
+        zero_wait = float(self.sck.get('converge_zero_s', 20.0))
+        if (cov is not None and max(cov) <= 0.0
+                and now - self._converge_t0 > zero_wait):
+            print('  공분산이 %.0f s 동안 0 이다: 레이저 갱신 없이 시드 값만 왔다. '
+                  '경고로 남기고 진행한다 — 첫 랩에서 위치추정이 흔들릴 수 있다' % zero_wait,
+                  flush=True)
+            self.log('localization covariance stayed zero for %.0f s before the start' % zero_wait)
+            return True
+        self.state = 'localization_converging'
+        self.refresh_localization_while_stopped(now)
+        limit = float(self.sck.get('converge_timeout_s', 45.0))
+        if now - self._converge_log > 1.0:
+            self._converge_log = now
+            print('  위치추정 수렴 대기 %.0f s: /amcl_pose %d회, cov %s '
+                  '(목표 xy <= %.2f, yaw <= %.2f, %.1f s 유지)'
+                  % (now - self._converge_t0, self.amcl_count,
+                     'none' if cov is None else '%.4f/%.4f/%.4f' % cov,
+                     float(self.sck.get('cov_xy_max', 0.25)),
+                     float(self.sck.get('cov_yaw_max', 0.20)),
+                     float(self.sck.get('converge_hold_s', 1.5))),
+                  flush=True)
+        if now - self._converge_t0 > limit:
+            bar = '=' * 72
+            print(bar)
+            print('  REFUSING TO START: 위치추정이 %.0f s 안에 수렴하지 않았다 '
+                  '(/amcl_pose %d회, cov %s)'
+                  % (limit, self.amcl_count,
+                     'none' if cov is None else '%.4f/%.4f/%.4f' % cov))
+            print('  다음 행동: 차를 출발 표시 위치에 맞춰 놓고 위치 재설정을 한 번 보낸다.')
+            print('            그래도 수렴하지 않으면 매핑 launch 로 맵을 다시 만든다.')
+            print(bar, flush=True)
+            self.exit_reason = 'localization did not converge in %.0f s' % limit
+            self.finished = True
+        return False
 
     def reseed_localization_if_due(self, now):
         pose = self.last_trusted_pose
@@ -1672,6 +1759,9 @@ class RaceNodeReal(Node):
             if pose is None:
                 self.halt()
                 return
+            if not self.wait_for_localization(now):
+                self.halt()
+                return
             fails, notes = self.selfcheck()
             if self.settle_pending(now):
                 self.halt()
@@ -1717,8 +1807,12 @@ class RaceNodeReal(Node):
             if self.args.yes:
                 self.started = True
                 print('  --yes: starting immediately')
+            elif self.go_pending and not self.estop:
+                self.started = True
+                print('  출발 준비 완료 — 먼저 받아 둔 출발 신호로 출발한다')
             else:
-                print('  type  go  then Enter to start.  e = estop toggle,  q = quit')
+                print('  출발 준비 완료.  type  go  then Enter to start.  '
+                      'e = estop toggle,  q = quit')
             print('')
             sys.stdout.flush()
             return
@@ -2621,6 +2715,14 @@ class RaceNodeReal(Node):
             self.finished = True
 
     def record(self, pose, age, lat_err, head_err, kappa, v_cmd, kappa_pp=0.0):
+        if self.exam_log:
+            key = (self.state, ';'.join(self.stop_reasons), self.lap_count,
+                   int(self.avoiding), int(self.estop), int(self.started))
+            now = self.run_time()
+            if key == self._slim_key and now - self._slim_t < SLIM_PERIOD_S:
+                return
+            self._slim_key = key
+            self._slim_t = now
         gx = gy = gyaw = err = eyaw = None
         if self.gt is not None and self.T_map_gt is not None and pose is not None:
             g = rl.se2_compose(self.T_map_gt, self.gt)
@@ -2801,6 +2903,10 @@ def main():
                     help='sim only: ground-truth pose topic for the localization error log')
     ap.add_argument('--plan-slowdown', type=int, default=1,
                     help='multiply the planner cost by N to imitate a slower CPU')
+    ap.add_argument('--exam-log', action='store_true',
+                    help='exam log level: write the core columns at %.1f Hz instead of every '
+                         'control tick, for a CPU-starved robot'
+                         % (1.0 / SLIM_PERIOD_S))
     ap.add_argument('--debug-plans', action='store_true',
                     help='save a bounded set of infeasible planning inputs for offline diagnosis')
     ap.add_argument('--threads', type=int, default=4,
@@ -3057,7 +3163,8 @@ def summarize(session, args, node):
         'samples': len(node.rows),
     }
     with open(session.path('race_raw.csv'), 'w', newline='') as fh:
-        w = csv.DictWriter(fh, fieldnames=CSV_COLS, extrasaction='ignore')
+        w = csv.DictWriter(fh, fieldnames=SLIM_COLS if node.exam_log else CSV_COLS,
+                           extrasaction='ignore')
         w.writeheader()
         for r in node.rows:
             w.writerow(r)
