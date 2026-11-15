@@ -42,16 +42,18 @@ class Sequencer(Node):
         self.T_map_world = T_map_world
         self.car = car
         self.ego_xy = None
+        self.model_xy = {}
         self.cli = self.create_client(SetEntityState, '/gazebo/set_entity_state')
         self.create_subscription(ModelStates, '/gazebo/model_states',
                                  self.on_state, qos_profile_sensor_data)
 
     def on_state(self, msg):
         for name, pose in zip(msg.name, msg.pose):
+            m = rl.se2_compose(self.T_map_world,
+                               (pose.position.x, pose.position.y,
+                                rl.yaw_from_quat(pose.orientation)))
+            self.model_xy[name] = (m[0], m[1])
             if name == self.car:
-                m = rl.se2_compose(self.T_map_world,
-                                   (pose.position.x, pose.position.y,
-                                    rl.yaw_from_quat(pose.orientation)))
                 self.ego_xy = (m[0], m[1])
 
     def wait(self, timeout=25.0):
@@ -69,6 +71,16 @@ class Sequencer(Node):
         fut = self.cli.call_async(req)
         rclpy.spin_until_future_complete(self, fut, timeout_sec=1.0)
         return fut.done() and fut.result() is not None and fut.result().success
+
+    def place_confirmed(self, name, mx, my, tries=6, tol=0.5):
+        for _ in range(max(1, tries)):
+            self.place(name, mx, my)
+            for _ in range(6):
+                rclpy.spin_once(self, timeout_sec=0.05)
+            here = self.model_xy.get(name)
+            if here is not None and math.hypot(here[0] - mx, here[1] - my) <= tol:
+                return True
+        return False
 
     def now(self):
         return self.get_clock().now().nanoseconds * 1e-9
@@ -137,17 +149,25 @@ def main():
         rclpy.shutdown()
         return 2
 
+    for _ in range(40):
+        rclpy.spin_once(node, timeout_sec=0.1)
+        if node.model_xy:
+            break
     parked = 0
     for o in statics:
-        if node.place(o['name'], float(o['x']) + AWAY_M, float(o['y']) + AWAY_M):
+        if node.place_confirmed(o['name'], float(o['x']) + AWAY_M, float(o['y']) + AWAY_M):
             parked += 1
-    print('service is up, %d/%d boxes parked %.0f m away, watching for %.0f s'
-          % (parked, len(statics), AWAY_M, args.duration))
+        else:
+            print('  %s did not move; /gazebo/model_states says %s'
+                  % (o['name'], node.model_xy.get(o['name'])))
     if parked != len(statics):
-        print('could not park every box; refusing to start a Q1 that is not clean')
+        print('only %d/%d boxes parked; refusing to start a Q1 that is not clean'
+              % (parked, len(statics)))
         node.destroy_node()
         rclpy.shutdown()
         return 2
+    print('service is up, %d boxes parked %.0f m away, watching for %.0f s'
+          % (parked, AWAY_M, args.duration))
 
     t0 = None
     while t0 is None:
@@ -202,7 +222,7 @@ def main():
                     d = math.hypot(node.ego_xy[0] - ref[0], node.ego_xy[1] - ref[1])
                     if d < args.far_m:
                         continue
-                    if node.place(name, target[0], target[1]):
+                    if node.place_confirmed(name, target[0], target[1]):
                         moves += 1
                         done.append(name)
                         print('  %6.1f s  %s %s, car %.1f m away'
