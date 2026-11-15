@@ -133,14 +133,22 @@ start_mover() {
 }
 run_race() {
   local race_line ws_quoted
-  printf -v race_line '%q ' python3 -u "$RACE_SCRIPT" --sim --yes --map-name sim_track --logdir "$D" "$@" --timeout "$RACE_TIMEOUT"
+  if [ -n "${RACE_CMD:-}" ]; then
+    race_line="LIMO_LOGDIR=$D $RACE_CMD"
+  else
+    printf -v race_line '%q ' python3 -u "$RACE_SCRIPT" --sim --yes --map-name sim_track --logdir "$D" "$@" --timeout "$RACE_TIMEOUT"
+  fi
   printf -v ws_quoted '%q' "$WS"
   timeout $((RACE_TIMEOUT + 90)) docker exec limo_gazebo_humble bash -lc "cd $ws_quoted && source /opt/ros/humble/setup.bash && $race_line" > "$D/run.log" 2>&1
   echo "race exit=$?"
 }
 start_sim || { echo 'sim failed'; exit 1; }
 echo "sim up (world $(basename "$WORLD"))${MOVER:+ mover=$MOVER}"
-start_loc loc.log || { echo 'localization failed'; exit 1; }
+if [ -z "${SKIP_LOC:-}" ]; then
+  start_loc loc.log || { echo 'localization failed'; exit 1; }
+else
+  echo 'SKIP_LOC: the run brings up localization itself'
+fi
 start_monitor || { echo 'ground truth recorder failed'; exit 1; }
 start_mover || { echo 'mover failed'; exit 1; }
 run_race "$@"
@@ -148,7 +156,7 @@ if grep -q 'REFUSING TO START' "$D/run.log" 2>/dev/null; then
   echo 'self check refused - one retry'
   cp "$D/run.log" "$D/run_refused.log"
   start_sim || exit 1
-  start_loc loc2.log || exit 1
+  if [ -z "${SKIP_LOC:-}" ]; then start_loc loc2.log || exit 1; fi
   start_monitor || exit 1
   start_mover || exit 1
   run_race "$@"
