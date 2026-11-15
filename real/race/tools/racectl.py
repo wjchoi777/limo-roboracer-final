@@ -8,7 +8,7 @@ from rclpy.node import Node
 from std_msgs.msg import Bool, String
 
 COMMANDS = {
-    'go': ('/race/go', True, 'start the armed race node (same gate as typing go)'),
+    'go': ('/race/go', True, 'release a standing software stop, then start the armed race node'),
     'estop': ('/race/estop', True, 'engage the software emergency stop: zero at once, disarmed'),
     'release': ('/race/estop', False, 'release the software stop; the car stays stopped until go'),
 }
@@ -50,6 +50,20 @@ def main():
                       % (topic, args.wait))
                 rc = 1
             else:
+                if args.command == 'go':
+                    rel = node.create_publisher(Bool, '/race/estop', 10)
+                    t_end = time.time() + args.wait
+                    while time.time() < t_end and rel.get_subscription_count() == 0:
+                        rclpy.spin_once(node, timeout_sec=0.1)
+                    off = Bool()
+                    off.data = False
+                    for _ in range(max(1, args.repeat)):
+                        rel.publish(off)
+                        rclpy.spin_once(node, timeout_sec=0.1)
+                    t_settle = time.time() + 0.3
+                    while time.time() < t_settle:
+                        rclpy.spin_once(node, timeout_sec=0.05)
+                    print('released any standing estop before go')
                 msg = Bool()
                 msg.data = bool(value)
                 for _ in range(max(1, args.repeat)):
@@ -58,7 +72,7 @@ def main():
                 print('sent %s -> %s data=%s (%d subscriber%s)'
                       % (args.command, topic, msg.data, n_sub, '' if n_sub == 1 else 's'))
                 if args.command == 'estop':
-                    print('the car holds zero and is disarmed; after release it will not move until go')
+                    print('the car holds zero and is disarmed; go releases the stop and restarts')
     finally:
         node.destroy_node()
         rclpy.shutdown()

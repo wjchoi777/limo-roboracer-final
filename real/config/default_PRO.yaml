@@ -121,6 +121,11 @@ race:
     stop_after_s: 0.5
     slow_factor: 0.4
   modes:
+    unified:
+      planner: frenet
+      speed_max: 1.0
+      a_lat_max: 1.4
+      allow_reverse: false
     q1:
       planner: offset
       speed_max: 1.0
@@ -143,10 +148,10 @@ race:
       allow_reverse: false
   obstacles:
     enable: true
-    range_m: 4.0
+    range_m: 3.0
     wall_ignore_m: 0.25
     use_ray_shortfall: false
-    max_cells: 120
+    max_cells: 90
     untrusted_speed: 0.35
     shortfall_m: 0.25
     ray_step_m: 0.025
@@ -157,7 +162,7 @@ race:
     detect_pad_m: 0.25
     memory_s: 1.0
     min_hits: 2
-    cell_m: 0.05
+    cell_m: 0.07
     lat_window_m: 0.35
     ramp_in_m: 2.5
     ramp_out_m: 1.5
@@ -216,9 +221,9 @@ race:
       enable: true
       trans_range_m: 0.15
       rot_range_rad: 0.0873
-      coarse_trans_m: 0.05
-      coarse_rot_rad: 0.0291
-      fine_steps: 3
+      coarse_trans_m: 0.07
+      coarse_rot_rad: 0.0436
+      fine_steps: 2
       wall_band_m: 0.3
       min_points: 40
       max_points: 200
@@ -232,11 +237,11 @@ race:
       entry_m: 2.0
       pad_m: 0.6
       min_m: 1.5
-      max_m: 4.0
+      max_m: 3.0
     confirm_frames: 3
     confirm_window_s: 0.8
     cluster_link_cells: 1
-    cluster_min_points: 3
+    cluster_min_points: 4
     track:
       gate_m: 0.5
       vehicle_hold_s: 0.0

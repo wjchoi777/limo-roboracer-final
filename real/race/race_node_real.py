@@ -2773,7 +2773,8 @@ def load_bundle(session, args):
 
 def main():
     ap = diaglib.base_parser('race on the map with lidar localization, no world file')
-    ap.add_argument('--mode', choices=['q1', 'q2', 'q3', 'race'], default='q1')
+    ap.add_argument('--mode', choices=['unified', 'q1', 'q2', 'q3', 'race'],
+                    default='unified')
     ap.add_argument('--planner', choices=['offset', 'frenet'], default=None,
                     help='override race.modes.<mode>.planner and race.obs2.planner')
     ap.add_argument('--map-name', default='track_real')
@@ -2791,7 +2792,7 @@ def main():
     ap.add_argument('--no-avoid', action='store_true', help='disable obstacle avoidance')
     ap.add_argument('--allow-reverse', action='store_true',
                     help='permit the reverse recovery as a last resort in q1-q3; '
-                         'refused in race mode')
+                         'refused in the unified and race modes')
     ap.add_argument('--speed-cap', type=float, default=None,
                     help='lower the mode speed limit to this value in m/s for a staged '
                          'real-car speed-up; a value above the mode limit is refused')
@@ -2806,7 +2807,8 @@ def main():
                     help='executor threads (control, sensors and planning run separately)')
     args = ap.parse_args()
     if args.allow_reverse and not reverse_allowed(args.mode, True):
-        ap.error('--allow-reverse is only supported in q1, q2 and q3')
+        ap.error('--allow-reverse is only supported in the legacy q1, q2 and q3 modes; '
+                 'the unified mode never reverses')
     if args.timeout is None:
         args.timeout = 900.0
     session = diaglib.Session(args, 'race_node_real --mode %s' % args.mode, drives=True)
