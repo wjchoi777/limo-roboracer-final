@@ -1,7 +1,7 @@
 # limo-roboracer-final
 
 LIMO / RoboRacer Gazebo (ROS 2 Humble) 기말 워크스페이스.
-실차 운영은 [real/REAL_RUNBOOK.md](real/REAL_RUNBOOK.md), 실차 기준 태그는 `real-v3.1`(주행 모드 통합 + 경량화 기본값).
+실차 운영은 [real/REAL_RUNBOOK.md](real/REAL_RUNBOOK.md), 실차 기준 태그는 `real-v3.2`(실행 방식 단순화: launch 3개 + `ros2 topic pub` 4줄, 설정 파일 하나. 주행 코드·설정값은 `real-v3.1` 과 같다 — [real/REPORT_SIMPLE_OPS.md](real/REPORT_SIMPLE_OPS.md)).
 중간시험 저장소(`limo-roboracer-midterm`) 에서 이 저장소로 옮긴 경위는 [real/MIGRATION.md](real/MIGRATION.md).
 
 아래는 중간시험 당시의 기록이다.

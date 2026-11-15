@@ -500,3 +500,21 @@ RuntimeError: Unable to convert call argument to Python object (compile in debug
 **두 번째 `estop` 이 노드 로그에 아예 나타나지 않는 것**을 봤다(`logs/tmp/t11_detach/`). 원인은 racectl 이 publish 직후
 노드를 파괴해 신뢰 QoS 샘플이 전달 전에 사라질 수 있었던 것이다. 안전 경로(비상정지)이므로 0.5 s spin 을 넣어 고쳤고,
 그래도 **런북대로 estop 뒤에는 `racectl.py status` 로 `estop=1` 을 확인한다**(확인 절차는 원래부터 있었다).
+
+## 9. 실행 방식 단순화 (real-v3.2)
+
+`real-v3.1` 의 **주행 코드와 설정값을 바꾸지 않고** 사람이 치는 명령만 줄였다. 상세와 검증은
+`real/REPORT_SIMPLE_OPS.md`, 절차는 `real/REAL_RUNBOOK.md`.
+
+| 항목 | real-v3.1 | real-v3.2 |
+|---|---|---|
+| 주행 실행 | `session.sh race --model PRO --config real/config/measured_PRO.yaml --map-name track_real --laps 0 --stall-timeout 0 --timeout 5400` | `ros2 launch real/launch/race.launch.py` |
+| 매핑 → 맵 → 경로 | `session.sh mapping ...` + `precompute_real.py ...` | `ros2 launch real/launch/mapping.launch.py` |
+| 처음 점검 | `ackermann_test.py` + `topic_probe.py` 각각 | `ros2 launch real/launch/checkup.launch.py` (PASS/FAIL 요약) |
+| 출발 / 비상정지 / 해제 / 위치 재설정 | `racectl.py go|estop|release`, `set_initialpose.py` | `ros2 topic pub --once /race/{go,estop,estop,repose} std_msgs/msg/Bool "{data: ...}"` |
+| 설정 | `default_PRO.yaml` → `measured_PRO.yaml` 사본 | `real/config/robot.yaml` 하나(값은 동일, 맨 위에 차체·경량화 단계) |
+| 기종 | `--model PRO` / `--model LIMO1` | 없음(기본 PRO, LIMO1 은 `light_stage: 3` + `speed_cap`) |
+| 빌드 | 없음 | 없음(기본) 또는 `colcon build --base-paths real --packages-select limo_race`(선택) |
+
+주행 알고리즘·안전 장치·설정값은 그대로이므로 3~8절의 성능·근거는 모두 유효하다.
+새로 추가된 것은 `--exam-log`(로그 수준)뿐이고, 계획·제어 경로에는 들어가지 않는다.

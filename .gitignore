@@ -35,3 +35,6 @@ real/race/sim_worlds/midterm_q2.world
 # generated rival-car worlds (regenerate with sim_worlds/gen_vehicle_world.py and the seed)
 real/race/sim_worlds/generated_dyn/*.world
 real/race/sim_worlds/generated_dyn/*.json
+
+# launch run logs
+logs/run_*/
