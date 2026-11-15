@@ -41,7 +41,8 @@ force push 는 이 한 번(final 의 `main` 교체)만 했다. 이후 어떤 브
 | `planner-v1-candidate` | `18c8df0` |
 | `planner-v1.1-candidate` | `dea3363` |
 | `dyn-v1` | `705636a` |
-| `real-v3-final` | 이번 이전 커밋(문서 주소 수정 포함) |
+| `real-v3-final` | 이전 커밋(문서 주소 수정 포함) |
+| `real-v3.1` | 주행 모드 통합 + 경량화 기본값(`real/FINAL_REPORT.md` 8절) |
 
 옮기지 않은 태그: `real-v1`, `midterm-final`, `sim-v1`, `sim-v2`, `sim-v3-candidate`, `sim-v4-candidate`.
 `real-v1` 은 final 에 같은 이름의 태그가 이미 있어서(다른 커밋) 덮지 않았고, 나머지는 시뮬·중간시험 기록이라 midterm 에 남겼다.
@@ -53,7 +54,7 @@ force push 는 이 한 번(final 의 `main` 교체)만 했다. 이후 어떤 브
 | 작업 저장소 원격 `origin` | midterm | `https://github.com/wjchoi777/limo-roboracer-final.git` |
 | 원격 `midterm` | (없음) | `https://github.com/wjchoi777/limo-roboracer-midterm.git` — 읽기 전용으로만 둔다, 이후 push 금지 |
 | 로봇 clone 주소 | `.../limo-roboracer-midterm.git` | `.../limo-roboracer-final.git` |
-| 로봇 clone 태그 | `real-v3` | `real-v3-final` |
+| 로봇 clone 태그 | `real-v3` | `real-v3.1`(이전 직후는 `real-v3-final`) |
 | 로봇 clone 디렉터리 | `~/Documents/limo-roboracer-midterm` | `~/Documents/limo-roboracer-final` |
 | 로그 브랜치 | midterm `robot-logs` | final `robot-logs` (`push_robot_logs.sh` 기본 원격 `origin`) |
 
@@ -66,7 +67,7 @@ force push 는 이 한 번(final 의 `main` 교체)만 했다. 이후 어떤 브
 ## 5. 로봇에서 쓰는 명령
 
 ```bash
-GIT_TERMINAL_PROMPT=0 git clone --branch real-v3-final --single-branch \
+GIT_TERMINAL_PROMPT=0 git clone --branch real-v3.1 --single-branch \
   "https://wjchoi777:${GITHUB_PAT}@github.com/wjchoi777/limo-roboracer-final.git" limo-roboracer-final
 cd "$HOME/Documents/limo-roboracer-final"
 git remote set-url origin https://github.com/wjchoi777/limo-roboracer-final.git

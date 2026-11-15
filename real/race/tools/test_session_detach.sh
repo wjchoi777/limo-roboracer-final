@@ -45,7 +45,7 @@ inc 60 "python3 $HERE/set_initialpose.py --sim --map-name sim_track --pose 0.3,0
 check "set_initialpose.py accepts an explicit --pose (rc $?)" "$(grep -q 'from command line' "$D/initialpose2.log" && grep -q 'sent /initialpose' "$D/initialpose2.log" && echo 1 || echo 0)"
 inc 60 "python3 $HERE/set_initialpose.py --sim --map-name sim_track --logdir $D/initialpose3" > "$D/initialpose3.log" 2>&1
 
-timeout 60 docker exec -d "$C" bash -lc "cd $WS && source /opt/ros/humble/setup.bash && export SESSION_DIR=$D/sessions SESSION_SOURCE=/opt/ros/humble/setup.bash && echo \$\$ > $D/launcher_shell.pid && bash $HERE/session.sh race --sim --map-name sim_track --path-npz $PATH_NPZ --mode q1 ${RACE_EXTRA:-} --laps $LAPS --timeout 400 --logdir $D/race > $D/race_start.log 2>&1 && sleep 600"
+timeout 60 docker exec -d "$C" bash -lc "cd $WS && source /opt/ros/humble/setup.bash && export SESSION_DIR=$D/sessions SESSION_SOURCE=/opt/ros/humble/setup.bash && echo \$\$ > $D/launcher_shell.pid && bash $HERE/session.sh race --sim --map-name sim_track --path-npz $PATH_NPZ ${RACE_EXTRA:-} --laps $LAPS --timeout 400 --logdir $D/race > $D/race_start.log 2>&1 && sleep 600"
 wait_log "$D/sessions/race.log" "type  go" 90 || { note "- FAIL: race node did not reach the go prompt"; tail -30 "$D/sessions/race.log"; exit 1; }
 RACE_PID="$(cat "$D/sessions/race.pid")"
 SHELL_PID="$(cat "$D/launcher_shell.pid")"
@@ -68,6 +68,12 @@ wait_log "$D/sessions/race.log" "estop ENGAGED from /race/estop" 10
 sleep 2
 inc 30 "python3 $HERE/racectl.py status" > "$D/status_estop.log" 2>&1; cat "$D/status_estop.log"
 check "estop from racectl engages, zero command, disarmed" "$(grep -q 'estop ENGAGED from /race/estop' "$D/sessions/race.log" && grep -q 'started=0 estop=1' "$D/status_estop.log" && grep -q 'cmd=0.00,0.00' "$D/status_estop.log" && echo 1 || echo 0)"
+inc 30 "python3 $HERE/racectl.py go" > "$D/go_from_estop.log" 2>&1; cat "$D/go_from_estop.log"
+sleep 5
+inc 30 "python3 $HERE/racectl.py status" > "$D/status_go_estop.log" 2>&1; cat "$D/status_go_estop.log"
+check "go alone restarts a car that is held by estop" "$(grep -q 'started=1 estop=0' "$D/status_go_estop.log" && echo 1 || echo 0)"
+inc 30 "python3 $HERE/racectl.py estop" > "$D/estop2.log" 2>&1
+sleep 2
 inc 30 "python3 $HERE/racectl.py release" > "$D/release.log" 2>&1
 wait_log "$D/sessions/race.log" "estop released from /race/estop" 10
 sleep 3

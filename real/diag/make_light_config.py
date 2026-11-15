@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Write a lighter copy of a race config, in stages, for a CPU-starved robot.
 
-These settings are NOT defaults and must not become defaults: every stage trades
-lap time or margin for CPU. Use one only after real/diag/jetson_load.sh shows the
-robot cannot keep up, apply the lowest stage that fixes it, and re-measure the lap
-time afterwards. The measured lap-time cost of each stage is in FINAL_REPORT.
+Stages 1 and 2 are already in the shipped config as of real-v3.1: they were
+measured to cost no lap time at all (FINAL_REPORT 8c) and were adopted as
+defaults, so running --stage 1 or 2 against the shipped config writes the same
+values back. Stage 3 is NOT a default and must not become one: it costs Q1 1.7 s
+(FINAL_REPORT 4g). Use it only after real/diag/jetson_load.sh shows the robot
+cannot keep up, and re-measure the lap time afterwards.
 
 usage: make_light_config.py --stage 1|2|3 <in.yaml> <out.yaml>
 
@@ -22,7 +24,8 @@ import yaml
 
 STAGES = {
     1: {
-        'note': ('scan alignment search grid: 45.1 ms -> 22.7 ms per scan measured '
+        'note': ('already the shipped default since real-v3.1. '
+                 'Scan alignment search grid: 45.1 ms -> 22.7 ms per scan measured '
                  '(logs/tmp/final/scan_bench.py). The cost is the pose grid, not the '
                  'point count, so max_points is left alone'),
         'set': [
@@ -32,7 +35,8 @@ STAGES = {
         ],
     },
     2: {
-        'note': 'see less of the track each scan: shorter detection range, coarser cells',
+        'note': ('already the shipped default since real-v3.1. '
+                 'See less of the track each scan: shorter detection range, coarser cells'),
         'set': [
             (['race', 'obs2', 'range_from_speed', 'max_m'], 3.0),
             (['race', 'obstacles', 'range_m'], 3.0),
@@ -42,7 +46,8 @@ STAGES = {
         ],
     },
     3: {
-        'note': 'cheaper planning and control: coarser footprint checks, fewer rollouts, 20 Hz',
+        'note': ('cheaper planning and control: coarser footprint checks, fewer rollouts, 20 Hz. '
+                 'NOT a default: measured Q1 +1.7 s'),
         'set': [
             (['race', 'obs2', 'frenet', 'check_stride'], 2),
             (['race', 'obs2', 'plan', 'check_stride'], 2),

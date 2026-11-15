@@ -69,6 +69,9 @@ def main():
                 for _ in range(max(1, args.repeat)):
                     pub.publish(msg)
                     rclpy.spin_once(node, timeout_sec=0.1)
+                t_flush = time.time() + 0.5
+                while time.time() < t_flush:
+                    rclpy.spin_once(node, timeout_sec=0.05)
                 print('sent %s -> %s data=%s (%d subscriber%s)'
                       % (args.command, topic, msg.data, n_sub, '' if n_sub == 1 else 's'))
                 if args.command == 'estop':

@@ -1,8 +1,8 @@
 # 실차 런북 — LIMO PRO, 실습 1회 2시간 기준
 
-**실차 기준 태그: `real-v3-final`**
+**실차 기준 태그: `real-v3.1`**
 
-2026-11-15. 기준 소스 **`real-v3-final` 태그**(기말 저장소 `limo-roboracer-final`, 코드 내용은 `real-v3` 와 같다. 이전 저장소에서의 이전 경위는 `real/MIGRATION.md`). 계보와 측정은 `real/FINAL_REPORT.md`, 단계별 변경은 `real/REAL_V2_3.md`·`real/REAL_V2_4.md`·`real/race/REPORT_DYN_V1.md`. 이 문서가 실차 운영 지침이다.
+2026-11-15. 기준 소스 **`real-v3.1` 태그**(기말 저장소 `limo-roboracer-final`). `real-v3.1` 은 real-v3 에 **주행 모드 통합**과 **경량화 1·2단계 기본값**을 더한 것이다(근거는 `real/FINAL_REPORT.md` 8절). 저장소 이전 경위는 `real/MIGRATION.md`. 계보와 측정은 `real/FINAL_REPORT.md`, 단계별 변경은 `real/REAL_V2_3.md`·`real/REAL_V2_4.md`·`real/race/REPORT_DYN_V1.md`. 이 문서가 실차 운영 지침이다.
 `real/race/REAL_V1.md` 는 이전 기준본의 기록이며 절차가 다르면 이 문서를 따른다.
 
 원칙: 2시간을 맞추기 위해 점검을 건너뛰지 않는다. `--force`, `--yes`, `--allow-reverse`, `--sim` 은
@@ -23,6 +23,31 @@ python3 real/race/tools/racectl.py go|estop|release|status          # 터미널 
 python3 real/race/tools/set_initialpose.py --model PRO --config real/config/measured_PRO.yaml --map-name track_real [--pose x,y,yaw]
 ```
 
+## 주행 명령은 하나다 (Fully Autonomous)
+
+예선은 Q1 → buffer 1랩(장애물 설치) → Q2 → buffer 1랩(제거) → Q3 가 **끊기지 않고** 이어지고,
+그 전 과정에서 키보드·컴퓨터 조작이 금지된다(출발 신호·위치 재설정·비상정지만 예외).
+그래서 **Q 마다 노드를 다시 띄우지 않는다.** 모드 구분을 없앤 통합 설정 하나로 예선 전체와 본선을 달린다.
+
+```bash
+bash real/race/tools/session.sh race --model PRO --config real/config/measured_PRO.yaml \
+     --map-name track_real --laps 0 --stall-timeout 0 --timeout 5400
+bash real/race/tools/session.sh logs race        # 다른 셸에서 로그만 본다(노드는 안 죽는다)
+python3 real/race/tools/racectl.py go            # 출발 신호 때 한 번
+```
+
+- `--mode` 는 쓰지 않는다. 기본값이 `unified`(frenet, v ≤ 1.0 m/s, a_lat ≤ 1.4, 후진 금지)이고 Q1·Q2·Q3·본선이 같은 설정이다.
+- `--laps 0` 은 랩 수 제한이 없다는 뜻이고, `--stall-timeout 0` 은 멈춰 있어도 노드를 끝내지 않는다는 뜻이다.
+  `--timeout` 은 0 으로 둘 수 없으므로(0 은 즉시 만료다) 예선 전 과정보다 긴 **5400 s** 를 쓴다. 예선은 8랩 ≈ 8분, 본선 10랩 ≈ 8분이다.
+  `--duration` 은 주지 않는다. 즉 Q1 부터 Q3 까지, 본선 10랩까지 한 노드가 끊기지 않고 돈다.
+- 장애물이 중간에 생기거나 사라져도, 앞차가 있어도 같은 설정이 대응한다(추종은 간격 유지가 기본, 추월은 공간이 확실할 때만).
+- 비상정지 → 재출발: `racectl.py estop` 으로 즉시 0, 다시 `racectl.py go` 한 번으로 재출발한다(`go` 가 걸려 있는 estop 을 먼저 풀어 준다).
+- 끝낼 때만 `session.sh stop race`(SIGINT → SIGTERM → SIGKILL, 마지막에 0 발행).
+- 속도를 낮춰야 할 때만 `--speed-cap <값>` 을 더한다. 예선 전체에 같은 값을 쓴다(중간에 바꾸려면 노드를 다시 띄워야 하므로 FA 위반이다).
+
+회차별 연습(2-B, 3-B, 4-B …)은 랩·시간을 잘라 보기 위해 `--laps`·`--duration` 을 쓰지만,
+**예선·본선 당일에는 위 한 줄만 쓴다.**
+
 로봇 이미지에 tmux 가 있는지는 1-B 에서 확인한다(`command -v tmux`). 시뮬 검증은 setsid 경로로 했다
 (`real/race/tools/test_session_detach.sh`: 실행 셸 `kill -9` 후 노드 유지, racectl go/estop/release/go, 1랩 완주).
 
@@ -35,10 +60,10 @@ python3 real/race/tools/set_initialpose.py --model PRO --config real/config/meas
    실습이 끝나면 아래 "토큰 정리"를 하고, 집에 와서 PAT 를 폐기(revoke)한다.
 2. 태그와 이미지 확인(집 PC):
    ```bash
-   GIT_TERMINAL_PROMPT=0 git ls-remote --tags https://github.com/wjchoi777/limo-roboracer-final.git real-v3-final
+   GIT_TERMINAL_PROMPT=0 git ls-remote --tags https://github.com/wjchoi777/limo-roboracer-final.git real-v3.1
    docker manifest inspect wj7777/limo_race:latest | grep -E '"architecture"|"os"' | sort -u
    ```
-   통과: `refs/tags/real-v3-final` 한 줄, `arm64`/`linux` 표시. 실패: 태그가 보이지 않으면 네트워크·저장소 권한을 확인한다(다른 태그로 대체하지 않는다).
+   통과: `refs/tags/real-v3.1` 한 줄, `arm64`/`linux` 표시. 실패: 태그가 보이지 않으면 네트워크·저장소 권한을 확인한다(다른 태그로 대체하지 않는다).
 3. 준비물: 줄자(3 m), 받침대(바퀴를 띄울 상자 2개), 마스킹 테이프, 스톱워치(스마트폰), 영상 촬영 거치대,
    노트북(ssh), 장애물용 상자 2개(한 변 0.5 m 미만), 이 문서 인쇄본.
 4. 이 문서의 명령을 메모 앱에 복사해 둔다. 로봇 사용자 이름(`agilex` 추정)과 홈 경로는 현장에서 확인.
@@ -55,7 +80,7 @@ read -rs GITHUB_PAT && export GITHUB_PAT
 set -o history
 git config --global --get-regexp credential ; ls -la "$HOME/.git-credentials" 2>&1 | tail -1
 mkdir -p "$HOME/Documents" && cd "$HOME/Documents"
-GIT_TERMINAL_PROMPT=0 git clone --branch real-v3-final --single-branch "https://wjchoi777:${GITHUB_PAT}@github.com/wjchoi777/limo-roboracer-final.git" limo-roboracer-final
+GIT_TERMINAL_PROMPT=0 git clone --branch real-v3.1 --single-branch "https://wjchoi777:${GITHUB_PAT}@github.com/wjchoi777/limo-roboracer-final.git" limo-roboracer-final
 cd "$HOME/Documents/limo-roboracer-final"
 git remote set-url origin https://github.com/wjchoi777/limo-roboracer-final.git
 grep -c "${GITHUB_PAT}" .git/config
@@ -65,7 +90,7 @@ docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Id}}' wj7777/limo_ra
 OVERLAY_FUNCTIONS_ONLY=1 source real/race/tools/overlay.sh && limo_driver_ws "$HOME/Documents"
 ```
 
-통과: `real-v3-final` 출력, 상태 비어 있음, `linux/arm64`, 드라이버 워크스페이스 경로 한 줄(`~/Documents/limo_basic_ws` 또는 `~/Documents/limo_ws`,
+통과: `real-v3.1` 출력, 상태 비어 있음, `linux/arm64`, 드라이버 워크스페이스 경로 한 줄(`~/Documents/limo_basic_ws` 또는 `~/Documents/limo_ws`,
 수업 자료에 둘 다 나오므로 이 순서로 찾는다), `grep -c` 가 `0`(원격 URL 에 토큰 없음),
 `credential` 설정 없음과 `~/.git-credentials` 없음(있으면 수업 공용 계정의 것일 수 있으니 지우지 말고 기록만 한다. 우리 토큰은 거기에 저장되지 않는다).
 `read -rs` 앞뒤의 `set ±o history` 는 토큰 줄이 bash history 에 남지 않게 한다. 토큰이 들어간 `git clone` 줄도 history 에 남으므로 종료 때 `history -c` 를 한다.
@@ -233,7 +258,7 @@ Orin Nano 는 코어당 3~5배 느리므로 **경량화 없이는 `plan_stale` �
 
 ```bash
 bash real/diag/cam_check.sh 20                       # 카메라 노드가 도는지, 얼마나 먹는지
-bash real/race/tools/session.sh race --model PRO --config real/config/measured_PRO.yaml --map-name track_real --mode q1 --speed-cap 0.3 --laps 1 --timeout 240
+bash real/race/tools/session.sh race --model PRO --config real/config/measured_PRO.yaml --map-name track_real --speed-cap 0.3 --laps 1 --timeout 240
 bash real/diag/jetson_load.sh ~/load_lap1.csv 90 2   # 주행 중 다른 셸에서
 python3 real/race/tools/racectl.py go
 ```
@@ -249,22 +274,22 @@ python3 real/race/tools/racectl.py go
 
 ```bash
 bash real/diag/cam_check.sh 20                                   # 0단계: 카메라 없는 bringup 사본(절차는 스크립트 출력)
-python3 real/diag/make_light_config.py --stage 1 real/config/measured_PRO.yaml ~/light1_PRO.yaml
-python3 real/diag/make_light_config.py --stage 2 real/config/measured_PRO.yaml ~/light2_PRO.yaml
 python3 real/diag/make_light_config.py --stage 3 real/config/measured_PRO.yaml ~/light3_PRO.yaml
-# 쓸 때: --config ~/light1_PRO.yaml
+# 쓸 때: --config ~/light3_PRO.yaml
 ```
 
-**경량화는 기본값이 아니다.** 각 단계는 여유나 랩타임을 대가로 내준다.
-단계별 주행 검증은 `FINAL_REPORT.md` **4g절**(real-v3 코드 그대로 Q1 3랩 + 정적 3종 × 3단계, 12회 전부 완주·접촉 0):
+**1·2단계는 이미 기본 설정에 들어 있다.** `real-v3.1` 의 통합 설정이 정렬 격자(1단계)와 탐지 범위·셀(2단계)을
+그대로 담고 있고, 그 근거는 `FINAL_REPORT.md` **4g절·11절**(랩타임 손실 없이 scan −47 %)이다.
+남은 선택지는 0단계(로봇에서만 측정 가능)와 3단계뿐이다.
 
-| 단계 | 시뮬 검증 결과 | 쓸 때 |
-|---|---|---|
-| 0 (카메라) | 시뮬에서 측정 불가 — `cam_check.sh` 로 로봇에서 직접 잰다 | **가장 먼저**. 우리는 카메라를 쓰지 않는다 |
-| 1 (정렬 격자) | 통과 4/4, scan **−42 %**, 랩타임 기본과 동일 | 2단계에 포함되므로 따로 쓸 이유는 없다 |
-| **2 (+탐지 범위·셀)** | 통과 4/4, scan **−47 %**(가장 큼), 랩타임 동일하거나 더 빠름 | **CPU 가 모자라면 이것부터** |
-| ⚠ **3** (+`check_stride`·롤아웃·**제어 20 Hz**) | 통과 4/4지만 **Q1 랩타임 +1.7 s**(130.95 → 132.66 s), `plan_age` 상승, x86 에서 추가 CPU 이득 없음 | **1·2단계로 부족할 때만.** 기록이 깎인다 |
+| 단계 | 상태 | 시뮬 검증 결과 | 쓸 때 |
+|---|---|---|---|
+| 0 (카메라) | 로봇에서만 | 시뮬 측정 불가 — `cam_check.sh` 로 직접 잰다 | **가장 먼저**. 우리는 카메라를 쓰지 않는다 |
+| 1 (정렬 격자) | **기본에 포함** | scan −42 %, 랩타임 기본과 동일 | 따로 할 일 없음 |
+| 2 (+탐지 범위·셀) | **기본에 포함** | scan −47 %(가장 큼), 랩타임 동일하거나 더 빠름 | 따로 할 일 없음 |
+| ⚠ **3** (+`check_stride`·롤아웃·**제어 20 Hz**) | 선택 | 통과 4/4지만 **Q1 랩타임 +1.7 s**(130.95 → 132.66 s), `plan_age` 상승, x86 에서 추가 CPU 이득 없음 | **0단계로도 부족할 때만.** 기록이 깎인다 |
 
+`make_light_config.py --stage 3` 은 1·2단계 값을 다시 같은 값으로 쓰고 3단계만 더한다(기본 설정에 대고 돌려도 안전하다).
 CPU 부족이 1-G2 측정으로 확인됐을 때만 적용하고, **적용 뒤 Q1 3랩을 다시 재서 랩타임이 기본과 같은지 확인**한다.
 속도를 내리는 것(`--speed-cap`)은 경량화보다 **뒤**에 쓴다(기록이 직접 깎인다).
 
@@ -323,7 +348,7 @@ bash real/race/tools/session.sh logs amcl
 레이스 세션(같은 컨테이너 셸에서):
 
 ```bash
-bash real/race/tools/session.sh race --model PRO --config real/config/measured_PRO.yaml --map-name track_real --mode q1 --speed-cap 0.2 --laps 0 --duration 20 --timeout 180
+bash real/race/tools/session.sh race --model PRO --config real/config/measured_PRO.yaml --map-name track_real --speed-cap 0.2 --laps 0 --duration 20 --timeout 180
 bash real/race/tools/session.sh logs race
 ```
 
@@ -370,7 +395,7 @@ Wi-Fi 가 끊긴 동안은 물리 비상정지 담당자만 차를 세울 수 �
 한 번에 한 가지만 바꾼다. 순서: 0.2 → 0.3 → 0.5 → 0.7 → 1.0 m/s. 각 단계 3랩, 외부 스톱워치·영상 병행.
 
 ```bash
-bash real/race/tools/session.sh race --model PRO --config real/config/measured_PRO.yaml --map-name track_real --mode q1 --speed-cap 0.3 --laps 0 --duration 300 --timeout 420
+bash real/race/tools/session.sh race --model PRO --config real/config/measured_PRO.yaml --map-name track_real --speed-cap 0.3 --laps 0 --duration 300 --timeout 420
 bash real/race/tools/session.sh logs race
 python3 real/race/tools/racectl.py go
 ```
@@ -434,7 +459,7 @@ tmux 백엔드면 attach 한 창에서 `e`(켜기) → `e`(끄기) → `go` 로 
 ### 3-B. 장애물 1개 → 2개, 저속 (60분)
 
 ```bash
-bash real/race/tools/session.sh race --model PRO --config real/config/measured_PRO.yaml --map-name track_real --mode q2 --speed-cap 0.5 --laps 0 --duration 300 --timeout 420 --debug-plans
+bash real/race/tools/session.sh race --model PRO --config real/config/measured_PRO.yaml --map-name track_real --speed-cap 0.5 --laps 0 --duration 300 --timeout 420 --debug-plans
 python3 real/race/tools/racectl.py go
 ```
 
@@ -450,19 +475,19 @@ python3 real/race/tools/racectl.py go
 
 ### 3-D. Frenet 플래너로 바꿔 보기 — 선택, 3-B 가 규칙 하한에서 실패할 때만
 
-`real-v2.4` 부터 두 플래너가 한 태그 안에 있다. **`real-v3` 의 기본값은 모드별로 다르다**(q1·q3 offset, q2·race frenet — 근거는 `real/FINAL_REPORT.md` 3절). 바꾸는 방법은 셋 중 하나다.
+`real-v2.4` 부터 두 플래너가 한 태그 안에 있다. **통합 설정의 기본값은 예선·본선 모두 frenet 하나다**(근거는 `real/FINAL_REPORT.md` 3절·11절). 바꾸는 방법은 셋 중 하나다.
 코드·안전 장치·명령·로그는 같고 계획 생성만 다르다.
 
 ```bash
 # (1) 그 주행만 바꾸기 — 권장
 python3 real/race/race_node_real.py --model PRO --config real/config/measured_PRO.yaml --map-name track_real \
-  --mode q2 --planner offset --speed-cap 0.5 --laps 0 --duration 300 --timeout 420 --debug-plans
-#   (q2 의 기본값은 frenet 이므로, 위 명령은 offset 으로 되돌려 보는 쪽이다. 반대로 바꿀 때는 --planner frenet)
+  --planner offset --speed-cap 0.5 --laps 0 --duration 300 --timeout 420 --debug-plans
+#   (통합 설정의 기본값은 frenet 이므로, 위 명령은 offset 으로 되돌려 보는 쪽이다. 반대로 바꿀 때는 --planner frenet)
 
-# (2) 모드별로 고정 — config 한 줄 (race.modes.q2.planner)
-#     race: modes: q2: { speed_max: 0.8, a_lat_max: 1.2, allow_reverse: false, planner: frenet }
+# (2) 설정으로 고정 — config 한 줄 (race.modes.unified.planner)
+#     race: modes: unified: { planner: frenet, speed_max: 1.0, a_lat_max: 1.4, allow_reverse: false }
 
-# (3) 전 모드 — config 한 줄 (race.obs2.planner: frenet)
+# (3) 설정과 무관하게 전부 — config 한 줄 (race.obs2.planner: frenet)
 ```
 
 우선순위는 `--planner` > `race.modes.<mode>.planner` > `race.obs2.planner` 다.
@@ -489,7 +514,7 @@ python3 real/race/race_node_real.py --model PRO --config real/config/measured_PR
 
 ### 4-A. 장애물 없이 재확인 (10분)
 ```bash
-bash real/race/tools/session.sh race --model PRO --config real/config/measured_PRO.yaml --map-name track_real --mode q2 --speed-cap 0.5 --laps 1 --timeout 180
+bash real/race/tools/session.sh race --model PRO --config real/config/measured_PRO.yaml --map-name track_real --speed-cap 0.5 --laps 1 --timeout 180
 python3 real/race/tools/racectl.py go
 ```
 통과: 1랩 완주, `planner` 가 의도한 값, `plan_ms_max` < 50 ms, `plan_age_max` < 1.0 s, 정지 4.5 s 초과 0.
@@ -497,9 +522,9 @@ python3 real/race/tools/racectl.py go
 
 ### 4-B. 앞차 추종 — 사람이 끄는 상자 또는 다른 차 (40분)
 한 사람이 트랙 위를 **같은 방향으로** 0.3 m/s 정도로 걸으며 LIMO 크기 상자(또는 상대 차)를 앞에서 끈다.
-우리 차는 `--mode q2 --speed-cap 0.5` 로 출발한다. 간격이 1 m 이하로 좁아지면 걷는 사람이 멈춰 보고, 다시 걷는다.
+우리 차는 통합 설정 그대로 `--speed-cap 0.5` 만 붙여 출발한다. 간격이 1 m 이하로 좁아지면 걷는 사람이 멈춰 보고, 다시 걷는다.
 ```bash
-bash real/race/tools/session.sh race --model PRO --config real/config/measured_PRO.yaml --map-name track_real --mode q2 --speed-cap 0.5 --laps 3 --stall-timeout 0 --timeout 600
+bash real/race/tools/session.sh race --model PRO --config real/config/measured_PRO.yaml --map-name track_real --speed-cap 0.5 --laps 3 --stall-timeout 0 --timeout 600
 python3 real/race/tools/racectl.py go       # 사람이 먼저 걷기 시작한 뒤
 python3 real/race/tools/racectl.py estop    # 위험하면 즉시
 ```
@@ -512,10 +537,10 @@ python3 real/race/tools/racectl.py estop    # 위험하면 즉시
   **상대차가 우리보다 빠른데 뒤에서 들어온 경우**다(후방 추돌, 규칙상 들어온 쪽 경고).
 
 ### 4-C. 본선 연습 — 상대 차 1:1 (30분)
-반대편 출발선에서 같은 방향, `--mode race`(후진 플래그는 거부된다). 정적 장애물 3개는 규칙대로 놓고,
+반대편 출발선에서 같은 방향, 예선과 **같은 통합 설정**(후진 플래그는 거부된다). 정적 장애물 3개는 규칙대로 놓고,
 선두가 절반 랩을 돌면 심판이 치운다는 가정으로 사람이 치운다.
 ```bash
-bash real/race/tools/session.sh race --model PRO --config real/config/measured_PRO.yaml --map-name track_real --mode race --speed-cap 0.7 --laps 10 --stall-timeout 0 --timeout 900
+bash real/race/tools/session.sh race --model PRO --config real/config/measured_PRO.yaml --map-name track_real --speed-cap 0.7 --laps 10 --stall-timeout 0 --timeout 900
 python3 real/race/tools/racectl.py go
 ```
 기록: 완주 랩, 접촉(가벼운 접촉·후방 추돌은 경고), 추월 시도 횟수와 결과, `max_stop_s`.
@@ -524,7 +549,7 @@ python3 real/race/tools/racectl.py go
 
 ### 4-D. Q3 최단 랩 (20분)
 ```bash
-bash real/race/tools/session.sh race --model PRO --config real/config/measured_PRO.yaml --map-name track_real --mode q3 --speed-cap <2회차 최고 안정 속도> --laps 0 --duration 60 --timeout 180
+bash real/race/tools/session.sh race --model PRO --config real/config/measured_PRO.yaml --map-name track_real --speed-cap <2회차 최고 안정 속도> --laps 0 --duration 60 --timeout 180
 python3 real/race/tools/racectl.py go
 ```
 외부 스톱워치와 `race_node_real.json` 의 `laps` 를 함께 기록한다. 통과: 1분 안에 최소 1랩, 이탈·접촉 0.
@@ -532,16 +557,16 @@ python3 real/race/tools/racectl.py go
 ### 4-E. 로그 push (5분)
 1-H 와 같다.
 
-## 모드별 플래너와 되돌리기
+## 플래너와 되돌리기
 
-`real-v3` 의 기본값은 모드별로 다르다(근거는 `real/FINAL_REPORT.md` 결정표). 바꾸는 방법은 3-D 와 같다:
-`--planner offset|frenet` > `race.modes.<mode>.planner` > `race.obs2.planner`.
+통합 설정의 기본 플래너는 frenet 하나다(근거는 `real/FINAL_REPORT.md` 11절). 바꾸는 방법은 3-D 와 같다:
+`--planner offset|frenet` > `race.modes.unified.planner` > `race.obs2.planner`.
 
 | 상황 | 할 일 |
 |---|---|
-| 한 모드만 다른 플래너로 | 그 주행에 `--planner <값>` 을 붙인다 |
-| 회차 내내 고정 | config 의 `race.modes.<mode>.planner` 한 줄 |
-| 전부 offset(= real-v2.3 거동) | 모든 모드에 `planner: offset`, 또는 주행마다 `--planner offset` |
+| 한 주행만 다른 플래너로 | 그 주행에 `--planner <값>` 을 붙인다 |
+| 회차 내내 고정 | config 의 `race.modes.unified.planner` 한 줄 |
+| 전부 offset(= real-v2.3 거동) | `race.modes.unified.planner: offset`, 또는 주행마다 `--planner offset` |
 | **real-v3 가 의심스러울 때 태그째 되돌리기** | 아래 절차 |
 
 ```bash
