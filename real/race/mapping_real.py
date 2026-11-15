@@ -355,6 +355,8 @@ def main():
         cmd += ['--model', args.model]
     if args.config:
         cmd += ['--config', args.config]
+    if session.sim:
+        cmd += ['--sim', '--yes']
     if args.fast_precompute:
         cmd += ['--fast']
     pc = subprocess.run(cmd)
