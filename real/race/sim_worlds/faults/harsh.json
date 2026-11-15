@@ -1,0 +1,21 @@
+{
+  "_name": "harsh",
+  "scan": {
+    "range_stddev_m": 0.06,
+    "dropout_frac": 0.1,
+    "sector_dropout_deg": 20.0,
+    "rate_hz": 5.0,
+    "onset_s": 15.0
+  },
+  "odom": {
+    "slip": 0.08,
+    "yaw_scale_err": 0.12,
+    "yaw_bias_rad_per_m": 0.004,
+    "xy_walk_stddev_m": 0.002,
+    "yaw_walk_stddev_rad": 0.001
+  },
+  "cmd": {
+    "delay_s": 0.16,
+    "jitter_s": 0.04
+  }
+}

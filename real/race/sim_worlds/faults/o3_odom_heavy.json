@@ -1,0 +1,10 @@
+{
+  "_name": "o3_odom_heavy",
+  "odom": {
+    "slip": 0.12,
+    "yaw_scale_err": 0.18,
+    "yaw_bias_rad_per_m": 0.006,
+    "xy_walk_stddev_m": 0.004,
+    "yaw_walk_stddev_rad": 0.002
+  }
+}
