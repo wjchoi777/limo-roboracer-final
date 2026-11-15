@@ -1,6 +1,10 @@
-# limo-roboracer-midterm
+# limo-roboracer-final
 
-LIMO / RoboRacer Gazebo (ROS 2 Humble) 중간시험 워크스페이스.
+LIMO / RoboRacer Gazebo (ROS 2 Humble) 기말 워크스페이스.
+실차 운영은 [real/REAL_RUNBOOK.md](real/REAL_RUNBOOK.md), 실차 기준 태그는 `real-v3-final`.
+중간시험 저장소(`limo-roboracer-midterm`) 에서 이 저장소로 옮긴 경위는 [real/MIGRATION.md](real/MIGRATION.md).
+
+아래는 중간시험 당시의 기록이다.
 - 시험 당일 절차: [docs/EXAM_PROCEDURE.md](docs/EXAM_PROCEDURE.md)
 - 알고리즘과 파라미터: [docs/SYSTEM_OVERVIEW.md](docs/SYSTEM_OVERVIEW.md)
 - 성적과 남은 위험: [docs/RESULTS_AND_RISKS.md](docs/RESULTS_AND_RISKS.md)

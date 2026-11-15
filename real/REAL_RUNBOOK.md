@@ -1,8 +1,8 @@
 # 실차 런북 — LIMO PRO, 실습 1회 2시간 기준
 
-**실차 기준 태그: `real-v3`**
+**실차 기준 태그: `real-v3-final`**
 
-2026-11-15. 기준 소스 **`real-v3` 태그**. 계보와 측정은 `real/FINAL_REPORT.md`, 단계별 변경은 `real/REAL_V2_3.md`·`real/REAL_V2_4.md`·`real/race/REPORT_DYN_V1.md`. 이 문서가 실차 운영 지침이다.
+2026-11-15. 기준 소스 **`real-v3-final` 태그**(기말 저장소 `limo-roboracer-final`, 코드 내용은 `real-v3` 와 같다. 이전 저장소에서의 이전 경위는 `real/MIGRATION.md`). 계보와 측정은 `real/FINAL_REPORT.md`, 단계별 변경은 `real/REAL_V2_3.md`·`real/REAL_V2_4.md`·`real/race/REPORT_DYN_V1.md`. 이 문서가 실차 운영 지침이다.
 `real/race/REAL_V1.md` 는 이전 기준본의 기록이며 절차가 다르면 이 문서를 따른다.
 
 원칙: 2시간을 맞추기 위해 점검을 건너뛰지 않는다. `--force`, `--yes`, `--allow-reverse`, `--sim` 은
@@ -35,10 +35,10 @@ python3 real/race/tools/set_initialpose.py --model PRO --config real/config/meas
    실습이 끝나면 아래 "토큰 정리"를 하고, 집에 와서 PAT 를 폐기(revoke)한다.
 2. 태그와 이미지 확인(집 PC):
    ```bash
-   GIT_TERMINAL_PROMPT=0 git ls-remote --tags https://github.com/wjchoi777/limo-roboracer-midterm.git real-v3
+   GIT_TERMINAL_PROMPT=0 git ls-remote --tags https://github.com/wjchoi777/limo-roboracer-final.git real-v3-final
    docker manifest inspect wj7777/limo_race:latest | grep -E '"architecture"|"os"' | sort -u
    ```
-   통과: `refs/tags/real-v3` 한 줄, `arm64`/`linux` 표시. 실패: 태그가 보이지 않으면 네트워크·저장소 권한을 확인한다(다른 태그로 대체하지 않는다).
+   통과: `refs/tags/real-v3-final` 한 줄, `arm64`/`linux` 표시. 실패: 태그가 보이지 않으면 네트워크·저장소 권한을 확인한다(다른 태그로 대체하지 않는다).
 3. 준비물: 줄자(3 m), 받침대(바퀴를 띄울 상자 2개), 마스킹 테이프, 스톱워치(스마트폰), 영상 촬영 거치대,
    노트북(ssh), 장애물용 상자 2개(한 변 0.5 m 미만), 이 문서 인쇄본.
 4. 이 문서의 명령을 메모 앱에 복사해 둔다. 로봇 사용자 이름(`agilex` 추정)과 홈 경로는 현장에서 확인.
@@ -55,9 +55,9 @@ read -rs GITHUB_PAT && export GITHUB_PAT
 set -o history
 git config --global --get-regexp credential ; ls -la "$HOME/.git-credentials" 2>&1 | tail -1
 mkdir -p "$HOME/Documents" && cd "$HOME/Documents"
-GIT_TERMINAL_PROMPT=0 git clone --branch real-v3 --single-branch "https://wjchoi777:${GITHUB_PAT}@github.com/wjchoi777/limo-roboracer-midterm.git" limo-roboracer-midterm
-cd "$HOME/Documents/limo-roboracer-midterm"
-git remote set-url origin https://github.com/wjchoi777/limo-roboracer-midterm.git
+GIT_TERMINAL_PROMPT=0 git clone --branch real-v3-final --single-branch "https://wjchoi777:${GITHUB_PAT}@github.com/wjchoi777/limo-roboracer-final.git" limo-roboracer-final
+cd "$HOME/Documents/limo-roboracer-final"
+git remote set-url origin https://github.com/wjchoi777/limo-roboracer-final.git
 grep -c "${GITHUB_PAT}" .git/config
 git describe --tags --exact-match && git rev-parse HEAD && git status --short
 docker pull wj7777/limo_race:latest
@@ -65,7 +65,7 @@ docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Id}}' wj7777/limo_ra
 OVERLAY_FUNCTIONS_ONLY=1 source real/race/tools/overlay.sh && limo_driver_ws "$HOME/Documents"
 ```
 
-통과: `real-v3` 출력, 상태 비어 있음, `linux/arm64`, 드라이버 워크스페이스 경로 한 줄(`~/Documents/limo_basic_ws` 또는 `~/Documents/limo_ws`,
+통과: `real-v3-final` 출력, 상태 비어 있음, `linux/arm64`, 드라이버 워크스페이스 경로 한 줄(`~/Documents/limo_basic_ws` 또는 `~/Documents/limo_ws`,
 수업 자료에 둘 다 나오므로 이 순서로 찾는다), `grep -c` 가 `0`(원격 URL 에 토큰 없음),
 `credential` 설정 없음과 `~/.git-credentials` 없음(있으면 수업 공용 계정의 것일 수 있으니 지우지 말고 기록만 한다. 우리 토큰은 거기에 저장되지 않는다).
 `read -rs` 앞뒤의 `set ±o history` 는 토큰 줄이 bash history 에 남지 않게 한다. 토큰이 들어간 `git clone` 줄도 history 에 남으므로 종료 때 `history -c` 를 한다.
@@ -92,7 +92,7 @@ WORKDIR_HOST="$HOME/Documents" ./docker/run_robot.sh --model PRO
 컨테이너 셸 공통 머리말(모든 컨테이너 셸에서 먼저 실행):
 
 ```bash
-cd limo-roboracer-midterm
+cd limo-roboracer-final
 source /opt/ros/humble/setup.bash && source real/race/tools/overlay.sh
 python3 -c "import limo_msgs.msg; print('limo_msgs ok')"
 ros2 topic echo /limo_status --once | head -20
@@ -271,13 +271,13 @@ CPU 부족이 1-G2 측정으로 확인됐을 때만 적용하고, **적용 뒤 Q
 ### 1-H. 로그 push (호스트 셸, 5분) — 매 회차 마지막에
 
 ```bash
-cd "$HOME/Documents/limo-roboracer-midterm"
+cd "$HOME/Documents/limo-roboracer-final"
 [ -n "${GITHUB_PAT:-}" ] || { set +o history; read -rs GITHUB_PAT && export GITHUB_PAT; set -o history; }
 bash real/race/tools/push_robot_logs.sh --map track_real --logs 'logs/PRO_*' --logs real/config
-git -C "$HOME/Documents/limo-roboracer-midterm" status --short
+git -C "$HOME/Documents/limo-roboracer-final" status --short
 ```
 
-통과: `pushed robot-logs to origin (<해시>)`. 코드 브랜치 상태는 비어 있어야 한다(설정 사본 `measured_PRO.yaml` 은 `real/config` 를
+통과: `pushed robot-logs to origin (<해시>)`. `origin` 은 기말 저장소(`limo-roboracer-final`)이므로 로그도 거기 `robot-logs` 브랜치에 쌓인다. 코드 브랜치 상태는 비어 있어야 한다(설정 사본 `measured_PRO.yaml` 은 `real/config` 를
 함께 올렸으므로 보존된다). push 가 실패해도 커밋은 로컬 `robot-logs` 에 남고 **다음 실행이 그 커밋을 push 한다**.
 스크립트는 토큰을 push 명령 한 번에만 쓰고 git 설정·credential store 에 쓰지 않는다(push 중 수 초간 `ps` 에 URL 이 보일 수 있다).
 
@@ -289,13 +289,13 @@ grep -c "github_pat\|ghp_" "$HOME/.bash_history" 2>/dev/null; history | grep -c 
 history -c && history -w
 ls -la "$HOME/.git-credentials" 2>&1 | tail -1
 git config --global --get-regexp credential ; echo "(no output above = no helper)"
-grep -rl "github_pat\|ghp_" "$HOME/Documents/limo-roboracer-midterm/.git/config" 2>/dev/null; echo "(no output = clean)"
+grep -rl "github_pat\|ghp_" "$HOME/Documents/limo-roboracer-final/.git/config" 2>/dev/null; echo "(no output = clean)"
 docker exec limo_race bash -lc 'history -c; rm -f /root/.bash_history /root/.git-credentials; git config --global --get-regexp credential; echo container-clean'
 ```
 
 통과: 두 `grep -c` 가 `0` 이 되거나(`history -c` 뒤 다시 확인) 파일이 없음, `~/.git-credentials` 없음(또는 실습 전부터 있던 것 그대로),
 `.git/config` 에 토큰 없음. 그 뒤 수업 규칙대로 `docker rm -f limo_race`, `docker rmi wj7777/limo_race:latest`, 코드 삭제
-(`rm -rf "$HOME/Documents/limo-roboracer-midterm"`)를 하고, 집에서 PAT 를 폐기한다.
+(`rm -rf "$HOME/Documents/limo-roboracer-final"`)를 하고, 집에서 PAT 를 폐기한다.
 
 ## 2회차: Q1 저속 → 1.0 m/s (2시간)
 
@@ -546,7 +546,7 @@ python3 real/race/tools/racectl.py go
 
 ```bash
 # 로봇에서 real-v2.4 로 되돌리기 (clone 디렉터리에서)
-cd ~/limo-roboracer-midterm
+cd ~/limo-roboracer-final
 git fetch --tags origin
 git checkout real-v2.4
 git status --short            # 비어 있어야 한다

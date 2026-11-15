@@ -34,7 +34,7 @@ every time.
 
 ```bash
 cd ~/Documents
-GIT_TERMINAL_PROMPT=0 git clone https://github.com/wjchoi777/limo-roboracer-midterm.git
+GIT_TERMINAL_PROMPT=0 git clone https://github.com/wjchoi777/limo-roboracer-final.git
 ```
 
 Private repo, so use a personal access token. Either paste it when git asks for
@@ -42,11 +42,11 @@ the password (username `wjchoi777`, password = the PAT), or put it in the URL
 once and drop it from the shell history afterwards:
 
 ```bash
-git clone https://wjchoi777:<PAT>@github.com/wjchoi777/limo-roboracer-midterm.git
+git clone https://wjchoi777:<PAT>@github.com/wjchoi777/limo-roboracer-final.git
 history -d $((HISTCMD-1))
 ```
 
-On a repeat visit: `cd ~/Documents/limo-roboracer-midterm && git pull`.
+On a repeat visit: `cd ~/Documents/limo-roboracer-final && git pull`.
 
 ## 3. Bring up the base
 
@@ -66,7 +66,7 @@ motion_mode` must report Ackermann (expected value `1`) before anything drives.
 ## 4. Enter the race container
 
 ```bash
-cd ~/Documents/limo-roboracer-midterm
+cd ~/Documents/limo-roboracer-final
 ./docker/run_robot.sh            # detects the model, creates or re-enters limo_race
 ./docker/run_robot.sh --help     # device mapping and ROS_DOMAIN_ID details
 ```
@@ -152,7 +152,7 @@ Raw CSVs and bags stay out of `main`. Put the whole log directory on
 `robot-logs` instead:
 
 ```bash
-cd ~/Documents/limo-roboracer-midterm
+cd ~/Documents/limo-roboracer-final
 git checkout -B robot-logs
 git add -f logs/
 git -c user.name=wjchoi777 -c user.email=wonjun0206@gmail.com \

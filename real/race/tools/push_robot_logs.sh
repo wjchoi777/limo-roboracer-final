@@ -13,8 +13,8 @@ usage: push_robot_logs.sh [--map NAME]... [--logs GLOB]... [--branch robot-logs]
 
   --map NAME        also copy real/race/maps/NAME (map.pgm/yaml, pbstream, start pose, path)
   --logs GLOB       log directories to copy, relative to the repo (default logs/PRO_* logs/LIMO1_*)
-  --branch B        target branch (default robot-logs); it never touches the code branch
-  --remote R        remote to push to (default origin)
+  --branch B        target branch (default robot-logs on the final repository); it never touches the code branch
+  --remote R        remote to push to (default origin = https://github.com/wjchoi777/limo-roboracer-final.git)
   --message TEXT    commit subject (default: host, date and the source commit)
   --token-env VAR   environment variable holding a GitHub token for a private https remote (default GITHUB_PAT);
                     unset = git's normal authentication (a configured helper, otherwise failure, never a prompt)

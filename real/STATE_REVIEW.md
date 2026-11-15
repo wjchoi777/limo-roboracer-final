@@ -23,8 +23,8 @@
 
 | 항목 | 값 |
 |---|---|
-| 원격 | `origin = https://github.com/wjchoi777/limo-roboracer-midterm.git`, **private**(API 404, PAT 필요) |
-| main | `d4354fe` = origin/main. 트리는 깨끗하게 복원됨 |
+| 원격 | `origin = https://github.com/wjchoi777/limo-roboracer-final.git`, **private**(API 404, PAT 필요) |
+| main | 기말 저장소(`limo-roboracer-final`) 의 main 은 real-v3 계보 `7667b24` 로 교체됨. 이전 저장소는 `midterm` 원격으로 남아 있고 수정하지 않는다(`real/MIGRATION.md`) |
 | real-v1 (branch, tag) | `e8f65cc` = origin/real-v1 = `refs/tags/real-v1^{}`. 같은 이름의 브랜치와 태그가 있어 `git` 이 "refname ambiguous" 경고를 낸다 |
 | 다른 태그 | `midterm-final`, `sim-v1`, `sim-v2`, `sim-v3-candidate`(f2d3082), `sim-v4-candidate`(8a94256) 모두 push 됨 |
 | 보존 브랜치 | `local-backup-1105`(건드리지 않음), `experiments-post-1601`(이번에 추가, push 됨) |
