@@ -26,7 +26,8 @@ TF_QOS = QoSProfile(depth=100, reliability=QoSReliabilityPolicy.RELIABLE,
 
 DEFAULTS = {
     'scan': {'range_stddev_m': 0.0, 'range_bias_m': 0.0, 'dropout_frac': 0.0,
-             'sector_dropout_deg': 0.0, 'rate_hz': 0.0, 'onset_s': 0.0},
+             'sector_dropout_deg': 0.0, 'rate_hz': 0.0, 'drop_every_n': 0.0,
+             'onset_s': 0.0},
     'odom': {'slip': 0.0, 'yaw_scale_err': 0.0, 'yaw_bias_rad_per_m': 0.0,
              'xy_walk_stddev_m': 0.0, 'yaw_walk_stddev_rad': 0.0, 'onset_s': 0.0},
     'cmd': {'delay_s': 0.0, 'jitter_s': 0.0},
@@ -74,6 +75,7 @@ class FaultInjector(Node):
         self.fault_pose = None
         self.dropped_scans = 0
         self.scans_in = 0
+        self.scan_seq = 0
         self.beams_dropped = 0
         self.beams_total = 0
         self.cmd_queue = []
@@ -108,6 +110,13 @@ class FaultInjector(Node):
     def on_scan(self, msg):
         self.scans_in += 1
         c = self.cfg['scan']
+        if self.active('scan') and c['drop_every_n'] >= 2.0:
+            # Decimating an 8 Hz stream can only divide it, so the honest knob
+            # is "drop one scan in every n" (n=3 -> 5.33 Hz, n=2 -> 4 Hz).
+            self.scan_seq += 1
+            if self.scan_seq % int(c['drop_every_n']) == 0:
+                self.dropped_scans += 1
+                return
         if self.active('scan') and c['rate_hz'] > 0.0:
             stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
             if self.scan_last is not None and stamp - self.scan_last < 1.0 / c['rate_hz'] - 1e-4:

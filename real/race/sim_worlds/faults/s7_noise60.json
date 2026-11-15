@@ -1,0 +1,8 @@
+{
+  "_name": "s7_noise60",
+  "scan": {
+    "range_stddev_m": 0.06,
+    "dropout_frac": 0.1,
+    "sector_dropout_deg": 20.0
+  }
+}

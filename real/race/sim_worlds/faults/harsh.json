@@ -4,8 +4,8 @@
     "range_stddev_m": 0.06,
     "dropout_frac": 0.1,
     "sector_dropout_deg": 20.0,
-    "rate_hz": 5.0,
-    "onset_s": 15.0
+    "onset_s": 15.0,
+    "drop_every_n": 3
   },
   "odom": {
     "slip": 0.08,

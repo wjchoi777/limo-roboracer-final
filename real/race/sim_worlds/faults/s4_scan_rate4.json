@@ -1,7 +1,0 @@
-{
-  "_name": "s4_scan_rate4",
-  "scan": {
-    "rate_hz": 4.0,
-    "onset_s": 15.0
-  }
-}

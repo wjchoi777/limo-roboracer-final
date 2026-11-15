@@ -1,0 +1,10 @@
+{
+  "_name": "o4_odom_mid",
+  "odom": {
+    "slip": 0.08,
+    "yaw_scale_err": 0.12,
+    "yaw_bias_rad_per_m": 0.004,
+    "xy_walk_stddev_m": 0.002,
+    "yaw_walk_stddev_rad": 0.001
+  }
+}

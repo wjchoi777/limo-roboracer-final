@@ -1,7 +1,0 @@
-{
-  "_name": "s3_scan_rate5",
-  "scan": {
-    "rate_hz": 5.0,
-    "onset_s": 15.0
-  }
-}
