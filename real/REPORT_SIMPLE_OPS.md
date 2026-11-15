@@ -227,6 +227,15 @@ Orin 환산(코어당 3~5배)은 **약 35~55 s** 다. 매핑 launch 는 Ctrl+C �
 
 `compileall` 대상에 `real/launch` 를 추가했고, 기존 `bash -n` 대상은 그대로다.
 
+## 9b. 도커 이미지
+
+| 항목 | 값 |
+|---|---|
+| 태그 | `wj7777/limo_race:real-v3.2` (= `:latest`) |
+| 다이제스트 | `sha256:3bcbf35ffb72320e0018d3fd8daa8a36c8a983feb5176b1f533c7c778572ae74` (arm64 매니페스트 `sha256:a9c804bc...`) |
+| 방법 | 이미지 내용이 바뀌지 않았으므로 `docker buildx imagetools create -t wj7777/limo_race:real-v3.2 wj7777/limo_race:latest` 로 **태그만 추가**(재빌드·재업로드 없음) |
+| 런북 pull 명령 | `docker pull wj7777/limo_race:real-v3.2` |
+
 ## 10. 판정
 
 **`real-v3.2` 로 태그한다.** 예선 연속 시나리오가 real-v3.1 과 같은 결과를 냈고(접촉 0, 5 s 이상 정지 0,
