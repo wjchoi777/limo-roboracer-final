@@ -13,14 +13,15 @@ run_robot.sh - create or re-enter the limo_race container on the real robot
 usage: run_robot.sh [--model LIMO1|PRO] [--image NAME] [--name NAME]
                     [--recreate] [--cmd "..."] [--help]
 
-  --model M     force the model instead of reading /proc/device-tree/model
+  --model M     container flavour (default PRO: no device mapping, topics only)
   --image NAME  image to run (default $IMAGE)
   --name NAME   container name (default $NAME)
   --recreate    remove an existing container of that name first
   --cmd "..."   run one command in the container instead of a shell
 
-LIMO1 (Jetson Nano): maps /dev/ttyTHS1, /dev/ttyUSB0 and /dev/bus/usb so that
-bringup can run inside the container.
+The default is PRO for every robot: bringup stays outside this container and we
+only share topics. Pass --model LIMO1 only when bringup must run inside this
+container; it then maps /dev/ttyTHS1, /dev/ttyUSB0 and /dev/bus/usb.
 PRO (Jetson Orin Nano): bringup is expected on the host, so this container only
 shares topics - it inherits the host ROS_DOMAIN_ID / RMW_IMPLEMENTATION over
 host networking and maps no serial device.
@@ -52,7 +53,7 @@ detect_model() {
   esac
 }
 
-[ -n "$MODEL" ] || MODEL="$(detect_model)"
+[ -n "$MODEL" ] || MODEL=PRO
 RAW_MODEL="$( [ -r /proc/device-tree/model ] && tr -d '\0' < /proc/device-tree/model || echo unknown )"
 
 echo "model=$MODEL hostname=$(hostname) device-tree=\"$RAW_MODEL\" image=$IMAGE container=$NAME"
