@@ -82,3 +82,23 @@ race:
   같은 값으로 전달되는 것.
 - `test_simple_ops.py` 의 설정 고정 시험에 `cmd_latency_s` 를 "기본값 0.0 인 새 키"로 명시했다
   (`light_stage` 와 같은 방식). 나머지 값은 여전히 `default_PRO.yaml` 과 값 단위로 같다.
+
+## 7. 스위치가 실제로 작동하는지 — 시뮬 직렬 2회
+
+표 2·3 은 `robust-v1`(설정 파일을 직접 고친 것)의 측정이다. **스위치 자체**가 그 설정을 만드는지
+`latency-opt-v1-sim` 브랜치(= 이 브랜치 + 오차 주입 하네스)에서 같은 날 직렬로 확인했다.
+명령 지연 250 ms + 지터 50 ms(`faults/c2_delay250.json`), 장애물 없는 Q1 3랩 요구, 다른 조건은 동일하다.
+
+| 항목 | `cmd_latency_s: 0.0` | `cmd_latency_s: 0.25` |
+|---|---|---|
+| 판정 | **실패 0랩**, 최대 정지 7.64 s | **통과 3랩** 45.45 / 44.62 / 47.70 |
+| 최대 정지 | 7.64 s | 1.08 s |
+| 접촉 | 0 | 0 |
+| `lookahead_gain_config` → `_effective` | 0.30 → 0.30 | **0.30 → 0.55** |
+| 기동 로그 | (없음) | `command latency 0.250 s is set: lookahead gain 0.30 -> 0.55 (lookahead 0.75 m at 1.00 m/s)` |
+
+`robust-v1` 의 250 ms 결과(0.20랩 실패 → 3랩 통과)와 같다. **숫자 하나가 같은 효과를 낸다.**
+
+증거: `logs/tmp/lat_d250_off`, `logs/tmp/lat_d250_on`, 설정 사본 `logs/tmp/session3/robot_lat025.yaml`.
+태그 `latency-opt-v1-candidate` 는 코드만 가리키고, 이 측정 기록은 브랜치 `latency-opt-v1` 에 있다
+(둘의 차이는 이 문서뿐이다).
