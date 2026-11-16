@@ -109,6 +109,8 @@ def t_5_one_config_has_the_same_values_as_real_v3_1():
     a.pop('description', None)
     b.pop('description', None)
     check('light_stage is the only new key', b.pop('light_stage', None), 2)
+    check('the C++ aligner ships off',
+          b['race']['obs2']['align'].pop('cpp', None), 0)
     diff = []
 
     def walk(x, y, p=''):

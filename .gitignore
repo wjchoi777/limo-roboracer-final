@@ -38,3 +38,6 @@ real/race/sim_worlds/generated_dyn/*.json
 
 # launch run logs
 logs/run_*/
+
+# compiled scan aligner: rebuild per platform with real/race/cpp/build.sh
+real/race/cpp/*.so

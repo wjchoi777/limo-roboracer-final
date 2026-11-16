@@ -3107,6 +3107,7 @@ def summarize(session, args, node):
         'relax_stats': dict(node.planner.relax_stats),
         'planner': getattr(node, 'planner_kind', 'offset'),
         'rejoin_rejects_total': getattr(node, 'rejoin_rejects_total', 0),
+        'align_backend': getattr(node.aligner, 'cpp_backend', 'python'),
         'reseed_events': getattr(node, 'reseed_events', 0),
         'vehicle_hold_events': getattr(node, 'vehicle_hold_events', 0),
         'wall_creep_events': getattr(node, 'wall_creep_events', 0),

@@ -10,6 +10,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import racelib as rl
+import scan_align_cpp as sac
 
 
 class ScanAligner:
@@ -28,8 +29,17 @@ class ScanAligner:
         self.quality_floor = float(a.get('quality_floor', 0.25))
         self.inside = rl.edt_m(~field.free, field.resolution,
                                max(2.0 * self.wall_band, 0.4))
+        self.cpp = bool(float(a.get('cpp', 0)))
+        self.cpp_backend, self.cpp_error = ('python', None)
+        self.cpp_clear = None
+        self.cpp_inside = None
+        if self.cpp:
+            self.cpp_backend, self.cpp_error = sac.status()
+            if self.cpp_backend == 'cpp':
+                self.cpp_clear = np.ascontiguousarray(field.clear, dtype=np.float64)
+                self.cpp_inside = np.ascontiguousarray(self.inside, dtype=np.float64)
         self.last = {'dx': 0.0, 'dy': 0.0, 'dyaw': 0.0, 'quality': 0.0,
-                     'points': 0, 'applied': False}
+                     'points': 0, 'applied': False, 'backend': self.cpp_backend}
 
     def _boundary_abs(self, x, y):
         h = self.field.shape[0]
@@ -44,20 +54,20 @@ class ScanAligner:
         ry = cy + s * (pts[:, 0] - cx) + c * (pts[:, 1] - cy) + dy
         return float(np.mean(np.minimum(self._boundary_abs(rx, ry), self.wall_band)))
 
-    def align(self, pts, origin_xy):
-        n = len(pts)
-        self.last = {'dx': 0.0, 'dy': 0.0, 'dyaw': 0.0, 'quality': 0.0,
-                     'points': 0, 'applied': False}
-        if not self.enable or n < self.min_points:
-            return 0.0, 0.0, 0.0, 0.0
-        clr0 = self._boundary_abs(pts[:, 0], pts[:, 1])
-        wall = np.where(clr0 < self.wall_band)[0]
-        if len(wall) < self.min_points:
-            return 0.0, 0.0, 0.0, 0.0
-        if len(wall) > self.max_points:
-            wall = wall[np.linspace(0, len(wall) - 1, self.max_points).astype(int)]
-        sel = pts[wall]
-        cx, cy = float(origin_xy[0]), float(origin_xy[1])
+    def search(self, sel, cx, cy):
+        if self.cpp_backend == 'cpp':
+            res = sac.search(sel, cx, cy, self.cpp_clear, self.cpp_inside,
+                             self.field.resolution, self.field.origin, self.wall_band,
+                             self.trans_range, self.rot_range, self.coarse_trans,
+                             self.coarse_rot, self.fine_steps)
+            if res is not None:
+                dx, dy, dyaw, cost, base = res
+                return cost, dx, dy, dyaw, base, 'cpp'
+            self.cpp_backend, self.cpp_error = 'python', 'call returned no result'
+        cost, dx, dy, dyaw, base = self.search_py(sel, cx, cy)
+        return cost, dx, dy, dyaw, base, 'python'
+
+    def search_py(self, sel, cx, cy):
         best = (self._cost(sel, 0.0, 0.0, 0.0, cx, cy), 0.0, 0.0, 0.0)
         base = best[0]
         tr, rr = self.trans_range, self.rot_range
@@ -82,12 +92,28 @@ class ScanAligner:
             rr, sr = sr, sr * 0.5
             if st < 0.004:
                 break
-        cost, dx, dy, dyaw = best
+        return best[0], best[1], best[2], best[3], base
+
+    def align(self, pts, origin_xy):
+        n = len(pts)
+        self.last = {'dx': 0.0, 'dy': 0.0, 'dyaw': 0.0, 'quality': 0.0,
+                     'points': 0, 'applied': False, 'backend': self.cpp_backend}
+        if not self.enable or n < self.min_points:
+            return 0.0, 0.0, 0.0, 0.0
+        clr0 = self._boundary_abs(pts[:, 0], pts[:, 1])
+        wall = np.where(clr0 < self.wall_band)[0]
+        if len(wall) < self.min_points:
+            return 0.0, 0.0, 0.0, 0.0
+        if len(wall) > self.max_points:
+            wall = wall[np.linspace(0, len(wall) - 1, self.max_points).astype(int)]
+        sel = pts[wall]
+        cx, cy = float(origin_xy[0]), float(origin_xy[1])
+        cost, dx, dy, dyaw, base, backend = self.search(sel, cx, cy)
         quality = 0.0 if base <= 1e-9 else max(0.0, 1.0 - cost / base)
         applied = quality >= self.quality_floor
         self.last = {'dx': dx, 'dy': dy, 'dyaw': dyaw, 'quality': quality,
                      'points': int(len(sel)), 'applied': bool(applied),
-                     'cost': cost, 'cost0': base}
+                     'cost': cost, 'cost0': base, 'backend': backend}
         if not applied:
             return 0.0, 0.0, 0.0, quality
         return dx, dy, dyaw, quality
