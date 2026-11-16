@@ -1,8 +1,23 @@
 # 실차 런북 — LIMO PRO, Roboracer 기말
 
-**실차 기준 태그: `real-v3.3`**  (이미지 `wj7777/limo_race:real-v3.3`)
+**실차 기준 태그: `real-v3.4`**  (이미지 `wj7777/limo_race:real-v3.4`)
 
-2026-11-16. 기준 소스는 `real-v3.3` 태그(저장소 `wjchoi777/limo-roboracer-final`)다.
+2026-11-16. 기준 소스는 `real-v3.4` 태그(저장소 `wjchoi777/limo-roboracer-final`)다.
+`real-v3.4` 는 `real-v3.3` 의 **주행 코드를 그대로 두고 조작만 단순화**한 것이다(검증은 `real/REPORT_REAL_V3_4.md`).
+
+**조작은 주행 launch 를 띄운 그 터미널에 단어를 치고 Enter 하는 것뿐이다.**
+
+| 하고 싶은 것 | 치는 단어 |
+|---|---|
+| 출발 | **`go`** |
+| 비상정지 | **`stop`** |
+| 비상정지 해제 | **`clear`** |
+| 위치 재설정 | **`pose`** |
+
+`출발 준비 완료` 가 찍히기 전에 친 `go` 는 기억해 두고 준비되면 출발한다. 모르는 입력은 무시하고 한 줄로 알려 준다.
+종료는 **Ctrl+C** 한 번이다(정지 명령을 보낸 뒤 끝난다). `/race/go`·`/race/estop`·`/race/repose` 토픽도
+그대로 받으므로 노트북 ssh 는 **예비 경로**로 남아 있다.
+
 `real-v3.3` 은 `real-v3.2` 에 **기본으로 꺼진 두 개의 스위치**를 더한 것이고, **꺼진 상태의 주행은 `real-v3.2` 와 같다**
 (검증은 `real/REPORT_REAL_V3_3.md`). 두 스위치는 실차에서 측정값이 기준을 넘었을 때만 켠다 — 2-A 절과 11절.
 
@@ -15,10 +30,10 @@
 무엇이 어떻게 바뀌었는지와 검증 결과는 `real/REPORT_SIMPLE_OPS.md`, 성능·설계 근거는 `real/FINAL_REPORT.md`,
 저장소 이전 경위는 `real/MIGRATION.md` 에 있다. 절차가 다르면 **이 문서를 따른다**.
 
-사람이 치는 명령은 세 가지 launch 와 네 줄의 `ros2 topic pub` 뿐이다. 래퍼 스크립트도, alias 도 쓰지 않는다.
+사람이 치는 명령은 세 가지 launch 와 네 개의 단어뿐이다. 래퍼 스크립트도, alias 도 쓰지 않는다.
 
-- **로봇 화면**(로봇에 붙은 모니터·키보드): 컨테이너에 들어가서 launch 를 띄운다.
-- **노트북**: ssh 로 로봇에 접속해 같은 컨테이너에 들어가서 출발·비상정지·해제·위치 재설정만 보낸다.
+- **로봇 화면**(로봇에 붙은 모니터·키보드): 컨테이너에 들어가서 launch 를 띄우고, **같은 터미널에서 조작한다.**
+- **노트북 ssh**: 예비 경로다. Wi-Fi 가 끊겨도 로봇 화면의 조작은 그대로 되므로 평소에는 쓰지 않는다.
 
 ---
 
@@ -28,17 +43,20 @@
 
 ```bash
 cd ~/Documents
-read -rs GITHUB_PAT
-GIT_TERMINAL_PROMPT=0 git clone --branch real-v3.3 --single-branch \
-  "https://wjchoi777:${GITHUB_PAT}@github.com/wjchoi777/limo-roboracer-final.git" limo-roboracer-final
-cd limo-roboracer-final && git remote set-url origin https://github.com/wjchoi777/limo-roboracer-final.git
-unset GITHUB_PAT && history -c
-docker pull wj7777/limo_race:real-v3.3
-docker run -d --name limo_race --network host --privileged --restart no \
+git clone --branch real-v3.4 https://github.com/wjchoi777/limo-roboracer-final.git
+cd limo-roboracer-final
+docker pull wj7777/limo_race:real-v3.4
+docker run -d --name limo_race --network host --privileged \
   -v /home/agilex:/home/agilex -w /home/agilex/Documents/limo-roboracer-final \
-  -e ROS_DOMAIN_ID=0 -e LIMO_MODEL=PRO wj7777/limo_race:real-v3.3 sleep infinity
+  -e LIMO_MODEL=PRO wj7777/limo_race:real-v3.4 sleep infinity
 docker exec -it limo_race bash
 ```
+
+`clone` 은 **사용자 이름과 비밀번호를 물어본다**: 사용자 이름은 `wjchoi777`, **비밀번호 칸에 토큰(PAT)을 붙여 넣는다.**
+입력은 화면에 보이지 않고 어디에도 저장되지 않는다(자격 증명 도우미를 쓰지 않는다).
+`-e LIMO_MODEL=PRO` 는 **빼지 않는다**: 코드가 기종을 `--model` → `LIMO_MODEL` → `/proc/device-tree/model` 순서로
+정하고(`real/diag/diaglib.py`), 컨테이너에서 device-tree 를 못 읽으면 주행 도구가 `SIM` 으로 떨어지는 대신
+**출발을 거부한다.** Orin 에서는 device-tree 만으로도 `PRO` 가 나오지만, 이 한 줄이 그 실패 경로를 없앤다.
 
 로봇 사용자 이름이 `agilex` 가 아니면 위 두 곳(`-v`, `-w`)의 `/home/agilex` 를 그 사용자의 홈으로 바꾼다
 (`echo $HOME` 으로 확인). 컨테이너 이름은 `limo_race` 로 고정이고, 로봇 화면과 노트북 ssh 가 **같은 이 컨테이너**에
@@ -60,7 +78,11 @@ ros2 launch real/launch/mapping.launch.py            # 한 바퀴 돌린 뒤 Ctr
 ros2 launch real/launch/race.launch.py               # 주행. 이 터미널은 그대로 둔다
 ```
 
-### 노트북에서 (ssh)
+주행 launch 를 띄운 터미널에 `출발 준비 완료` 가 찍히면 **`go` 를 치고 Enter** 한다.
+
+### 노트북에서 (ssh) — 예비 경로
+
+평소에는 쓰지 않는다. 로봇 화면을 쓸 수 없을 때만:
 
 ```bash
 ssh agilex@<로봇 IP>
@@ -81,40 +103,52 @@ source /opt/ros/humble/setup.bash && source real/race/tools/overlay.sh
 ros2 launch real/launch/race.launch.py
 ```
 
+그 다음은 **이 터미널에서** `출발 준비 완료` 를 보고 `go` 를 치면 된다.
+
 맵이 전날 것이고 트랙이 같다면 매핑은 다시 하지 않는다. 트랙이 바뀌었으면 `race` 대신
 `mapping.launch.py` 를 먼저 한 번 돌린다(0-A 와 같다).
 
-### 노트북 ssh (4줄, 필요한 것만)
+### 같은 터미널에서 조작 (단어 하나 + Enter)
+
+```
+go        출발
+stop      비상정지 (즉시 0, 출발 상태도 풀린다)
+clear     비상정지 해제 (해제만 한다. 차는 움직이지 않는다)
+pose      위치 재설정 (차를 들어 옮긴 뒤, 저장된 출발 위치로 AMCL 재시드)
+```
+
+- 기동할 때 이 네 단어가 **한 줄로** 찍힌다. 단어를 치면 `[조작] 보냈다: 출발 (/race/go)` 처럼 확인이 찍힌다.
+- 비상정지 뒤 재출발은 **`clear` → `go`** 두 단어다.
+- **`출발 준비 완료` 전에 친 `go` 는 기억해 둔다.** 준비되면 `먼저 받아 둔 출발 신호로 출발한다` 가 찍히고 출발한다.
+  그래서 launch 를 띄우고 바로 `go` 를 쳐 두어도 된다.
+- 모르는 입력은 **무시한다**: `[조작] 모르는 입력: ... — 무시했다` 한 줄이 찍히고 그 다음 단어는 정상 동작한다.
+  `go` 는 `g`·`start`, `stop` 은 `e`·`estop`, `clear` 는 `release`·`c`, `pose` 는 `repose`·`p` 로도 받는다.
+- 위치 재설정은 **차가 멈춰 있을 때만** 받는다(출발 대기 또는 비상정지 상태). 주행 중에 치면
+  `[위치 재설정] 거부: 주행 중에는 ...` 이 찍힌다 — 먼저 `stop` 을 친다. 주행 중 재시드는 위치가 튀어
+  유령 장애물과 긴 정지를 만든다(시뮬에서 확인).
+- `pose` 는 **저장된 출발 표시 위치**로 다시 심는다. 다른 자리에 놓았으면 부록 C 의
+  `set_initialpose.py --pose x,y,yaw` 를 쓴다.
+- 비상정지는 **터미널에 `estop ENGAGED` 와 `비상정지 1` 이 찍히는지 눈으로 확인한다.**
+- 종료는 **Ctrl+C 한 번**이다. 정지 명령(0, 0)을 보낸 뒤 세 노드가 차례로 끝난다.
+- 조작 입력이 어떤 이유로 죽어도 **주행과 안전 정지는 그대로다.** 그때는 한 줄로 알려 주고,
+  아래 ssh 예비 경로를 쓴다.
+
+### 노트북 ssh — 예비 경로 (평소에는 쓰지 않는다)
+
+로봇 화면을 쓸 수 없을 때만. 토픽은 그대로 살아 있다.
 
 ```bash
 ssh agilex@<로봇 IP>
 docker exec -it limo_race bash
 source /opt/ros/humble/setup.bash && source real/race/tools/overlay.sh
-
-# 출발 신호
-ros2 topic pub --once /race/go std_msgs/msg/Bool "{data: true}"
-
-# 비상정지 (즉시 0, 출발 상태도 풀린다)
-ros2 topic pub --once /race/estop std_msgs/msg/Bool "{data: true}"
-
-# 비상정지 해제 (해제만 한다. 차는 움직이지 않는다)
-ros2 topic pub --once /race/estop std_msgs/msg/Bool "{data: false}"
-
-# 위치 재설정 (차를 들어 옮긴 뒤, 저장된 출발 위치로 AMCL 재시드)
-ros2 topic pub --once /race/repose std_msgs/msg/Bool "{data: true}"
+ros2 topic pub --once /race/go std_msgs/msg/Bool "{data: true}"      # 출발
+ros2 topic pub --once /race/estop std_msgs/msg/Bool "{data: true}"   # 비상정지
+ros2 topic pub --once /race/estop std_msgs/msg/Bool "{data: false}"  # 해제
+ros2 topic pub --once /race/repose std_msgs/msg/Bool "{data: true}"  # 위치 재설정
 ```
 
-- 비상정지 뒤 재출발은 **해제 → 출발** 두 줄이다.
-- 위치 재설정은 **차가 멈춰 있을 때만** 받는다(출발 대기 또는 비상정지 상태). 주행 중에 보내면
-  `[위치 재설정] 거부: 주행 중에는 ...` 이 찍힌다 — 먼저 비상정지를 보낸다. 주행 중 재시드는 위치가 튀어
-  유령 장애물과 긴 정지를 만든다(시뮬에서 확인).
-- 위치 재설정 한 줄은 **저장된 출발 표시 위치**로 다시 심는다. 다른 자리에 놓았으면 부록 C 의
-  `set_initialpose.py --pose x,y,yaw` 를 쓴다.
-- `--once` 는 구독자가 붙을 때까지 기다린 뒤 발행하고 0.1 s 더 살아 있다가 끝난다. 그래서 `racectl.py` 에서 고친
-  "발행 직후 노드 파괴로 메시지 유실" 문제가 이 방식에는 없다(시뮬에서 estop·해제·출발·재설정 각각 확인했다,
-  `real/REPORT_SIMPLE_OPS.md` 4절). 그래도 비상정지는 **로봇 화면 터미널에 `비상정지 1` 이 찍히는지 눈으로 확인한다.**
-- 한 번 보낸 뒤 반응이 없으면 같은 줄을 한 번 더 보낸다. 그래도 없으면 `ros2 topic list` 로 `/race/go` 가 보이는지,
-  `ROS_DOMAIN_ID` 가 같은지 본다.
+반응이 없으면 같은 줄을 한 번 더 보낸다. 그래도 없으면 `ros2 topic list` 로 `/race/go` 가 보이는지,
+`ROS_DOMAIN_ID` 가 같은지 본다.
 
 ---
 
@@ -122,6 +156,8 @@ ros2 topic pub --once /race/repose std_msgs/msg/Bool "{data: true}"
 
 `ros2 launch real/launch/race.launch.py` 한 줄이 다음을 순서대로 한다.
 
+0. 그 터미널의 **조작 입력을 받기 시작한다**(`go`·`stop`·`clear`·`pose`). 기동 줄에 네 단어가 한 줄로 찍힌다.
+   단어는 기존 `/race/go`·`/race/estop`·`/race/repose` 토픽으로 그대로 나가므로 노드들은 무엇이 보냈는지 구분하지 않는다.
 1. `real/config/robot.yaml` 을 읽는다(설정 파일은 이 하나다). `light_stage` 가 3이면 그 사본을 만들어 쓴다.
 2. 맵과 전역 경로(`real/race/maps/track/`)가 있는지 보고, 없으면 **매핑을 먼저 하라고 화면에 안내하고 끝낸다.**
 3. `map_server` + `amcl` + `lifecycle_manager` 를 띄우고 **저장된 출발 위치(`start_pose.yaml`)로 자동 시드**한다.
@@ -129,7 +165,8 @@ ros2 topic pub --once /race/repose std_msgs/msg/Bool "{data: true}"
 5. 주행 노드가 먼저 **위치추정 수렴**을 기다린다. 화면에 `위치추정 수렴 대기 N s: /amcl_pose ...` 가 1 초마다 찍히고,
    공분산이 한계 안에서 1.5 s 이상 유지되면 자가 점검(SELF CHECK)을 찍고 **출발 준비 완료** 를 띄운다.
    - 수렴하기 전에는 "출발 준비 완료" 가 나오지 않는다. 45 s 안에 수렴하지 않으면 사유와 다음 행동을 찍고 끝낸다.
-   - **출발 신호를 먼저 보내 두어도 된다.** 수렴 전에 도착한 출발 신호는 기억해 두고 수렴 직후 자동으로 출발한다
+   - **`go` 를 먼저 쳐 두어도 된다.** 주행 노드가 뜨기 전에 친 `go` 는 조작 입력이 들고 있다가 노드가 뜨면 보내고,
+     수렴 전에 도착한 출발 신호는 노드가 기억해 두고 수렴 직후 자동으로 출발한다
      (비상정지가 걸려 있으면 출발하지 않는다).
 6. 터미널에는 2 초마다 한 줄씩 상태가 찍힌다:
    `[상태] 주행 | 랩 2 | 비상정지 0 | 출발 1 | 명령 1.00,0.18 | 위치 8.302,1.246,1.578 | 경과 13.0 s`
@@ -149,6 +186,7 @@ ros2 topic pub --once /race/repose std_msgs/msg/Bool "{data: true}"
 | `timeout:=<초>` | 전체 상한 | 기본 5400 s 로 충분하다 |
 
 끝낼 때는 그 터미널에서 **Ctrl+C 한 번**. 주행 노드가 0 을 발행하고 AMCL 까지 같이 내려간다.
+조작 입력은 이 launch 과정 안에서 돌고, **죽어도 주행 노드와 안전 정지에는 영향이 없다**(그때는 ssh 예비 경로를 쓴다).
 
 ---
 
@@ -193,7 +231,8 @@ ros2 launch real/launch/checkup.launch.py
 | 3 | 휠 오돔 드리프트 | 슬립 4% | 슬립 8% + 요 12% 에서 정적 절반 실패 |
 | 4 | 스캔 주기 | 5.33 Hz | 4 Hz 에서 기동 거부 |
 
-네 항목 모두 **로봇 화면의 컨테이너 셸**에서 친다(노트북 ssh 로 같은 컨테이너에 들어가서 해도 된다).
+네 항목 모두 **로봇 화면의 컨테이너 셸**에서 친다. 주행 launch 를 쓰는 3·4번은 **그 launch 터미널에서**
+`go`·`stop` 을 치면 된다(0-B 의 네 단어).
 
 ### 2-A-1. 명령 지연 측정 (바퀴 띄우고, 가장 먼저)
 
@@ -238,19 +277,11 @@ bash real/diag/jetson_load.sh ~/load.csv 60 2
 거리 잡음은 **없는 장애물**을 만들고, 그것이 계획을 막아 끼임으로 이어진다(2순위 위험).
 장애물 검출은 `go` 뒤에만 돌기 때문에 **세워 두고는 측정이 안 된다.** 속도 상한을 0.1 m/s 로 묶고 30 초 기어가게 해서 본다(약 3 m).
 
-로봇 화면:
-
 ```bash
 ros2 launch real/launch/race.launch.py speed_cap:=0.1 timeout:=60
 ```
 
-노트북 ssh:
-
-```bash
-ros2 topic pub --once /race/go std_msgs/msg/Bool "{data: true}"
-# 30 초 뒤
-ros2 topic pub --once /race/estop std_msgs/msg/Bool "{data: true}"
-```
+같은 터미널에서 `출발 준비 완료` 뒤에 `go`, **30 초 뒤에 `stop`** 을 친다.
 
 | 보는 값 | 통과 | 실패일 때 |
 |---|---|---|
@@ -272,19 +303,11 @@ ros2 topic pub --once /race/estop std_msgs/msg/Bool "{data: true}"
 오돔 드리프트는 벽을 지우지 못하게 만들고, 그 벽 조각이 다시 유령 장애물이 된다(3순위 위험).
 2-A-3 에 이어서 **같은 빈 트랙을 1랩** 돈다. 출발선 바닥에 마크를 먼저 붙인다.
 
-로봇 화면:
-
 ```bash
 ros2 launch real/launch/race.launch.py timeout:=180
 ```
 
-노트북 ssh:
-
-```bash
-ros2 topic pub --once /race/go std_msgs/msg/Bool "{data: true}"
-# 1랩 뒤
-ros2 topic pub --once /race/estop std_msgs/msg/Bool "{data: true}"
-```
+같은 터미널에서 `출발 준비 완료` 뒤에 `go`, **1랩 뒤에 `stop`** 을 친다.
 
 판정은 `logs/run_*/race_node_real.json`(요약은 같은 폴더의 `.md`)으로 한다.
 실차에서 `loc_err_*` 는 `/odom` 기준이라 참값이 아니다 — **마크·정렬·재시드**로 본다.
@@ -376,8 +399,10 @@ light_stage: 2         # 계산량 단계. 2 = 기본, 3 = CPU 가 모자랄 때
 
 ## 5. Wi-Fi 가 끊겼을 때 — 리모컨 백업 절차
 
-ssh 가 끊기면 **비상정지 명령도 보낼 수 없다.** 노드는 로봇 안에서 계속 돈다.
+**`real-v3.4` 부터 조작은 로봇 화면의 launch 터미널에서 하므로 Wi-Fi 가 끊겨도 `stop` 은 그대로 된다.**
+로봇 화면까지 쓸 수 없을 때(화면이 없다, 차가 멀다)만 아래 리모컨 절차를 쓴다. 노드는 로봇 안에서 계속 돈다.
 
+0. 로봇 화면에 손이 닿으면 **그 터미널에 `stop` 을 치는 것이 가장 빠르다.**
 1. **LIMO 리모컨으로 수동(원격 조종) 모드로 전환한다.** 리모컨은 ROS 를 거치지 않고 차 펌웨어가 직접 처리하므로
    Wi-Fi 와 무관하게 듣는다. 전환하면 드라이버가 `/cmd_vel` 을 무시하고 차가 선다.
 2. 차를 세운 뒤 로봇 화면 터미널에서 Ctrl+C 로 주행 launch 를 끝낸다.
@@ -390,7 +415,7 @@ ssh 가 끊기면 **비상정지 명령도 보낼 수 없다.** 노드는 로봇
 |---|---|---|
 | 리모컨 수동 전환 시 자율주행 명령이 **즉시 무시**되는지 | 바퀴를 띄우고 `timeout 20 ros2 topic pub --rate 10 /cmd_vel geometry_msgs/msg/Twist '{linear: {x: 0.2}}'` 로 바퀴를 돌리면서 리모컨을 수동으로 전환 | 바퀴가 멎는다. 멎기까지 시간을 적는다 |
 | 킬 스위치 검사를 **리모컨으로** 할 수 있는지 | 위와 같은 상태에서 심사자 앞에서 전환 → 멎음 → Ackermann 복귀 | 멎고, 복귀 뒤 2절 재점검으로 정상 복구 |
-| 소프트 비상정지 | 0.3 m/s 주행 중 `/race/estop {data: true}` | 즉시 `명령 0.00,0.00`, `비상정지 1`, 해제해도 출발 신호 전까지 안 움직임 |
+| 소프트 비상정지 | 0.3 m/s 주행 중 launch 터미널에 `stop` | 즉시 `명령 0.00,0.00`, `비상정지 1`, `clear` 해도 `go` 전까지 안 움직임 |
 
 `/limo_status` 가 있는 로봇이면 모드가 바뀌는 순간 주행 노드가 1 s 안에 `wrong_motion_mode` 로 0 을 유지한다.
 토픽이 없는 로봇에서는 **리모컨 전환이 하드웨어 킬 스위치의 유일한 근거**이므로 위 항목을 반드시 측정해 적는다.
@@ -483,12 +508,13 @@ x86 에서 주행 노드는 코어 하나를 꽉 채우고, Orin 코어는 3~5�
 |---|---|---|
 | 바퀴 띄우고 처음 점검 | `ros2 launch real/launch/checkup.launch.py` | 요약 PASS |
 | 리모컨 수동 전환 | 5절 | 바퀴 멎음, 시간 기록 |
-| 소프트 비상정지 | `/race/estop {data: true}` → 해제 → 출발 | 즉시 0, 해제 후 출발 신호 전까지 정지 |
+| 소프트 비상정지 | launch 터미널에 `stop` → `clear` → `go` | 즉시 0, 해제 후 `go` 전까지 정지 |
 | 맵·경로 | `ros2 launch real/launch/mapping.launch.py` | 폐합 < 0.2 m, 경로 PASS |
 | 자가 점검 | 주행 launch 의 SELF CHECK | 전부 ok (또는 WARN 만) |
-| 위치 재설정 | `/race/repose {data: true}` | `PASS`, seed 오차 < 0.3 m |
+| 위치 재설정 | launch 터미널에 `pose` | `PASS`, seed 오차 < 0.3 m |
 | 계산량 | 8절 | `plan_age_max` < 1.0 s, `plan_stale` 없음 |
 | 두 스위치 상태 | `race_node_real.json` 의 `cmd_latency_s`·`lookahead_gain_effective`·`align_backend` | 켠 것만 켜져 있다(11절) |
+| 조작 네 단어 | 기동 줄에 찍힌 `조작: 출발 go / ...` 를 보고 `go`·`stop`·`clear`·`pose` 각각 한 번 | 각 단어에 `[조작] 보냈다: ...` 가 찍힌다 |
 | 외부 타이머 | 스톱워치 + 영상 | 노드 랩타임과 함께 기록 |
 | 로그 올리기 | 부록 D | `pushed robot-logs` |
 | 토큰 정리 | 부록 D | 토큰 흔적 0 |
@@ -606,6 +632,7 @@ ros2 launch limo_race checkup.launch.py
 | 파일 | 역할 |
 |---|---|
 | `real/launch/race.launch.py`, `real/launch/limo_ops.py` | 실행 조립, 실패 안내, `light_stage` 처리 |
+| `real/launch/console.py` | 터미널 조작: 단어를 읽어 `/race/go`·`/race/estop`·`/race/repose` 로 보낸다 |
 | `real/config/robot.yaml` | 설정(이 하나만 읽는다) |
 | `real/race/localization/launch_amcl.py` | `map_server` + `amcl` + `lifecycle_manager`, 출발 위치 자동 시드 |
 | `real/race/race_node_real.py` | 주행 노드(`--mode unified`) |
@@ -649,8 +676,8 @@ python3 real/race/tools/set_initialpose.py --config real/config/robot.yaml --map
 bash real/race/tools/session.sh stop race
 ```
 
-`racectl.py go` 는 한 줄로 estop 해제까지 같이 한다. 시험 당일의 기본 절차는 launch + `ros2 topic pub` 이고,
-이 경로는 대비책이다. 주행 노드를 직접 띄우면 `--manual-mode-confirmed`·`--planner offset` 같은 인자도 줄 수 있다.
+`racectl.py go` 는 한 줄로 estop 해제까지 같이 한다. 시험 당일의 기본 절차는 launch 터미널의 네 단어이고,
+이 경로는 대비책이다. 주행 노드를 직접 띄우면 그 터미널의 stdin 을 노드가 직접 읽는다(`go`·`e`·`q`). 주행 노드를 직접 띄우면 `--manual-mode-confirmed`·`--planner offset` 같은 인자도 줄 수 있다.
 
 ## 부록 D. 로그 올리기와 토큰 정리 (회차 끝에)
 
@@ -667,11 +694,13 @@ unset GITHUB_PAT && history -c && history -w
 
 ```bash
 git fetch --tags origin
+git checkout real-v3.3     # 터미널 조작 전(출발·정지를 ssh 의 ros2 topic pub 으로 보낸다)
 git checkout real-v3.2     # 두 스위치가 없던 판(주행은 real-v3.3 꺼짐과 같다)
 git checkout real-v3.1     # 실행 방식 단순화 전(세션 스크립트 방식)
 git describe --tags
 ```
 
+`real-v3.4` 의 주행 코드는 `real-v3.3` 과 같다(바뀐 것은 조작 입력과 안내 문구뿐이다).
 `real-v3.3` 의 두 스위치를 끈 주행은 `real-v3.2` 와 같으므로, 되돌리기보다 **스위치를 `0` 으로 되돌리는 것이 먼저다**
 (11절). `real-v3.2` 로 내려가면 지연 측정 도구(`--latency-only`)와 C++ 정렬이 함께 없어지고,
 지연이 크게 측정되면 `race.control.lookahead_gain` 을 0.3 → 0.55 로 직접 고쳐야 한다.

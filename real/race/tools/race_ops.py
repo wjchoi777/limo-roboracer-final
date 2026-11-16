@@ -45,8 +45,7 @@ def repose_allowed(state):
     if state.get('estop') == '1':
         return True, '비상정지 상태'
     if state.get('started') == '1':
-        return False, ('주행 중에는 위치 재설정을 받지 않는다. 먼저 비상정지를 보낸다: '
-                       'ros2 topic pub --once /race/estop std_msgs/msg/Bool "{data: true}"')
+        return False, '주행 중에는 위치 재설정을 받지 않는다. 먼저 stop 을 치고 비상정지를 건다'
     return True, '출발 대기 상태'
 
 
@@ -94,13 +93,9 @@ class Ops(Node):
                    st.get('cmd', '?'), st.get('pose', '?'), st.get('run_s', '?')))
         print(line, flush=True)
         if st.get('state') == 'wait' and st.get('started') == '0':
-            print('       출발 신호: ros2 topic pub --once /race/go std_msgs/msg/Bool "{data: true}"',
-                  flush=True)
+            print('       출발: launch 터미널에 go 를 치고 Enter', flush=True)
         if st.get('estop') == '1':
-            print('       비상정지 걸림. 해제: '
-                  'ros2 topic pub --once /race/estop std_msgs/msg/Bool "{data: false}"', flush=True)
-            print('       해제한 뒤 출발을 다시 보낸다: '
-                  'ros2 topic pub --once /race/go std_msgs/msg/Bool "{data: true}"', flush=True)
+            print('       비상정지 걸림. 해제: launch 터미널에 clear, 그 다음 go', flush=True)
 
     def heartbeat(self):
         if self.seen_state or time.time() - self.t0 < 20.0:
@@ -128,8 +123,7 @@ class Ops(Node):
             for line in (res.stdout + res.stderr).splitlines():
                 print('       %s' % line, flush=True)
             if res.returncode == 0:
-                print('[위치 재설정] PASS — 출발: '
-                      'ros2 topic pub --once /race/go std_msgs/msg/Bool "{data: true}"', flush=True)
+                print('[위치 재설정] PASS — 출발: launch 터미널에 go', flush=True)
             else:
                 print('[위치 재설정] 실패 또는 경고 (exit %d). 차를 표시 위치에 다시 맞추고 '
                       '같은 명령을 한 번 더 보낸다.' % res.returncode, flush=True)
@@ -152,16 +146,13 @@ def main():
         repose_cmd += ['--sim', '--yes']
     bar = '=' * 72
     print(bar, flush=True)
-    print('  노트북 ssh 터미널에서 보내는 명령 (세 줄)', flush=True)
-    print('  출발      : ros2 topic pub --once /race/go std_msgs/msg/Bool "{data: true}"',
+    print('  조작은 launch 터미널에 단어를 치고 Enter 한다', flush=True)
+    print('  출발 go / 비상정지 stop / 해제 clear / 위치 재설정 pose', flush=True)
+    print('  비상정지를 걸었으면 clear 로 해제한 뒤 go 를 다시 친다.', flush=True)
+    print('  노트북 ssh 예비: ros2 topic pub --once /race/go std_msgs/msg/Bool "{data: true}"',
           flush=True)
-    print('  비상정지  : ros2 topic pub --once /race/estop std_msgs/msg/Bool "{data: true}"',
+    print('                  /race/estop true·false, /race/repose true 도 그대로 받는다.',
           flush=True)
-    print('  해제      : ros2 topic pub --once /race/estop std_msgs/msg/Bool "{data: false}"',
-          flush=True)
-    print('  위치 재설정: ros2 topic pub --once /race/repose std_msgs/msg/Bool "{data: true}"',
-          flush=True)
-    print('  비상정지를 걸었으면 해제한 뒤 출발을 다시 보낸다.', flush=True)
     print(bar, flush=True)
     rclpy.init(signal_handler_options=rclpy.signals.SignalHandlerOptions.NO)
     diaglib.interrupt_on_signals()

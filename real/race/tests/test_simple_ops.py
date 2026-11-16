@@ -40,7 +40,7 @@ def t_1_repose_is_refused_while_driving():
     ops = load_ops()
     allowed, why = ops.repose_allowed({'state': 'run', 'started': '1', 'estop': '0'})
     check('driving: repose refused', allowed, False)
-    check('driving: the reason names the estop command', '/race/estop' in why, True)
+    check('driving: the reason names the estop word', 'stop' in why, True)
     allowed, _ = ops.repose_allowed({'state': 'estop', 'started': '0', 'estop': '1'})
     check('estop engaged: repose allowed', allowed, True)
     allowed, _ = ops.repose_allowed({'state': 'wait', 'started': '0', 'estop': '0'})

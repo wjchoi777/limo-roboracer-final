@@ -1008,7 +1008,7 @@ class RaceNodeReal(Node):
             out = Twist()
             self.cmd_pub.publish(out)
             self.last_cmd = (0.0, 0.0)
-        self.log('estop %s from %s; type go after release to restart'
+        self.log('estop %s from %s; clear 로 해제한 뒤 go 를 다시 친다'
                  % ('ENGAGED' if want else 'released', source))
 
     def on_estop(self, msg):
@@ -1842,8 +1842,8 @@ class RaceNodeReal(Node):
                 self.started = True
                 print('  출발 준비 완료 — 먼저 받아 둔 출발 신호로 출발한다')
             else:
-                print('  출발 준비 완료.  type  go  then Enter to start.  '
-                      'e = estop toggle,  q = quit')
+                print('  출발 준비 완료 — launch 터미널에 go 를 치고 Enter. '
+                      '비상정지 stop, 해제 clear, 위치 재설정 pose')
             print('')
             sys.stdout.flush()
             return

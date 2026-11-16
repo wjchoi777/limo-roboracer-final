@@ -3,6 +3,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import console as rc
 import limo_ops as lo
 
 from launch import LaunchDescription
@@ -106,14 +107,14 @@ def setup(context, *a, **k):
         return [LogInfo(msg=lo.banner(msg)),
                 EmitEvent(event=Shutdown(reason='race node exited'))]
 
+    rc.start()
     return [LogInfo(msg=lo.banner([
         '주행 launch — 맵 %s, 설정 %s' % (map_name, os.path.basename(run_cfg)),
-        '이 터미널은 로봇 화면에서 그대로 둔다. 출발·비상정지·위치 재설정은 노트북 ssh 에서 보낸다.',
-        '출발      : ros2 topic pub --once /race/go std_msgs/msg/Bool "{data: true}"',
-        '비상정지  : ros2 topic pub --once /race/estop std_msgs/msg/Bool "{data: true}"',
-        '해제      : ros2 topic pub --once /race/estop std_msgs/msg/Bool "{data: false}"',
-        '위치 재설정: ros2 topic pub --once /race/repose std_msgs/msg/Bool "{data: true}"',
-        '비상정지를 걸었으면 해제한 뒤 출발을 다시 보낸다.'])),
+        rc.HELP,
+        '준비 완료 전에 친 go 는 기억해 두고 준비되면 출발한다.',
+        '비상정지를 걸었으면 clear 로 해제한 뒤 go 를 다시 친다.',
+        '노트북 ssh 예비: ros2 topic pub --once /race/go std_msgs/msg/Bool "{data: true}"',
+        '                (estop 은 /race/estop true·false, 위치 재설정은 /race/repose true)'])),
         amcl,
         RegisterEventHandler(OnProcessIO(target_action=amcl, on_stdout=on_amcl_io)),
         RegisterEventHandler(OnProcessExit(target_action=amcl, on_exit=on_amcl_exit)),
