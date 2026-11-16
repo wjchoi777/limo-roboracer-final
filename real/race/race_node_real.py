@@ -158,6 +158,24 @@ def reverse_steer(obstacle_side, rev_kappa):
     return kappa, curv, yaw
 
 
+LATENCY_GATE_S = 0.15
+LATENCY_LOOKAHEAD_GAIN = 0.55
+LATENCY_VERIFIED_MAX_S = 0.25
+
+
+def latency_lookahead_gain(gain, latency_s):
+    if latency_s is None or latency_s <= LATENCY_GATE_S:
+        return gain
+    return max(gain, LATENCY_LOOKAHEAD_GAIN)
+
+
+def control_config(ctl, latency_s):
+    out = dict(ctl)
+    out['lookahead_gain'] = latency_lookahead_gain(
+        float(out.get('lookahead_gain', 0.30)), latency_s)
+    return out
+
+
 def reverse_allowed(mode, cli_flag):
     if not cli_flag:
         return False
@@ -487,6 +505,9 @@ class RaceNodeReal(Node):
         topics = cfg.get('topics', {})
         rc = cfg.get('race', {})
         ctl = rc.get('control', {})
+        self.cmd_latency_s = max(0.0, float(ctl.get('cmd_latency_s', 0.0)))
+        self.ld_gain_config = float(ctl.get('lookahead_gain', 0.30))
+        ctl = control_config(ctl, self.cmd_latency_s)
         tfc = rc.get('tf', {})
         self.ocfg = rc.get('obstacles', {})
         self.sck = rc.get('selfcheck', {})
@@ -501,6 +522,16 @@ class RaceNodeReal(Node):
         self.rate_hz = float(ctl.get('rate_hz', 30.0))
         self.ld_base = float(ctl.get('lookahead_base', 0.20))
         self.ld_gain = float(ctl.get('lookahead_gain', 0.30))
+        if self.ld_gain > self.ld_gain_config:
+            print('command latency %.3f s is set: lookahead gain %.2f -> %.2f '
+                  '(lookahead %.2f m at %.2f m/s)'
+                  % (self.cmd_latency_s, self.ld_gain_config, self.ld_gain,
+                     self.ld_base + self.ld_gain * self.speed_max, self.speed_max),
+                  flush=True)
+            if self.cmd_latency_s > LATENCY_VERIFIED_MAX_S:
+                print('WARNING: %.3f s is past the verified %.2f s; lower '
+                      'limits.speed_max_mps as well'
+                      % (self.cmd_latency_s, LATENCY_VERIFIED_MAX_S), flush=True)
         self.kappa_max = float(ctl.get('kappa_max', 2.0))
         self.kappa_rate = float(ctl.get('kappa_rate_limit', 5.0))
         self.lat_i_gain = float(ctl.get('lat_i_gain', 0.08))
@@ -3073,6 +3104,9 @@ def summarize(session, args, node):
         'detect_pairs': node.detect_pairs,
         'kappa_gate_rejects': getattr(node.planner, 'kappa_reject', 0),
         'kappa_gate_enabled': bool(getattr(node.planner, 'kappa_gate', False)),
+        'cmd_latency_s': node.cmd_latency_s,
+        'lookahead_gain_effective': node.ld_gain,
+        'lookahead_gain_config': node.ld_gain_config,
         'lookahead_floor_enabled': bool(node.ld_floor_enable),
         'lookahead_floor_m': node.ld_floor,
         'reverse_count': len(node.reverse_events),
