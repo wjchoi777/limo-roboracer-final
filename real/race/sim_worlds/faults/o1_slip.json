@@ -1,0 +1,7 @@
+{
+  "_name": "o1_slip",
+  "odom": {
+    "slip": 0.08,
+    "xy_walk_stddev_m": 0.002
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "_name": "s4_scan_4hz",
+  "scan": {
+    "drop_every_n": 2,
+    "onset_s": 15.0
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "_name": "s2_beam_loss",
+  "scan": {
+    "dropout_frac": 0.15,
+    "sector_dropout_deg": 20.0
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "_name": "s1_scan_noise",
+  "scan": {
+    "range_stddev_m": 0.05
+  }
+}

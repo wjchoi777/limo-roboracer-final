@@ -1,0 +1,7 @@
+{
+  "_name": "c2_delay250",
+  "cmd": {
+    "delay_s": 0.25,
+    "jitter_s": 0.05
+  }
+}

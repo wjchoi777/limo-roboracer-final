@@ -1,0 +1,7 @@
+{
+  "_name": "s3_scan_533hz",
+  "scan": {
+    "drop_every_n": 3,
+    "onset_s": 15.0
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "_name": "o2_corner_yaw",
+  "odom": {
+    "yaw_scale_err": 0.12,
+    "yaw_bias_rad_per_m": 0.004
+  }
+}
