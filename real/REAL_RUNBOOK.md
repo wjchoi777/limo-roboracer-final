@@ -1,8 +1,16 @@
 # 실차 런북 — LIMO PRO, Roboracer 기말
 
-**실차 기준 태그: `real-v3.2`**  (이미지 `wj7777/limo_race:real-v3.2`)
+**실차 기준 태그: `real-v3.3`**  (이미지 `wj7777/limo_race:real-v3.3`)
 
-2026-11-15. 기준 소스는 `real-v3.2` 태그(저장소 `wjchoi777/limo-roboracer-final`)다.
+2026-11-16. 기준 소스는 `real-v3.3` 태그(저장소 `wjchoi777/limo-roboracer-final`)다.
+`real-v3.3` 은 `real-v3.2` 에 **기본으로 꺼진 두 개의 스위치**를 더한 것이고, **꺼진 상태의 주행은 `real-v3.2` 와 같다**
+(검증은 `real/REPORT_REAL_V3_3.md`). 두 스위치는 실차에서 측정값이 기준을 넘었을 때만 켠다 — 2-A 절과 11절.
+
+| 스위치 | `robot.yaml` 키 | 기본값 | 켜는 조건 |
+|---|---|---|---|
+| 명령 지연 보상 | `race.control.cmd_latency_s` | `0.0` (꺼짐) | 측정된 명령 지연이 **0.15 s 초과** |
+| C++ 정렬 | `race.obs2.align.cpp` | `0` (파이썬) | Orin 에서 `plan_age_max` **0.8 s 초과** 또는 `scan_ms_max` 가 큼 |
+
 `real-v3.2` 는 `real-v3.1`(주행 모드 통합 + 경량화 1·2단계 기본값)의 **주행 코드와 설정값을 그대로 두고 실행 방식만 단순화**한 것이다.
 무엇이 어떻게 바뀌었는지와 검증 결과는 `real/REPORT_SIMPLE_OPS.md`, 성능·설계 근거는 `real/FINAL_REPORT.md`,
 저장소 이전 경위는 `real/MIGRATION.md` 에 있다. 절차가 다르면 **이 문서를 따른다**.
@@ -21,14 +29,14 @@
 ```bash
 cd ~/Documents
 read -rs GITHUB_PAT
-GIT_TERMINAL_PROMPT=0 git clone --branch real-v3.2 --single-branch \
+GIT_TERMINAL_PROMPT=0 git clone --branch real-v3.3 --single-branch \
   "https://wjchoi777:${GITHUB_PAT}@github.com/wjchoi777/limo-roboracer-final.git" limo-roboracer-final
 cd limo-roboracer-final && git remote set-url origin https://github.com/wjchoi777/limo-roboracer-final.git
 unset GITHUB_PAT && history -c
-docker pull wj7777/limo_race:real-v3.2
+docker pull wj7777/limo_race:real-v3.3
 docker run -d --name limo_race --network host --privileged --restart no \
   -v /home/agilex:/home/agilex -w /home/agilex/Documents/limo-roboracer-final \
-  -e ROS_DOMAIN_ID=0 -e LIMO_MODEL=PRO wj7777/limo_race:real-v3.2 sleep infinity
+  -e ROS_DOMAIN_ID=0 -e LIMO_MODEL=PRO wj7777/limo_race:real-v3.3 sleep infinity
 docker exec -it limo_race bash
 ```
 
@@ -172,6 +180,140 @@ ros2 launch real/launch/checkup.launch.py
 
 ---
 
+## 2-A. 실차 1회차 — 첫 바닥 주행 전후에 하는 네 가지 (처음 한 번만)
+
+근거는 시뮬 스트레스 시험(`real/STRESS_REPORT.md`, 주행 60회, 접촉 0, 실패는 전부 "끼여서 5 s 이상 정지")이다.
+시뮬이 측정한 한계 안에 실차가 들어오는지를 보는 절차다. **2절의 처음 점검이 PASS 한 뒤에 하고**, 순서는 1 → 2 → 3 → 4 다
+(1·2 는 바퀴를 띄운 채, 3·4 는 바닥에서). **측정 전에는 `real/config/robot.yaml` 을 바꾸지 않는다.**
+
+| 순위 | 위험 | 시뮬에서 무해 | 무너지는 값 |
+|---|---|---|---|
+| 1 | 명령 지연 | 0.16 s | 0.20 s 부터 붕괴, 0.25 s 완전 실패 |
+| 2 | 라이다 거리 잡음 → 유령 장애물 | σ 0.04 m | σ 0.06 m 에서 정적 world 전멸 |
+| 3 | 휠 오돔 드리프트 | 슬립 4% | 슬립 8% + 요 12% 에서 정적 절반 실패 |
+| 4 | 스캔 주기 | 5.33 Hz | 4 Hz 에서 기동 거부 |
+
+네 항목 모두 **로봇 화면의 컨테이너 셸**에서 친다(노트북 ssh 로 같은 컨테이너에 들어가서 해도 된다).
+
+### 2-A-1. 명령 지연 측정 (바퀴 띄우고, 가장 먼저)
+
+```bash
+python3 real/diag/ackermann_test.py --stand --latency-only --yes
+python3 real/diag/ackermann_test.py --stand --latency-only --latency-load $(nproc) --yes
+```
+
+0 → 0.2 m/s 스텝을 5회 반복하고, 매회 **명령 시작부터 `/odom` 속도가 0.02 m/s 를 넘기까지의 시간**을 잰다.
+두 번째 줄은 코어 수만큼 바쁜 프로세스를 띄운 채 같은 측정을 한다.
+요약은 `logs/<model>_<host>_<stamp>/ackermann_test.md` **0절**에 중간값·최댓값과 판정으로 찍힌다.
+
+| 측정된 중간값 (부하 측정 쪽이 큰 값을 쓴다) | 판정 | 할 일 |
+|---|---|---|
+| ≤ 0.15 s | 통과 | `robot.yaml` 그대로. `cmd_latency_s` 는 `0.0` |
+| 0.15 ~ 0.20 s | 선택 | 시뮬에서 0.16 s 는 무해했다. 켜면 정적 2종을 내주므로 Q2 를 중시하면 끈 채로 간다 — `real/REPORT_LATENCY_OPT.md` 4절 |
+| 0.20 ~ 0.25 s | **켠다** | 11절 1항의 한 줄. 정적 장애물이 약해지는 대가를 받아들인다 |
+| > 0.25 s | 켜고 속도도 내린다 | 11절 1항 + `limits.speed_max_mps` 를 0.8 이하로. 노드가 경고를 한 줄 찍는다 |
+| 5회 중 움직이지 않은 스텝이 있다 | 측정 실패 | 바퀴가 떠 있는지, `/odom` 이 오는지, 모터 드라이버 전원을 먼저 본다. 지연 판정에 쓰지 않는다 |
+| 부하 측정이 무부하보다 0.05 s 이상 크다 | CPU 부족 신호 | 8절을 순서대로 적용하고(`align.cpp` → 카메라 없는 bringup → `exam_log:=true` → `light_stage: 3`) 다시 잰다 |
+
+### 2-A-2. 스캔 주기 확인 (바퀴 띄운 채 이어서)
+
+`race.selfcheck.scan_min_hz = 5.0` 이라 **5 Hz 밑이면 주행 노드가 아예 출발하지 않는다**(안전한 실패).
+
+```bash
+timeout 20 ros2 topic hz /scan
+# 부하 상태에서 한 번 더: 주행 중 다른 셸에서
+bash real/diag/jetson_load.sh ~/load.csv 60 2
+```
+
+| 보이는 값 | 판정 | 할 일 |
+|---|---|---|
+| ≥ 7 Hz | 통과 | 그대로 |
+| 5 ~ 7 Hz | 주의 | 주행은 된다(5.33 Hz 에서 3랩 정상, 1랩만 +2 s). **먼저 11절 2항의 `align.cpp` 를 켜고** 8절로 CPU 를 비운다 |
+| < 5 Hz | 실패 | 출발하지 못한다. 라이다 USB·전원과 bringup 을 보고, CPU 때문이면 `align.cpp` → 8절. 그래도 안 되면 `scan_min_hz` 를 내리지 말고 **왜 떨어지는지**를 고친다 |
+
+주행 뒤에는 `race_node_real.json` 의 `scan_hz`(시뮬 참고값 7.8)와 `scan_cb_overruns`(0 이어야 한다)를 확인한다.
+
+### 2-A-3. 빈 트랙 30초 유령 장애물 확인 (바닥, 장애물 없이)
+
+거리 잡음은 **없는 장애물**을 만들고, 그것이 계획을 막아 끼임으로 이어진다(2순위 위험).
+장애물 검출은 `go` 뒤에만 돌기 때문에 **세워 두고는 측정이 안 된다.** 속도 상한을 0.1 m/s 로 묶고 30 초 기어가게 해서 본다(약 3 m).
+
+로봇 화면:
+
+```bash
+ros2 launch real/launch/race.launch.py speed_cap:=0.1 timeout:=60
+```
+
+노트북 ssh:
+
+```bash
+ros2 topic pub --once /race/go std_msgs/msg/Bool "{data: true}"
+# 30 초 뒤
+ros2 topic pub --once /race/estop std_msgs/msg/Bool "{data: true}"
+```
+
+| 보는 값 | 통과 | 실패일 때 |
+|---|---|---|
+| 주행 로그의 `static tracks N (nearest ...)` 줄 | **한 줄도 없다** | 유령이 보인다. 라이다 창·반사체·유리벽을 먼저 치운다 |
+| `race_node_real.json` 의 `tracks_seen` | **0** | 0 이 아니면 아래 순서로 하나씩 |
+| `ghost_avoid_events` | **0** | 1 이상이면 유령이 회피까지 유발했다 — 반드시 잡고 넘어간다 |
+
+실패 시 순서(하나씩, 매번 다시 30 초 측정):
+
+1. 라이다 표면·고정 상태와 반사체(유리·금속·검은 천) 제거. **대부분 여기서 끝난다.**
+2. `race.obs2.cluster_min_points` 4 → 6.
+3. `race.obs2.confirm_frames` 3 → 4.
+4. 그래도 남으면 라이다 자체를 의심한다(σ 0.06 m 급이면 정적 world 가 전멸한다). 교체 전까지 Q2 기대치를 낮춘다.
+
+2·3 을 올리면 진짜 장애물의 검출도 그만큼 늦어진다. 유령이 0 이면 **올리지 않는다.**
+
+### 2-A-4. 1랩 뒤 위치 오차·정렬 품질 확인 (바닥, 빈 트랙 1랩)
+
+오돔 드리프트는 벽을 지우지 못하게 만들고, 그 벽 조각이 다시 유령 장애물이 된다(3순위 위험).
+2-A-3 에 이어서 **같은 빈 트랙을 1랩** 돈다. 출발선 바닥에 마크를 먼저 붙인다.
+
+로봇 화면:
+
+```bash
+ros2 launch real/launch/race.launch.py timeout:=180
+```
+
+노트북 ssh:
+
+```bash
+ros2 topic pub --once /race/go std_msgs/msg/Bool "{data: true}"
+# 1랩 뒤
+ros2 topic pub --once /race/estop std_msgs/msg/Bool "{data: true}"
+```
+
+판정은 `logs/run_*/race_node_real.json`(요약은 같은 폴더의 `.md`)으로 한다.
+실차에서 `loc_err_*` 는 `/odom` 기준이라 참값이 아니다 — **마크·정렬·재시드**로 본다.
+
+| 보는 값 | 통과 | 실패일 때 |
+|---|---|---|
+| 1랩 뒤 차체가 마크에서 벗어난 거리(줄자) | < 0.3 m | 1-C 보정(바퀴 반경·휠베이스)이 틀렸다. `python3 real/diag/quick_calib.py --floor` 를 다시 하고 `vehicle.wheelbase_m`·`track_m` 을 맞춘다 |
+| `align.applied_frac` | ≤ 0.35 (시뮬 깨끗한 주행 0.17~0.21) | 매 프레임 보정이 들어간다 = 자세가 계속 밀린다. 위와 같이 보정부터 다시 |
+| `align.quality_mean` | ≤ 0.25 (시뮬 0.155~0.168) | 같음. 벽이 깨끗하게 지워지지 않는다는 뜻이다 |
+| `reseed_events` | 0 (1회는 허용) | 시뮬에서도 1회는 나온다(그 랩이 +2 s 느려진다). **2회 이상**이면 맵·출발 자세·라이다 최대거리(8 m)를 본다 |
+| `plan_age_max` | < 0.8 s | **0.8 s 를 넘으면 11절 2항의 `align.cpp` 를 가장 먼저 켠다**, 그 다음 8절 |
+| `scan_ms_max` | 작을수록 좋다(시뮬 파이썬 58 ms, C++ 9 ms) | 수십 ms 대이고 `plan_age_max` 도 크면 `align.cpp` 를 켠다 |
+| `max_stop_s` | < 1.0 s (시뮬 0.2~0.9) | 5 s 를 넘으면 규칙상 실패다. 로그에서 멈춘 이유(`stop reasons`)를 먼저 읽는다 |
+| 접촉 | 0 | 접촉이 있으면 즉시 멈추고 속도를 내린다. 시뮬 60회에서 접촉은 0이었다 |
+
+### 2-A-5. 네 항목이 끝난 뒤
+
+| 결과 | 들고 갈 설정 |
+|---|---|
+| 1~4 전부 통과 | `robot.yaml` 그대로. 두 스위치는 꺼진 채로 둔다 |
+| 1 만 실패(지연 > 0.15 s) | 11절 1항. 정적 장애물에서 손해를 본다는 것을 알고 간다 |
+| `plan_age_max` 0.8 s 초과 또는 `scan_ms_max` 가 큼 | 11절 2항. 랩타임을 깎지 않는 유일한 수단이다 |
+| 3 또는 4 실패 | **Q2(정적 장애물)를 먼저 포기하지 말고 하드웨어부터 고친다.** 잡음·드리프트는 설정으로 덮을 수 없다는 것이 시뮬 측정 결과다 |
+| 2 실패(스캔 주기) | 출발 자체가 막힌다. CPU → 라이다 순서로 본다. CPU 라면 11절 2항이 가장 먼저다 |
+
+측정값은 그날 10절 기록과 함께 남긴다.
+
+---
+
 ## 3. 매핑 launch
 
 ```bash
@@ -220,8 +362,15 @@ light_stage: 2         # 계산량 단계. 2 = 기본, 3 = CPU 가 모자랄 때
 - `body` 의 숫자는 1회차에 줄자로 재서 고친다. 고치면 경로를 다시 만든다(3절).
 - `light_stage` 는 **2 가 기본**이다. 1·2단계는 이미 이 파일에 들어 있고 랩타임 손실이 없다(`FINAL_REPORT.md` 8c).
   3 으로 올리면 주행 launch 가 3단계 사본을 만들어 쓴다 — **Q1 랩타임이 약 1.7 s 늘어난다.** CPU 부족이 확인됐을 때만.
-- `real-v3.1` 의 `real/config/default_PRO.yaml` 과 값이 **완전히 같다**(`light_stage` 키만 추가, 확인 절차는
-  `real/REPORT_SIMPLE_OPS.md` 2절). `default_PRO.yaml`·`default_LIMO1.yaml` 은 지우지 않았고 비교용으로만 남아 있다.
+- `real-v3.1` 의 `real/config/default_PRO.yaml` 과 값이 **완전히 같다**(`light_stage`·`cmd_latency_s`·`align.cpp`
+  세 키만 추가, 확인 절차는 `real/REPORT_SIMPLE_OPS.md` 2절, 자동 확인은 `real/race/tests/test_simple_ops.py`).
+  `default_PRO.yaml`·`default_LIMO1.yaml` 은 지우지 않았고 비교용으로만 남아 있다.
+- 나머지 두 개의 **스위치는 기본으로 꺼져 있고, 꺼진 주행은 `real-v3.2` 와 같다.** 측정값이 조건을 넘었을 때만 켠다 — 11절.
+
+| 키 | 기본값 | 꺼짐의 뜻 | 켜는 조건 |
+|---|---|---|---|
+| `race.control.cmd_latency_s` | `0.0` | 전방주시 이득 `lookahead_gain` 0.30 그대로 | 측정된 명령 지연 > 0.15 s (2-A-1) |
+| `race.obs2.align.cpp` | `0` | 정렬 탐색을 파이썬으로 한다 | `plan_age_max` > 0.8 s 또는 `scan_ms_max` 가 큼 (2-A-4) |
 
 ---
 
@@ -292,7 +441,9 @@ ssh 가 끊기면 **비상정지 명령도 보낼 수 없다.** 노드는 로봇
 
 x86 에서 주행 노드는 코어 하나를 꽉 채우고, Orin 코어는 3~5배 느리다(`FINAL_REPORT.md` 4f). 순서대로 **하나씩만** 적용하고 매번 다시 잰다.
 
-1. **카메라 없는 bringup**(0단계). 우리는 카메라를 쓰지 않는다. `bash real/diag/cam_check.sh 20` 으로 먼저 비용을 잰다.
+0. **`align.cpp: 1`**(11절 2항). 빌드 한 줄 뒤 숫자 하나다. **랩타임을 깎지 않는 유일한 수단이므로 가장 먼저 한다**
+   (`scan_ms_max` 58.5 → 9.0 ms, `plan_age_max` 0.216 → 0.170 s, 결과는 파이썬과 같다).
+1. **카메라 없는 bringup**. 우리는 카메라를 쓰지 않는다. `bash real/diag/cam_check.sh 20` 으로 먼저 비용을 잰다.
 2. **시험용 로그 수준**: `ros2 launch real/launch/race.launch.py exam_log:=true`.
    핵심 21열만 2 Hz 로 기록한다(기본은 전체 52열 30 Hz). **x86 시뮬에서는 CPU 차이가 측정되지 않았다**
    (주행 노드 평균 78.0 % 대 81.5 %, 주행마다 흔들리는 폭 안). 줄어드는 것은 로그 파일 크기와 메모리이고,
@@ -306,8 +457,8 @@ x86 에서 주행 노드는 코어 하나를 꽉 채우고, Orin 코어는 3~5�
 | 보이는 값 | 할 일 |
 |---|---|
 | `plan_age_max` < 0.8 s | 그대로 간다 |
-| 0.8~1.2 s | 0단계(카메라)와 `exam_log:=true` |
-| > 1.2 s 또는 `plan_stale` 반복 | `light_stage: 3`, 그래도 모자라면 `speed_cap` |
+| 0.8~1.2 s | **`align.cpp: 1`**(11절 2항) 먼저, 그 다음 카메라 없는 bringup 과 `exam_log:=true` |
+| > 1.2 s 또는 `plan_stale` 반복 | 위를 하고도 남으면 `light_stage: 3`, 그래도 모자라면 `speed_cap` |
 
 ---
 
@@ -326,6 +477,8 @@ x86 에서 주행 노드는 코어 하나를 꽉 채우고, Orin 코어는 3~5�
 
 ## 10. 매 회차 반드시 포함
 
+**1회차에만**: 2절이 PASS 한 뒤 2-A 의 네 항목을 먼저 끝낸다.
+
 | 항목 | 명령 | 통과 |
 |---|---|---|
 | 바퀴 띄우고 처음 점검 | `ros2 launch real/launch/checkup.launch.py` | 요약 PASS |
@@ -335,6 +488,7 @@ x86 에서 주행 노드는 코어 하나를 꽉 채우고, Orin 코어는 3~5�
 | 자가 점검 | 주행 launch 의 SELF CHECK | 전부 ok (또는 WARN 만) |
 | 위치 재설정 | `/race/repose {data: true}` | `PASS`, seed 오차 < 0.3 m |
 | 계산량 | 8절 | `plan_age_max` < 1.0 s, `plan_stale` 없음 |
+| 두 스위치 상태 | `race_node_real.json` 의 `cmd_latency_s`·`lookahead_gain_effective`·`align_backend` | 켠 것만 켜져 있다(11절) |
 | 외부 타이머 | 스톱워치 + 영상 | 노드 랩타임과 함께 기록 |
 | 로그 올리기 | 부록 D | `pushed robot-logs` |
 | 토큰 정리 | 부록 D | 토큰 흔적 0 |
@@ -347,6 +501,83 @@ x86 에서 주행 노드는 코어 하나를 꽉 채우고, Orin 코어는 3~5�
 | 경로 계산 시간과 빠른 설정 | 매핑 뒤 기본 설정 시간을 적고, 너무 길면 `fast_path:=true` 로 다시 | 계산 시간, `precompute_real.md` 의 길이·여유·max \|kappa\|, 그다음 Q1 랩타임 |
 | 리모컨 수동 전환 응답 시간 | 5절 | 바퀴가 멎기까지 걸린 시간 |
 | 카메라 없는 bringup(0단계) 이득 | `bash real/diag/cam_check.sh 20` | 카메라 노드 %CPU |
+
+---
+
+## 11. 기본으로 꺼진 두 스위치 — 켜는 조건과 명령
+
+둘 다 `real/config/robot.yaml` 의 숫자 하나다. **측정값이 아래 조건을 넘었을 때만 켠다.**
+조건 없이 켜면 손해만 본다(1항은 정적 장애물을 내주고, 2항은 빌드를 안 하면 조용히 꺼진 채로 돈다).
+두 스위치는 서로 무관하므로 따로 켜도 된다.
+
+### 11-1. 명령 지연 보상 — `race.control.cmd_latency_s`
+
+**조건: 2-A-1 에서 측정된 명령 지연 중간값이 0.15 s 를 넘는다**(부하 측정 쪽의 큰 값으로 판단).
+
+```bash
+# 컨테이너 셸, 레포 루트에서. 0.22 는 측정값으로 바꾼다
+python3 - <<'PY'
+from pathlib import Path
+p = Path('real/config/robot.yaml')
+t = p.read_text()
+assert 'cmd_latency_s: 0.0' in t
+p.write_text(t.replace('cmd_latency_s: 0.0', 'cmd_latency_s: 0.22', 1))
+print('cmd_latency_s = 0.22')
+PY
+grep -n 'cmd_latency_s' real/config/robot.yaml
+```
+
+편집기를 쓸 수 있으면 `real/config/robot.yaml` 의 `race.control.cmd_latency_s` 한 줄을 손으로 고쳐도 같다.
+
+- 0.15 s 를 넘는 값을 적으면 전방주시 이득이 `0.30 → 0.55` 로 올라간다(1 m/s 에서 전방주시 0.5 → 0.75 m).
+- 0.25 s 를 넘게 적으면 노드가 경고를 한 줄 찍는다 — 검증 범위 밖이므로 `limits.speed_max_mps` 도 0.8 이하로 함께 내린다.
+- **대가: 오차 없는 정적 world 001·003 이 통과 → 실패였다.** Q1 은 1.2 s 빨라진다. 지연이 실제로 큰 차에서만 이득이다.
+- **켜졌는지 확인**: 주행 시작 로그에 `command latency 0.220 s is set: lookahead gain 0.30 -> 0.55` 한 줄이 찍힌다.
+  주행 뒤 `race_node_real.json` 의 `cmd_latency_s` 와 `lookahead_gain_effective`(0.55)로 다시 확인한다.
+  찍히지 않으면 켜지지 않은 것이다.
+- 끄려면 같은 줄을 `0.0` 으로 되돌린다. 근거는 `real/REPORT_LATENCY_OPT.md`.
+
+### 11-2. C++ 정렬 — `race.obs2.align.cpp`
+
+**조건: Orin 에서 `plan_age_max` 가 0.8 s 를 넘거나, `scan_ms_max` 가 수십 ms 로 커서 스캔 처리가 오래 걸린다.**
+8절의 다른 수단과 달리 **랩타임을 깎지 않고 계산 여유만 돌려받는다**(x86 측정: `align()` 19.6 → 0.40 ms,
+`scan_ms_max` 58.5 → 9.0 ms, 결과는 파이썬과 비트 단위로 같다).
+
+**빌드를 먼저 한다.** 빌드가 없으면 켜도 조용히 파이썬으로 돌아간다.
+
+```bash
+# 컨테이너 셸, 레포 루트에서
+bash real/race/cpp/build.sh
+```
+
+단축어(스크립트)를 쓸 수 없을 때는 **같은 일을 하는 컴파일 명령 한 줄**을 직접 친다:
+
+```bash
+g++ -O2 -shared -fPIC -std=c++14 \
+  -o real/race/cpp/libscan_align.so real/race/cpp/scan_align.cpp
+ls -la real/race/cpp/libscan_align.so
+```
+
+`g++` 가 없으면 `c++` 또는 `clang++` 로 바꿔 친다(인자는 같다). 외부 라이브러리는 쓰지 않는다.
+
+그 다음 스위치를 켠다:
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+p = Path('real/config/robot.yaml')
+t = p.read_text()
+assert 'cpp: 0' in t
+p.write_text(t.replace('cpp: 0', 'cpp: 1', 1))
+print('align.cpp = 1')
+PY
+grep -n -A1 'align:' real/config/robot.yaml | head -4
+```
+
+- **켜졌는지 확인**: 주행 뒤 `race_node_real.json` 의 `align_backend` 가 **`cpp`** 여야 한다.
+  `python` 이면 빌드가 없거나 호출이 실패해서 자동으로 되돌아간 것이다(주행은 정상이다).
+- **빌드를 안 해도, 켜지 않아도 주행은 정상이다** — 기본값이 파이썬이고 결과가 같다.
+- 끄려면 같은 줄을 `0` 으로 되돌린다. 근거는 `real/REPORT_CPP_ALIGN.md`.
 
 ---
 
@@ -381,6 +612,7 @@ ros2 launch limo_race checkup.launch.py
 | `real/diag/diaglib.py` | 설정·모델·로그 디렉터리 |
 | `real/race/racelib.py` | 전역 경로 로딩, 기하 |
 | `real/race/obstacles.py` 의 `WallField`·`ScanAligner`·`Tracker`·`TrajectoryChecker` | 벽 거리장·스캔 정렬·추적·궤적 가드 |
+| `real/race/scan_align_cpp.py` + `real/race/cpp/libscan_align.so` | `align.cpp: 1` 일 때만. 빌드가 없으면 파이썬으로 돌아간다(11절 2항) |
 | `real/race/frenet_planner.py` 의 `FrenetPlanner` | 회피 계획 |
 | `real/race/tools/race_ops.py` (+ 필요할 때 `set_initialpose.py`) | 상태 출력, 위치 재설정 |
 
@@ -396,6 +628,9 @@ ros2 launch limo_race checkup.launch.py
 ```bash
 python3 real/diag/topic_probe.py --config real/config/robot.yaml --window 10      # 토픽·TF·Hz
 python3 real/diag/ackermann_test.py --config real/config/robot.yaml --stand --max-speed 0.2
+python3 real/diag/ackermann_test.py --stand --latency-only --yes                  # 명령 지연(2-A-1)
+python3 real/diag/ackermann_test.py --stand --latency-only --latency-load $(nproc) --yes
+bash real/race/cpp/build.sh                                                       # C++ 정렬 빌드(11절 2항)
 python3 real/diag/quick_calib.py --config real/config/robot.yaml --max-speed 0.2  # 바닥 저속 보정
 bash real/diag/jetson_load.sh ~/load.csv 90 2                                     # 프로세스별 CPU
 bash real/diag/cam_check.sh 20                                                    # 카메라 비용
@@ -432,9 +667,13 @@ unset GITHUB_PAT && history -c && history -w
 
 ```bash
 git fetch --tags origin
+git checkout real-v3.2     # 두 스위치가 없던 판(주행은 real-v3.3 꺼짐과 같다)
 git checkout real-v3.1     # 실행 방식 단순화 전(세션 스크립트 방식)
 git describe --tags
 ```
 
+`real-v3.3` 의 두 스위치를 끈 주행은 `real-v3.2` 와 같으므로, 되돌리기보다 **스위치를 `0` 으로 되돌리는 것이 먼저다**
+(11절). `real-v3.2` 로 내려가면 지연 측정 도구(`--latency-only`)와 C++ 정렬이 함께 없어지고,
+지연이 크게 측정되면 `race.control.lookahead_gain` 을 0.3 → 0.55 로 직접 고쳐야 한다.
 `real-v3.1` 의 주행 코드·설정값은 `real-v3.2` 와 같다. 되돌리면 명령만 `session.sh`/`racectl.py` 방식으로 바뀐다.
 `real-v2.4` 까지 내려가면 복귀 수정(끼임 creep, 복귀 포기, 정지 중 재시드)이 없어진다.
