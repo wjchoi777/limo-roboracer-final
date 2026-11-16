@@ -219,6 +219,7 @@ race:
       pass_reserve_s: 0.8
     align:
       enable: true
+      cpp: 0
       trans_range_m: 0.15
       rot_range_rad: 0.0873
       coarse_trans_m: 0.07
