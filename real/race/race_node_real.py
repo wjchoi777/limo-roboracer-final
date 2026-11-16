@@ -20,6 +20,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'diag'))
 import diaglib
 import racelib as rl
+import relocalize as rz
 import obstacles as ob
 import frenet_planner as fp
 
@@ -615,6 +616,11 @@ class RaceNodeReal(Node):
                          % (self.body_len, self.body_wid,
                             'simulator model' if body_sim else 'real vehicle'))
         self.aligner = ob.ScanAligner(self.field, o2.get('align', {}))
+        self.reloc_cfg = rz.config((rc.get('localization', {}) or {}).get('search', {}))
+        self.reloc_inside = None
+        self.match_max = float(self.sck.get('match_max_m', 0.14))
+        self.match_cost = None
+        self.match_beams = 0
         self.tracker = ob.Tracker(o2.get('track', {}))
         _tr = o2.get('track', {})
         self.vehicle_hold_s = float(_tr.get('vehicle_hold_s', 0.8))
@@ -1601,6 +1607,17 @@ class RaceNodeReal(Node):
         else:
             notes.append('no /amcl_pose covariance available (Cartographer publishes none)')
         if pose is not None:
+            cost = self.update_match(pose)
+            if cost is None:
+                fails.append('cannot compare the laser scan with the map: no usable scan yet')
+            elif cost > self.match_max:
+                fails.append('the laser scan does not match the map at this pose '
+                             '(%.3f m, limit %.3f m over %d beams): the car is not where '
+                             'localization thinks it is'
+                             % (cost, self.match_max, self.match_beams))
+            else:
+                notes.append('laser scan matches the map at this pose (%.3f m over %d beams, '
+                             'limit %.3f m)' % (cost, self.match_beams, self.match_max))
             clr = self.field.clearance_at(pose[0], pose[1])
             if clr < self.body_half:
                 fails.append('the robot sits %.3f m from the nearest wall cell, under the '
@@ -1629,6 +1646,34 @@ class RaceNodeReal(Node):
             self.amcl_ms_max = max(self.amcl_ms_max, self.amcl_ms)
         self.amcl_last_wall = w
 
+    def scan_match_cost(self, pose):
+        msg = self.scan
+        if msg is None or pose is None or not getattr(self, 'scan_usable', False):
+            return None, 0
+        try:
+            r = np.asarray(msg.ranges, dtype=np.float64)
+            ang = msg.angle_min + np.arange(len(r)) * msg.angle_increment
+            cfg = dict(self.reloc_cfg)
+            cfg['range_max_m'] = min(float(cfg['range_max_m']), float(msg.range_max))
+            rr, aa = rz.thin_scan(r, ang, cfg)
+            if len(rr) < 20:
+                return None, int(len(rr))
+            if self.reloc_inside is None:
+                self.reloc_inside = rz.inside_field(self.field, cfg['cap_m'])
+            lidar = (self.lidar_x, self.lidar_y, self.lidar_yaw)
+            cost = rz.pose_cost(self.field, self.reloc_inside, pose, rr, aa, lidar,
+                                cfg['cap_m'], cfg['trim'])
+            return float(cost), int(len(rr))
+        except (ValueError, TypeError, AttributeError, IndexError):
+            return None, 0
+
+    def update_match(self, pose):
+        cost, beams = self.scan_match_cost(pose)
+        if cost is not None:
+            self.match_cost = cost
+            self.match_beams = beams
+        return cost
+
     def localization_converged(self, now):
         cov = self.localization_cov()
         cxy = float(self.sck.get('cov_xy_max', 0.25))
@@ -1652,6 +1697,7 @@ class RaceNodeReal(Node):
         done, cov = self.localization_converged(now)
         if done:
             return True
+        self.update_match(self.pose)
         if cov is None and self.amcl_count == 0 and now - self._converge_t0 > 10.0:
             print('  /amcl_pose 가 없다(Cartographer 등): 공분산 수렴 조건을 건너뛴다', flush=True)
             return True
@@ -1668,13 +1714,15 @@ class RaceNodeReal(Node):
         limit = float(self.sck.get('converge_timeout_s', 45.0))
         if now - self._converge_log > 1.0:
             self._converge_log = now
-            print('  위치추정 수렴 대기 %.0f s: /amcl_pose %d회, cov %s '
-                  '(목표 xy <= %.2f, yaw <= %.2f, %.1f s 유지)'
+            print('  위치추정 수렴 대기 %.0f s: /amcl_pose %d회, cov %s, 지도 일치 %s '
+                  '(목표 xy <= %.2f, yaw <= %.2f, %.1f s 유지, 일치 <= %.2f m)'
                   % (now - self._converge_t0, self.amcl_count,
                      'none' if cov is None else '%.4f/%.4f/%.4f' % cov,
+                     'none' if self.match_cost is None else '%.3f m' % self.match_cost,
                      float(self.sck.get('cov_xy_max', 0.25)),
                      float(self.sck.get('cov_yaw_max', 0.20)),
-                     float(self.sck.get('converge_hold_s', 1.5))),
+                     float(self.sck.get('converge_hold_s', 1.5)),
+                     self.match_max),
                   flush=True)
         if now - self._converge_t0 > limit:
             bar = '=' * 72
@@ -1683,7 +1731,10 @@ class RaceNodeReal(Node):
                   '(/amcl_pose %d회, cov %s)'
                   % (limit, self.amcl_count,
                      'none' if cov is None else '%.4f/%.4f/%.4f' % cov))
-            print('  다음 행동: 차를 출발 표시 위치에 맞춰 놓고 위치 재설정을 한 번 보낸다.')
+            if self.match_cost is not None and self.match_cost > self.match_max:
+                print('  지도 일치 %.3f m 가 한계 %.3f m 를 넘는다: 차가 위치추정이 믿는 자리에 없다.'
+                      % (self.match_cost, self.match_max))
+            print('  다음 행동: 차를 출발 표시 위치에 맞춰 놓고 pose 를 한 번 친다.')
             print('            그래도 수렴하지 않으면 매핑 launch 로 맵을 다시 만든다.')
             print(bar, flush=True)
             self.exit_reason = 'localization did not converge in %.0f s' % limit
@@ -3102,6 +3153,8 @@ def summarize(session, args, node):
         'detect_first_m': node.detect_first,
         'detect_confirm_m': node.detect_confirm,
         'detect_pairs': node.detect_pairs,
+        'scan_map_match_m': node.match_cost,
+        'scan_map_match_max_m': node.match_max,
         'kappa_gate_rejects': getattr(node.planner, 'kappa_reject', 0),
         'kappa_gate_enabled': bool(getattr(node.planner, 'kappa_gate', False)),
         'cmd_latency_s': node.cmd_latency_s,

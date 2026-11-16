@@ -21,6 +21,10 @@ def main():
                              'and put back: saved start pose by default, or --pose x,y,yaw')
     ap.add_argument('--map-name', default='track_real', help='map directory under real/race/maps')
     ap.add_argument('--pose', default=None, help='x,y,yaw in the map frame instead of start_pose.yaml')
+    ap.add_argument('--search', action='store_true',
+                    help='match the laser against the map first; fall back to the saved pose')
+    ap.add_argument('--search-wait', type=float, default=5.0,
+                    help='seconds to wait for a scan when --search is given')
     ap.add_argument('--cov', default=None,
                     help='xx,yy,aa covariance (default amcl.initial_cov_* from the config)')
     ap.add_argument('--wait', type=float, default=8.0,
@@ -52,6 +56,22 @@ def main():
     node = la.LocCheck(session.sim)
     rc = 1
     try:
+        if args.search and not args.pose:
+            scfg = la.rz.config(session.cfg.get('race', {}).get('localization', {})
+                                .get('search', {}))
+            scan_topic = session.cfg.get('topics', {}).get('scan', '/scan')
+            found = la.search_start_pose(session, node, map_dir,
+                                         os.path.join(map_dir, 'map.yaml'), scan_topic,
+                                         scfg, float(args.search_wait))
+            if found.get('ok'):
+                pose = found['pose']
+                src = 'laser matched the map at path index %d' % found['idx']
+                print('laser match: (%.3f, %.3f, %.3f rad), path index %d, cost %.3f m, '
+                      'margin %.3f m' % (pose[0], pose[1], pose[2], found['idx'],
+                                         found['cost'], found['margin']))
+            else:
+                print('laser match did not place the car: %s' % found.get('why', ''))
+                print('  falling back to the saved start pose - put the car on the start mark.')
         t0 = time.time()
         while time.time() - t0 < 3.0 and node.init_pub.get_subscription_count() == 0:
             rclpy.spin_once(node, timeout_sec=0.1)

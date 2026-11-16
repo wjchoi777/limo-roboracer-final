@@ -113,6 +113,10 @@ def t_5_one_config_has_the_same_values_as_real_v3_1():
           b['race']['control'].pop('cmd_latency_s', None), 0.0)
     check('the C++ aligner ships off',
           b['race']['obs2']['align'].pop('cpp', None), 0)
+    check('the scan-vs-map gate has a limit',
+          b['race']['selfcheck'].pop('match_max_m', None), 0.14)
+    check('the start-pose search ships on',
+          (b['race']['localization'].pop('search', {}) or {}).get('enable'), True)
     diff = []
 
     def walk(x, y, p=''):

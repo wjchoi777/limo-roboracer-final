@@ -1,8 +1,16 @@
 # 실차 런북 — LIMO PRO, Roboracer 기말
 
-**실차 기준 태그: `real-v3.4`**  (이미지 `wj7777/limo_race:real-v3.4`)
+**실차 기준 태그: `real-v3.5`**  (이미지 `wj7777/limo_race:real-v3.5`)
 
-2026-11-16. 기준 소스는 `real-v3.4` 태그(저장소 `wjchoi777/limo-roboracer-final`)다.
+2026-11-17. 기준 소스는 `real-v3.5` 태그(저장소 `wjchoi777/limo-roboracer-final`)다.
+`real-v3.5` 는 `real-v3.4` 에 **출발 위치 안전장치**를 더한 것이다(검증은 `real/REPORT_REAL_V3_5.md`).
+
+- **기동할 때 레이저로 차가 어디 있는지 먼저 찾아본다.** 확실히 찾으면 거기로 위치추정을 심는다 —
+  출발 표시가 아닌 곳에 놓아도 사람이 할 일이 없다.
+- **확실하지 않으면 추측하지 않는다.** 저장된 출발 위치로 심고, 그게 틀렸다면 아래 안전장치가 막는다.
+- **스캔이 지도와 맞지 않으면 `출발 준비 완료` 가 뜨지 않는다.** `real-v3.4` 까지는 공분산(정밀도)만 봤기 때문에
+  **엉뚱한 자리에서도 출발 준비가 뜰 수 있었다.** 이제는 자세의 정확도까지 본다 — 12절.
+
 `real-v3.4` 는 `real-v3.3` 의 **주행 코드를 그대로 두고 조작만 단순화**한 것이다(검증은 `real/REPORT_REAL_V3_4.md`).
 
 **조작은 주행 launch 를 띄운 그 터미널에 단어를 치고 Enter 하는 것뿐이다.**
@@ -43,12 +51,12 @@
 
 ```bash
 cd ~/Documents
-git clone --branch real-v3.4 https://github.com/wjchoi777/limo-roboracer-final.git
+git clone --branch real-v3.5 https://github.com/wjchoi777/limo-roboracer-final.git
 cd limo-roboracer-final
-docker pull wj7777/limo_race:real-v3.4
+docker pull wj7777/limo_race:real-v3.5
 docker run -d --name limo_race --network host --privileged \
   -v /home/agilex:/home/agilex -w /home/agilex/Documents/limo-roboracer-final \
-  -e LIMO_MODEL=PRO wj7777/limo_race:real-v3.4 sleep infinity
+  -e LIMO_MODEL=PRO wj7777/limo_race:real-v3.5 sleep infinity
 docker exec -it limo_race bash
 ```
 
@@ -162,6 +170,8 @@ ros2 topic pub --once /race/repose std_msgs/msg/Bool "{data: true}"  # 위치 �
 2. 맵과 전역 경로(`real/race/maps/track/`)가 있는지 보고, 없으면 **매핑을 먼저 하라고 화면에 안내하고 끝낸다.**
 3. `map_server` + `amcl` + `lifecycle_manager` 를 띄우고 **저장된 출발 위치(`start_pose.yaml`)로 자동 시드**한다.
 4. 위치추정이 올라오면(실패하면 사유와 다음 행동을 찍고 끝낸다) 주행 노드와 상태 출력 노드를 띄운다.
+4b. 기동할 때 **레이저로 차가 어디 있는지 먼저 찾는다**(12절). 찾으면 그 자리로 심고, 못 찾으면
+   저장된 출발 위치로 심는다 — 그게 틀렸으면 아래 자가 점검이 막는다.
 5. 주행 노드가 먼저 **위치추정 수렴**을 기다린다. 화면에 `위치추정 수렴 대기 N s: /amcl_pose ...` 가 1 초마다 찍히고,
    공분산이 한계 안에서 1.5 s 이상 유지되면 자가 점검(SELF CHECK)을 찍고 **출발 준비 완료** 를 띄운다.
    - 수렴하기 전에는 "출발 준비 완료" 가 나오지 않는다. 45 s 안에 수렴하지 않으면 사유와 다음 행동을 찍고 끝낸다.
@@ -318,6 +328,7 @@ ros2 launch real/launch/race.launch.py timeout:=180
 | `align.applied_frac` | ≤ 0.35 (시뮬 깨끗한 주행 0.17~0.21) | 매 프레임 보정이 들어간다 = 자세가 계속 밀린다. 위와 같이 보정부터 다시 |
 | `align.quality_mean` | ≤ 0.25 (시뮬 0.155~0.168) | 같음. 벽이 깨끗하게 지워지지 않는다는 뜻이다 |
 | `reseed_events` | 0 (1회는 허용) | 시뮬에서도 1회는 나온다(그 랩이 +2 s 느려진다). **2회 이상**이면 맵·출발 자세·라이다 최대거리(8 m)를 본다 |
+| 출발 전 `지도 일치` | < 0.14 m (맞는 자세 0.05~0.06 m) | 넘으면 출발 준비가 뜨지 않는다 — 12절 |
 | `plan_age_max` | < 0.8 s | **0.8 s 를 넘으면 11절 2항의 `align.cpp` 를 가장 먼저 켠다**, 그 다음 8절 |
 | `scan_ms_max` | 작을수록 좋다(시뮬 파이썬 58 ms, C++ 9 ms) | 수십 ms 대이고 `plan_age_max` 도 크면 `align.cpp` 를 켠다 |
 | `max_stop_s` | < 1.0 s (시뮬 0.2~0.9) | 5 s 를 넘으면 규칙상 실패다. 로그에서 멈춘 이유(`stop reasons`)를 먼저 읽는다 |
@@ -511,6 +522,7 @@ x86 에서 주행 노드는 코어 하나를 꽉 채우고, Orin 코어는 3~5�
 | 소프트 비상정지 | launch 터미널에 `stop` → `clear` → `go` | 즉시 0, 해제 후 `go` 전까지 정지 |
 | 맵·경로 | `ros2 launch real/launch/mapping.launch.py` | 폐합 < 0.2 m, 경로 PASS |
 | 자가 점검 | 주행 launch 의 SELF CHECK | 전부 ok (또는 WARN 만) |
+| 출발 위치 | SELF CHECK 의 `laser scan matches the map` 줄 | 0.14 m 밑 (맞는 자세는 0.05~0.06 m) — 12절 |
 | 위치 재설정 | launch 터미널에 `pose` | `PASS`, seed 오차 < 0.3 m |
 | 계산량 | 8절 | `plan_age_max` < 1.0 s, `plan_stale` 없음 |
 | 두 스위치 상태 | `race_node_real.json` 의 `cmd_latency_s`·`lookahead_gain_effective`·`align_backend` | 켠 것만 켜져 있다(11절) |
@@ -607,6 +619,57 @@ grep -n -A1 'align:' real/config/robot.yaml | head -4
 
 ---
 
+## 12. 차를 출발 표시가 아닌 곳에 놓았을 때
+
+`real-v3.5` 는 기동할 때 **레이저 한 장을 지도와 맞춰 차가 어디 있는지 먼저 찾는다**(경로 위를 0.25 m 간격으로
+훑고, 좌우 ±0.25 m·방향 ±0.17 rad 까지 본 뒤 가장 맞는 자리를 다듬는다). 전제는 **차가 트랙 위에 진행 방향으로**
+놓여 있다는 것이다.
+
+### 12-1. 기동 때 찍히는 줄과 그 뜻
+
+| 찍히는 줄 | 뜻 | 사람이 할 일 |
+|---|---|---|
+| `laser match: the car is at (x, y, yaw), path index N, cost ... margin ...` | 찾았다. 그 자리로 위치추정을 심었다 | **없다.** `출발 준비 완료` 를 기다려 `go` |
+| `laser match did not place the car: two places on the track match almost equally` | 트랙의 두 곳이 거의 똑같이 보인다(직선 구간에서 흔하다) | 12-3 |
+| `laser match did not place the car: best match ... is over the ... limit` | 어느 자리도 잘 맞지 않는다(트랙 밖, 사람·물건이 많이 가림, 맵이 다름) | 12-3 |
+
+찾지 못하면 **추측하지 않고** 저장된 출발 위치로 심는다. 차가 그 자리에 없으면 다음 절의 안전장치가 막는다.
+
+### 12-2. 안전장치 — 틀린 자리에서는 `출발 준비 완료` 가 뜨지 않는다
+
+출발 전 자가 점검이 **지금 자세에서 스캔이 지도와 맞는지**를 본다(`race.selfcheck.match_max_m`, 기본 **0.14 m**).
+
+```
+ok    laser scan matches the map at this pose (0.053 m over 240 beams, limit 0.140 m)
+FAIL  the laser scan does not match the map at this pose (0.265 m, limit 0.140 m over 240 beams):
+      the car is not where localization thinks it is
+```
+
+- 자세가 맞으면 **0.05~0.06 m** 가 나온다. 0.4 m 어긋나면 **0.2~0.34 m** 가 나온다(시뮬 측정).
+- FAIL 이면 `REFUSING TO START` 로 끝난다. **공분산이 작아도(=확신에 차 있어도) 막는다** —
+  `real-v3.4` 까지 없던 보호다.
+- 수렴 대기 줄에 `지도 일치 0.053 m` 로 실시간 값이 같이 찍히므로, 차를 옮기면서 숫자가 내려가는 것을 볼 수 있다.
+- 기준을 넘지만 분명히 맞는 자세라면(실차 맵이 흐려서 값이 전반적으로 크면) `match_max_m` 을 올린다.
+  **올리기 전에 맞는 자세에서의 값을 먼저 적어 둔다** — 그 값의 2배가 적당한 기준이다.
+
+### 12-3. 못 찾았을 때 사람이 할 일 (적은 쪽부터)
+
+1. **코너에 놓는다.** 코너는 생김새가 뚜렷해서 한 장으로 찾힌다. 시뮬에서 코너 2곳은 모두 사람 조작 없이
+   찾혔고, 직선·출발선 4곳은 모두 "확실하지 않다"로 거부됐다(`real/REPORT_REAL_V3_5.md` 4절).
+2. **차를 1~3 m 밀면서** launch 터미널에 `pose` 를 한 번 친다. `pose` 는 먼저 레이저로 찾아보고,
+   실패하면 저장된 출발 위치로 되돌아간다.
+3. **출발 표시 위치에 맞춰 놓고 `pose`.** 이것은 항상 된다(저장된 자세를 그대로 심는다).
+
+세 방법 모두 **`지도 일치` 값이 0.14 m 밑으로 내려가야** `출발 준비 완료` 가 뜬다. 숫자를 보고 판단한다.
+
+### 12-4. 랩 카운트와 랩타임은 출발 위치와 무관하다
+
+랩은 **무장한 자리에서 경로 한 바퀴만큼 전진**하면 1랩이고, 랩타임은 그때부터 잰다
+(`start_idx` 는 무장 시점의 최근접 경로 인덱스다). 출발 표시가 아닌 곳에서 시작해도
+**랩 수·랩타임은 정상으로 기록된다.** 출발점 가정에 묶인 것은 없다.
+
+---
+
 ## 부록 A. colcon build 로 쓰는 방법 (선택)
 
 기본은 빌드 없이 파일 경로로 실행하는 것이다(위 전부). 패키지로 쓰고 싶으면:
@@ -633,6 +696,7 @@ ros2 launch limo_race checkup.launch.py
 |---|---|
 | `real/launch/race.launch.py`, `real/launch/limo_ops.py` | 실행 조립, 실패 안내, `light_stage` 처리 |
 | `real/launch/console.py` | 터미널 조작: 단어를 읽어 `/race/go`·`/race/estop`·`/race/repose` 로 보낸다 |
+| `real/race/relocalize.py` | 스캔을 지도와 맞춰 차 위치를 찾고, 출발 전 자세 점검에 쓰는 일치도를 잰다(12절) |
 | `real/config/robot.yaml` | 설정(이 하나만 읽는다) |
 | `real/race/localization/launch_amcl.py` | `map_server` + `amcl` + `lifecycle_manager`, 출발 위치 자동 시드 |
 | `real/race/race_node_real.py` | 주행 노드(`--mode unified`) |
@@ -694,12 +758,15 @@ unset GITHUB_PAT && history -c && history -w
 
 ```bash
 git fetch --tags origin
+git checkout real-v3.4     # 출발 위치 안전장치 전(공분산만 보고 출발 준비를 띄운다)
 git checkout real-v3.3     # 터미널 조작 전(출발·정지를 ssh 의 ros2 topic pub 으로 보낸다)
 git checkout real-v3.2     # 두 스위치가 없던 판(주행은 real-v3.3 꺼짐과 같다)
 git checkout real-v3.1     # 실행 방식 단순화 전(세션 스크립트 방식)
 git describe --tags
 ```
 
+`real-v3.5` 의 주행 코드는 `real-v3.4` 와 같다(바뀐 것은 출발 전 점검과 위치추정 시드뿐이다).
+되돌리면 **엉뚱한 자리에서 출발 준비가 뜨는 길이 다시 열린다** — 12절을 읽고 결정한다.
 `real-v3.4` 의 주행 코드는 `real-v3.3` 과 같다(바뀐 것은 조작 입력과 안내 문구뿐이다).
 `real-v3.3` 의 두 스위치를 끈 주행은 `real-v3.2` 와 같으므로, 되돌리기보다 **스위치를 `0` 으로 되돌리는 것이 먼저다**
 (11절). `real-v3.2` 로 내려가면 지연 측정 도구(`--latency-only`)와 C++ 정렬이 함께 없어지고,

@@ -16,11 +16,13 @@ sys.path.insert(0, RACE)
 sys.path.insert(0, os.path.join(os.path.dirname(RACE), 'diag'))
 import diaglib
 import racelib as rl
+import relocalize as rz
 
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, QoSDurabilityPolicy, QoSHistoryPolicy, QoSReliabilityPolicy
 from geometry_msgs.msg import PoseWithCovarianceStamped
+from sensor_msgs.msg import LaserScan
 from tf2_msgs.msg import TFMessage
 from tf2_ros import Buffer, TransformListener, LookupException, ConnectivityException, ExtrapolationException
 
@@ -67,6 +69,7 @@ class LocCheck(Node):
         self.init_pub = self.create_publisher(PoseWithCovarianceStamped, '/initialpose', LATCHED)
         self.pose = None
         self.pose_count = 0
+        self.scan = None
         self.create_subscription(PoseWithCovarianceStamped, '/amcl_pose', self.on_pose, LATCHED)
         self.odom_tf_last = None
         self.odom_tf_anomalies = 0
@@ -124,6 +127,39 @@ class LocCheck(Node):
         return pose, max(0.0, now - stamp)
 
 
+def search_start_pose(session, node, map_dir, map_yaml, scan_topic, cfg, wait_s):
+    out = {'ran': True, 'ok': False, 'why': '', 'pose': None}
+    npz = os.path.join(map_dir, 'global_path.npz')
+    if not os.path.isfile(npz):
+        out['why'] = 'no global_path.npz in %s' % map_dir
+        return out
+    sub = node.create_subscription(LaserScan, scan_topic,
+                                   lambda m: setattr(node, 'scan', m), SENSOR)
+    t0 = time.time()
+    while time.time() - t0 < wait_s and node.scan is None:
+        rclpy.spin_once(node, timeout_sec=0.1)
+    node.destroy_subscription(sub)
+    if node.scan is None:
+        out['why'] = 'no %s in %.0f s' % (scan_topic, wait_s)
+        return out
+    msg = node.scan
+    data = np.load(npz)
+    free, occ, res, origin, _ = rl.load_map(map_yaml)
+    hole = float(session.cfg.get('race', {}).get('map', {}).get('hole_fill_max_m2', 1.2))
+    field = rl.WallField(rl.drivable_mask(free, occ, res, origin, None,
+                                          hole_fill_max_m2=hole), res, origin, max_dist=4.0)
+    lidar_x = float(session.cfg.get('body', {}).get('lidar_x_m', 0.124))
+    r = np.asarray(msg.ranges, dtype=np.float64)
+    ang = msg.angle_min + np.arange(len(r)) * msg.angle_increment
+    use = dict(cfg)
+    use['range_max_m'] = min(float(use['range_max_m']), float(msg.range_max))
+    res_out = rz.search(field, data['path_xy'], data['path_heading'], r, ang,
+                        (lidar_x, 0.0, 0.0), use)
+    out.update({k: res_out[k] for k in ('ok', 'why', 'pose', 'cost', 'margin', 'idx',
+                                        'runner_idx', 'beams', 'candidates')})
+    return out
+
+
 def read_start_pose(map_dir, override):
     if override:
         v = [float(x) for x in override.split(',')]
@@ -145,6 +181,8 @@ def main():
     ap.add_argument('--map-name', default='track_real', help='map directory under real/race/maps')
     ap.add_argument('--map-yaml', default=None, help='map yaml instead of the --map-name default')
     ap.add_argument('--initial-pose', default=None, help='x,y,yaw in the map frame')
+    ap.add_argument('--search-wait', type=float, default=5.0,
+                    help='seconds to wait for a scan before matching it against the map')
     ap.add_argument('--hold', action='store_true',
                     help='keep the nodes running until Ctrl+C instead of only checking')
     ap.add_argument('--settle', type=float, default=20.0,
@@ -170,7 +208,8 @@ def main():
     session = diaglib.Session(args, 'launch_amcl')
     diaglib.interrupt_on_signals()
     cfg = session.cfg
-    acfg = cfg.get('race', {}).get('localization', {}).get('amcl', {})
+    lcfg = cfg.get('race', {}).get('localization', {})
+    acfg = lcfg.get('amcl', {})
     scan_topic = cfg.get('topics', {}).get('scan', '/scan')
     map_dir = os.path.join(MAPS_DIR, args.map_name)
     map_yaml = args.map_yaml or os.path.join(map_dir, 'map.yaml')
@@ -179,6 +218,25 @@ def main():
         return 2
     pose, pose_src = read_start_pose(map_dir, args.initial_pose)
     print('map %s' % map_yaml)
+
+    rclpy.init(signal_handler_options=rclpy.signals.SignalHandlerOptions.NO)
+    node = LocCheck(session.sim)
+    scfg = rz.config((lcfg or {}).get('search', {}))
+    search = {'ran': False}
+    if bool(scfg.get('enable', True)) and not args.initial_pose:
+        search = search_start_pose(session, node, map_dir, map_yaml, scan_topic,
+                                   scfg, float(args.search_wait))
+        if search.get('ok'):
+            pose = search['pose']
+            pose_src = 'laser matched the map at path index %d' % search['idx']
+            print('laser match: the car is at (%.3f, %.3f, %.3f rad), path index %d, '
+                  'cost %.3f m, margin %.3f m over %d beams'
+                  % (pose[0], pose[1], pose[2], search['idx'], search['cost'],
+                     search['margin'], search['beams']))
+        else:
+            print('laser match did not place the car: %s' % search.get('why', ''))
+            print('  seeding the saved start pose instead - if the car is not on that mark,')
+            print('  the race node will refuse to start and say so.')
     print('initial pose (%.3f, %.3f, %.3f rad) from %s' % (pose[0], pose[1], pose[2], pose_src))
 
     sim = ['-p', 'use_sim_time:=true'] if session.sim else []
@@ -215,8 +273,6 @@ def main():
                             '-p', "node_names:=['map_server','amcl']",
                             '-p', 'bond_timeout:=0.0'] + sim, log))
 
-        rclpy.init(signal_handler_options=rclpy.signals.SignalHandlerOptions.NO)
-        node = LocCheck(session.sim)
         cov = [float(acfg.get('initial_cov_xx', 0.05)), float(acfg.get('initial_cov_yy', 0.05)),
                float(acfg.get('initial_cov_aa', 0.03))]
         got = None
@@ -238,6 +294,7 @@ def main():
             'date': time.strftime('%Y-%m-%dT%H:%M:%S'), 'sim': session.sim,
             'loc': 'amcl', 'map_yaml': map_yaml, 'map_name': args.map_name,
             'initial_pose': pose, 'initial_pose_source': pose_src,
+            'search': search,
             'scan_topic': scan_topic, 'params': {k: acfg[k] for k in sorted(acfg)},
             'settle_s': time.time() - t0,
         }

@@ -141,7 +141,7 @@ def main():
     args = ap.parse_args()
     cfg_path = args.config or os.path.join(REAL, 'config', 'robot.yaml')
     repose_cmd = [sys.executable, '-u', os.path.join(HERE, 'set_initialpose.py'),
-                  '--config', cfg_path, '--map-name', args.map_name]
+                  '--config', cfg_path, '--map-name', args.map_name, '--search']
     if args.sim:
         repose_cmd += ['--sim', '--yes']
     bar = '=' * 72

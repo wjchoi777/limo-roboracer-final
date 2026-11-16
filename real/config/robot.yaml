@@ -366,6 +366,7 @@ race:
   selfcheck:
     scan_min_hz: 5.0
     odom_min_hz: 10.0
+    match_max_m: 0.14
     tf_max_age_s: 0.3
     cov_xy_max: 0.25
     cov_yaw_max: 0.2
@@ -405,5 +406,14 @@ race:
       initial_cov_xx: 0.05
       initial_cov_yy: 0.05
       initial_cov_aa: 0.03
+    search:
+      enable: true
+      beams: 240
+      cap_m: 0.5
+      trim: 0.8
+      step_m: 0.25
+      cost_max_m: 0.14
+      margin_min_m: 0.05
+      separate_m: 4.0
     carto:
       pbstream: ''
