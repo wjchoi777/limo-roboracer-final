@@ -115,6 +115,8 @@ def t_5_one_config_has_the_same_values_as_real_v3_1():
           b['race']['obs2']['align'].pop('cpp', None), 0)
     check('the scan-vs-map gate has a limit',
           b['race']['selfcheck'].pop('match_max_m', None), 0.14)
+    check('the operator gets a window to fix the pose',
+          b['race']['selfcheck'].pop('match_wait_s', None), 180.0)
     check('the start-pose search ships on',
           (b['race']['localization'].pop('search', {}) or {}).get('enable'), True)
     diff = []

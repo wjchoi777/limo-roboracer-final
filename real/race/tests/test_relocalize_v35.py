@@ -173,6 +173,8 @@ def t_7_the_shipped_config_is_the_one_that_was_measured():
     check('runner-up separation', s['separate_m'], 4.0)
     check('gate limit matches the search cost limit',
           cfg['race']['selfcheck']['match_max_m'], 0.14)
+    check('a wrong pose is waited on, not failed instantly',
+          cfg['race']['selfcheck']['match_wait_s'], 180.0)
 
 
 def main():

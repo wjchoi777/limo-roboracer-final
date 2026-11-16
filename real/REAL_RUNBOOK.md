@@ -1,8 +1,12 @@
 # 실차 런북 — LIMO PRO, Roboracer 기말
 
-**실차 기준 태그: `real-v3.5`**  (이미지 `wj7777/limo_race:real-v3.5`)
+**실차 기준 태그: `real-v3.6`**  (이미지 `wj7777/limo_race:real-v3.6`)
 
-2026-11-17. 기준 소스는 `real-v3.5` 태그(저장소 `wjchoi777/limo-roboracer-final`)다.
+2026-11-17. 기준 소스는 `real-v3.6` 태그(저장소 `wjchoi777/limo-roboracer-final`)다.
+`real-v3.6` 은 `real-v3.5` 의 안전장치를 **사람이 고칠 수 있게** 만든 것이다(검증은 `real/REPORT_REAL_V3_6.md`):
+자세가 틀리면 **바로 끝내지 않고 최대 180 s 기다리므로**, 그 사이에 **RViz 로 차가 있는 자리를 찍으면**
+그 자리에서 `출발 준비 완료` 가 뜬다 — 12-4 절. 자세가 맞을 때의 동작은 `real-v3.5` 와 같다.
+
 `real-v3.5` 는 `real-v3.4` 에 **출발 위치 안전장치**를 더한 것이다(검증은 `real/REPORT_REAL_V3_5.md`).
 
 - **기동할 때 레이저로 차가 어디 있는지 먼저 찾아본다.** 확실히 찾으면 거기로 위치추정을 심는다 —
@@ -51,12 +55,12 @@
 
 ```bash
 cd ~/Documents
-git clone --branch real-v3.5 https://github.com/wjchoi777/limo-roboracer-final.git
+git clone --branch real-v3.6 https://github.com/wjchoi777/limo-roboracer-final.git
 cd limo-roboracer-final
-docker pull wj7777/limo_race:real-v3.5
+docker pull wj7777/limo_race:real-v3.6
 docker run -d --name limo_race --network host --privileged \
   -v /home/agilex:/home/agilex -w /home/agilex/Documents/limo-roboracer-final \
-  -e LIMO_MODEL=PRO wj7777/limo_race:real-v3.5 sleep infinity
+  -e LIMO_MODEL=PRO wj7777/limo_race:real-v3.6 sleep infinity
 docker exec -it limo_race bash
 ```
 
@@ -380,6 +384,44 @@ ros2 launch real/launch/mapping.launch.py
 
 ---
 
+## 3-A. 매핑 결과는 한 폴더에 있다 — 다른 로봇으로 옮기기
+
+매핑 launch 가 만드는 것은 **전부 `real/race/maps/<맵이름>/` 한 폴더**에 들어간다. 맵 이름은 `track` 으로 고정이므로
+실차에서는 **`real/race/maps/track/`** 이다(시뮬은 `sim_track`). `map.yaml` 이 이미지를 `image: map.pgm` 처럼
+**상대 경로**로 가리키므로 이 폴더는 그대로 옮겨도 된다.
+
+| 파일 | 무엇 | 주행에 필요한가 |
+|---|---|---|
+| `map.yaml` | 해상도·원점·이미지 이름 | **필요** |
+| `map.pgm` | 점유 격자 지도 | **필요** |
+| `global_path.npz` | 전역 경로(+ 지도 해시, 차체 치수) | **필요** |
+| `start_pose.yaml` | 저장된 출발 자세 (AMCL 시드와 `pose` 가 쓴다) | **필요** |
+| `map_traj.npy` | 매핑 때 지나간 궤적. 경로를 **다시 만들 때** 입력 | 경로 재생성에만 |
+| `map_traj_odom.npy` | 위 궤적의 odom 좌표 사본 | 진단용 |
+| `map.pbstream` | cartographer 상태(약 5 MB). AMCL 주행에는 쓰지 않는다 | 아니다 |
+
+### 옮기는 명령 (노트북에서 한 줄)
+
+```bash
+scp -r real/race/maps/track agilex@<받는 로봇 IP>:~/Documents/limo-roboracer-final/real/race/maps/
+```
+
+로봇끼리 직접 보낼 때도 같다(보내는 로봇에서 실행):
+
+```bash
+scp -r ~/Documents/limo-roboracer-final/real/race/maps/track agilex@<받는 로봇 IP>:~/Documents/limo-roboracer-final/real/race/maps/
+```
+
+- **폴더째로 옮긴다.** `global_path.npz` 에 지도 이미지의 SHA256 이 들어 있어서, 지도만 바꾸거나 경로만 바꾸면
+  주행 노드가 `the map image changed since the path was built` 로 **출발을 거부한다.**
+- 받는 쪽 경로는 **클론 디렉터리 안**이다. 컨테이너는 호스트 홈을 그대로 마운트하므로 호스트에 넣으면 컨테이너가 본다.
+- 받는 로봇의 **차체 치수(`robot.yaml` 의 `body`)가 다르면 경로를 다시 만든다**(경로에 차체 폭이 들어가 있다):
+  `ros2 launch real/launch/mapping.launch.py path_only:=true` — 맵은 그대로 두고 경로만 다시 만든다.
+- 받은 뒤 확인: `ros2 launch real/launch/race.launch.py` 를 띄워 `SELF CHECK` 가 통과하는지 본다.
+  출발 자세가 다른 자리면 12절대로 한다.
+
+---
+
 ## 4. 설정 파일은 하나다 — `real/config/robot.yaml`
 
 맨 위 두 블록만 고친다. 나머지는 손대지 않는다.
@@ -654,15 +696,52 @@ FAIL  the laser scan does not match the map at this pose (0.265 m, limit 0.140 m
 
 ### 12-3. 못 찾았을 때 사람이 할 일 (적은 쪽부터)
 
+0. **RViz 로 차가 있는 자리를 찍는다**(12-4). launch 를 끄지 않고 그 자리에서 해결된다 — 가장 확실하다.
 1. **코너에 놓는다.** 코너는 생김새가 뚜렷해서 한 장으로 찾힌다. 시뮬에서 코너 2곳은 모두 사람 조작 없이
    찾혔고, 직선·출발선 4곳은 모두 "확실하지 않다"로 거부됐다(`real/REPORT_REAL_V3_5.md` 4절).
 2. **차를 1~3 m 밀면서** launch 터미널에 `pose` 를 한 번 친다. `pose` 는 먼저 레이저로 찾아보고,
    실패하면 저장된 출발 위치로 되돌아간다.
 3. **출발 표시 위치에 맞춰 놓고 `pose`.** 이것은 항상 된다(저장된 자세를 그대로 심는다).
 
-세 방법 모두 **`지도 일치` 값이 0.14 m 밑으로 내려가야** `출발 준비 완료` 가 뜬다. 숫자를 보고 판단한다.
+네 방법 모두 **`지도 일치` 값이 0.14 m 밑으로 내려가야** `출발 준비 완료` 가 뜬다. 숫자를 보고 판단한다.
+**자세가 틀린 동안에는 주행 노드가 최대 180 s(`match_wait_s`) 기다린다** — 그 사이에 고치면 바로 출발 준비가 뜬다.
 
-### 12-4. 랩 카운트와 랩타임은 출발 위치와 무관하다
+### 12-4. RViz 로 차가 있는 자리를 찍는다 (가장 확실한 방법)
+
+`출발 준비 완료` 가 안 뜨고 `지도 일치` 가 0.14 m 보다 크면, **주행 launch 를 끄지 않고** RViz 에서 자리를 찍으면 된다.
+찍는 즉시 위치추정이 그 자리로 다시 잡히고, 맞으면 **그 자리에서 바로 `출발 준비 완료` 가 뜬다**(최대 180 s 기다린다).
+
+**노트북이 아니라 로봇 화면(호스트 셸)에서** 띄우는 것이 가장 간단하다. 컨테이너가 아니라 **호스트**다.
+
+```bash
+source /opt/ros/humble/setup.bash
+rviz2
+```
+
+RViz 에서 세 가지만 맞춘다.
+
+| 항목 | 값 |
+|---|---|
+| 왼쪽 위 **Fixed Frame** | **`map`** |
+| **Add → By topic → `/map` → Map** | 지도가 보인다 |
+| (선택) **Add → By topic → `/scan` → LaserScan** | 지금 보고 있는 벽이 보인다 — 맞춰 찍기 쉽다 |
+
+그 다음 위쪽 툴바의 **`2D Pose Estimate`** 를 누르고,
+
+1. 지도에서 **차가 실제로 있는 지점**을 누른 채
+2. **차가 바라보는 방향으로** 끌어서 놓는다.
+
+`/initialpose` 가 발행되고 주행 터미널의 `지도 일치` 숫자가 즉시 바뀐다. **0.14 m 밑으로 내려가면** 자가 점검이
+통과하고 `출발 준비 완료` 가 뜬다. 그 다음 `go`.
+
+- **대충 찍어도 된다.** 0.3 m·15° 정도 틀리게 찍어도 위치추정이 스스로 보정해 맞는 자리로 수렴한다(시뮬 확인).
+- **엉뚱한 곳(수 m 밖)을 찍으면 통과하지 않는다.** 숫자가 0.14 밑으로 내려가지 않으므로 다시 찍으면 된다.
+  **틀린 자리에서 출발 준비가 뜨는 일은 없다.**
+- `/scan` 을 같이 띄워 두면 레이저가 그리는 벽과 지도의 벽을 겹쳐 보면서 찍을 수 있어 한 번에 맞는다.
+- RViz 가 없거나 화면을 못 쓰면 12-3 의 `pose` 방법을 쓴다.
+- 180 s 안에 아무것도 안 하면 `REFUSING TO START` 로 끝난다. 그때는 launch 를 다시 띄운다.
+
+### 12-5. 랩 카운트와 랩타임은 출발 위치와 무관하다
 
 랩은 **무장한 자리에서 경로 한 바퀴만큼 전진**하면 1랩이고, 랩타임은 그때부터 잰다
 (`start_idx` 는 무장 시점의 최근접 경로 인덱스다). 출발 표시가 아닌 곳에서 시작해도
@@ -758,6 +837,7 @@ unset GITHUB_PAT && history -c && history -w
 
 ```bash
 git fetch --tags origin
+git checkout real-v3.5     # RViz 로 고칠 수 없던 판(자세가 틀리면 2 s 뒤 바로 끝난다)
 git checkout real-v3.4     # 출발 위치 안전장치 전(공분산만 보고 출발 준비를 띄운다)
 git checkout real-v3.3     # 터미널 조작 전(출발·정지를 ssh 의 ros2 topic pub 으로 보낸다)
 git checkout real-v3.2     # 두 스위치가 없던 판(주행은 real-v3.3 꺼짐과 같다)
@@ -765,6 +845,7 @@ git checkout real-v3.1     # 실행 방식 단순화 전(세션 스크립트 방
 git describe --tags
 ```
 
+`real-v3.6` 의 주행 코드는 `real-v3.5` 와 같다(바뀐 것은 틀린 자세를 기다리는 동작뿐이다).
 `real-v3.5` 의 주행 코드는 `real-v3.4` 와 같다(바뀐 것은 출발 전 점검과 위치추정 시드뿐이다).
 되돌리면 **엉뚱한 자리에서 출발 준비가 뜨는 길이 다시 열린다** — 12절을 읽고 결정한다.
 `real-v3.4` 의 주행 코드는 `real-v3.3` 과 같다(바뀐 것은 조작 입력과 안내 문구뿐이다).

@@ -367,6 +367,7 @@ race:
     scan_min_hz: 5.0
     odom_min_hz: 10.0
     match_max_m: 0.14
+    match_wait_s: 180.0
     tf_max_age_s: 0.3
     cov_xy_max: 0.25
     cov_yaw_max: 0.2

@@ -619,8 +619,11 @@ class RaceNodeReal(Node):
         self.reloc_cfg = rz.config((rc.get('localization', {}) or {}).get('search', {}))
         self.reloc_inside = None
         self.match_max = float(self.sck.get('match_max_m', 0.14))
+        self.match_wait_s = float(self.sck.get('match_wait_s', 180.0))
         self.match_cost = None
         self.match_beams = 0
+        self._match_log = 0.0
+        self._match_seen_bad = False
         self.tracker = ob.Tracker(o2.get('track', {}))
         _tr = o2.get('track', {})
         self.vehicle_hold_s = float(_tr.get('vehicle_hold_s', 0.8))
@@ -1684,6 +1687,9 @@ class RaceNodeReal(Node):
               and self.amcl_count >= need
               and max(cov) > 0.0
               and cov[0] <= cxy and cov[1] <= cxy and cov[2] <= caa)
+        mc = getattr(self, 'match_cost', None)
+        if ok and mc is not None and mc > getattr(self, 'match_max', 0.14):
+            ok = False
         if not ok:
             self._converge_since = None
             return False, cov
@@ -1712,6 +1718,21 @@ class RaceNodeReal(Node):
         self.state = 'localization_converging'
         self.refresh_localization_while_stopped(now)
         limit = float(self.sck.get('converge_timeout_s', 45.0))
+        pose_wrong = self.match_cost is not None and self.match_cost > self.match_max
+        if pose_wrong:
+            self._match_seen_bad = True
+        if self._match_seen_bad:
+            limit = max(limit, self.match_wait_s)
+        if pose_wrong:
+            if now - self._match_log > 5.0:
+                self._match_log = now
+                print('  차가 위치추정이 믿는 자리에 없다 (지도 일치 %.3f m > %.3f m). '
+                      '%.0f s 안에 아래 중 하나를 하면 그때 출발 준비가 뜬다:'
+                      % (self.match_cost, self.match_max,
+                         limit - (now - self._converge_t0)), flush=True)
+                print('    1) RViz 의 2D Pose Estimate 로 차가 있는 자리를 찍는다', flush=True)
+                print('    2) 차를 코너로 옮기고 pose 를 친다', flush=True)
+                print('    3) 출발 표시 위치에 맞춰 놓고 pose 를 친다', flush=True)
         if now - self._converge_log > 1.0:
             self._converge_log = now
             print('  위치추정 수렴 대기 %.0f s: /amcl_pose %d회, cov %s, 지도 일치 %s '
@@ -1727,14 +1748,17 @@ class RaceNodeReal(Node):
         if now - self._converge_t0 > limit:
             bar = '=' * 72
             print(bar)
-            print('  REFUSING TO START: 위치추정이 %.0f s 안에 수렴하지 않았다 '
-                  '(/amcl_pose %d회, cov %s)'
-                  % (limit, self.amcl_count,
-                     'none' if cov is None else '%.4f/%.4f/%.4f' % cov))
+            why = ('차가 위치추정이 믿는 자리에 없다'
+                   if self._match_seen_bad else '위치추정이 수렴하지 않았다')
+            print('  REFUSING TO START: %s (%.0f s, /amcl_pose %d회, cov %s, 지도 일치 %s)'
+                  % (why, limit, self.amcl_count,
+                     'none' if cov is None else '%.4f/%.4f/%.4f' % cov,
+                     'none' if self.match_cost is None else '%.3f m' % self.match_cost))
             if self.match_cost is not None and self.match_cost > self.match_max:
                 print('  지도 일치 %.3f m 가 한계 %.3f m 를 넘는다: 차가 위치추정이 믿는 자리에 없다.'
                       % (self.match_cost, self.match_max))
-            print('  다음 행동: 차를 출발 표시 위치에 맞춰 놓고 pose 를 한 번 친다.')
+            print('  다음 행동: RViz 의 2D Pose Estimate 로 차가 있는 자리를 찍거나,')
+            print('            차를 출발 표시 위치에 맞춰 놓고 pose 를 한 번 친다.')
             print('            그래도 수렴하지 않으면 매핑 launch 로 맵을 다시 만든다.')
             print(bar, flush=True)
             self.exit_reason = 'localization did not converge in %.0f s' % limit
