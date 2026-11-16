@@ -109,6 +109,8 @@ def t_5_one_config_has_the_same_values_as_real_v3_1():
     a.pop('description', None)
     b.pop('description', None)
     check('light_stage is the only new key', b.pop('light_stage', None), 2)
+    check('the command-latency switch ships off',
+          b['race']['control'].pop('cmd_latency_s', None), 0.0)
     diff = []
 
     def walk(x, y, p=''):

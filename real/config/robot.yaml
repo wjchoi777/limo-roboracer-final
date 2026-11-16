@@ -105,6 +105,7 @@ race:
     rate_hz: 30.0
     lookahead_base: 0.2
     lookahead_gain: 0.3
+    cmd_latency_s: 0.0
     lookahead_min_m: 0.12
     lookahead_floor_enable: false
     lookahead_floor_m: 0.45

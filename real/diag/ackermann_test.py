@@ -5,6 +5,7 @@ import math
 import os
 import signal
 import statistics
+import subprocess
 import sys
 import time
 
@@ -26,6 +27,8 @@ SENSOR_QOS = QoSProfile(
 )
 
 RATE_HZ = 50.0
+LATENCY_GATE_S = 0.15
+LATENCY_MOVE_MPS = 0.02
 
 
 class Abort(Exception):
@@ -509,6 +512,89 @@ def test_deadtime(T):
     }
 
 
+def spawn_load(n):
+    procs = []
+    for _ in range(max(0, n)):
+        procs.append(subprocess.Popen(
+            [sys.executable, '-c', 'while True: pass'],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+    return procs
+
+
+def stop_load(procs):
+    for p in procs:
+        try:
+            p.terminate()
+        except OSError:
+            pass
+    for p in procs:
+        try:
+            p.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            p.kill()
+
+
+def test_latency(T, reps, speed, load):
+    T.step_gate('command latency - %d steps at v=%+.2f m/s, wheels off the ground'
+                % (reps, speed))
+    speed = T.clamp(speed)
+    procs = spawn_load(load)
+    recs = []
+    dt = 1.0 / RATE_HZ
+    try:
+        for i in range(reps):
+            T.rig.halt()
+            t_idle = time.time()
+            while time.time() - t_idle < 1.0:
+                T.rig.publish(0.0, 0.0)
+                rclpy.spin_once(T.rig, timeout_sec=0.01)
+            rows = []
+            t0 = time.time()
+            while time.time() - t0 < 1.5:
+                now = time.time()
+                T.rig.publish(speed, 0.0)
+                rclpy.spin_once(T.rig, timeout_sec=dt * 0.5)
+                row = T.rig.sample(now - t0, speed, 0.0)
+                row['test'] = 'latency_%02d' % i
+                row['phase'] = 'drive'
+                rows.append(row)
+                time.sleep(max(0.0, dt - (time.time() - now)))
+            T.rig.halt()
+            T.rows.extend(rows)
+            move = next((r['t'] for r in rows if r.get('odom_v') is not None
+                         and abs(r['odom_v']) >= LATENCY_MOVE_MPS), None)
+            recs.append({'step': i, 'dead_time_s': move,
+                         'rise_time_63_s': rise_time(rows, speed),
+                         'samples': len(rows)})
+            print('    step %d: dead time %s s, rise %s s'
+                  % (i, diaglib.fmt(move, 3), diaglib.fmt(recs[-1]['rise_time_63_s'], 3)))
+            if T.s.expired():
+                break
+    finally:
+        stop_load(procs)
+    dead = [r['dead_time_s'] for r in recs if r['dead_time_s'] is not None]
+    rise = [r['rise_time_63_s'] for r in recs if r['rise_time_63_s'] is not None]
+    med = statistics.median(dead) if dead else None
+    out = {'v_cmd': speed, 'steps': recs, 'load_processes': load,
+           'sample_period_s': dt, 'move_threshold_mps': LATENCY_MOVE_MPS,
+           'gate_s': LATENCY_GATE_S,
+           'loadavg_1min': os.getloadavg()[0], 'cores': os.cpu_count(),
+           'dead_time_median_s': med,
+           'dead_time_max_s': max(dead) if dead else None,
+           'rise_time_median_s': statistics.median(rise) if rise else None,
+           'steps_without_motion': len(recs) - len(dead)}
+    if med is None:
+        out['verdict'] = 'no motion measured - check the wheels and /odom'
+    elif med <= LATENCY_GATE_S:
+        out['verdict'] = 'under the %.2f s gate: leave race.control.cmd_latency_s at 0.0' \
+                         % LATENCY_GATE_S
+    else:
+        out['verdict'] = 'over the %.2f s gate: set race.control.cmd_latency_s to %.3f' \
+                         % (LATENCY_GATE_S, med)
+    print('  median dead time %s s, max %s s -> %s'
+          % (diaglib.fmt(med, 3), diaglib.fmt(out['dead_time_max_s'], 3), out['verdict']))
+    return out
+
 def test_drift(T):
     if not T.s.confirm('--drift: mark the start pose on the floor, then'):
         raise Abort('operator stopped before the drift test')
@@ -590,13 +676,29 @@ def main():
     ap.add_argument('--measure', action='store_true',
                     help='drive a circle and enter the tape-measured diameter')
     ap.add_argument('--reverse', action='store_true', help='run the reverse and reversal tests')
+    ap.add_argument('--latency', action='store_true',
+                    help='measure the command-to-odometry dead time (needs --stand)')
+    ap.add_argument('--latency-only', action='store_true',
+                    help='run the latency test alone, nothing else')
+    ap.add_argument('--latency-reps', type=int, default=5,
+                    help='how many command steps to average (default 5)')
+    ap.add_argument('--latency-speed', type=float, default=0.2,
+                    help='step command speed in m/s (default 0.2)')
+    ap.add_argument('--latency-load', type=int, default=0,
+                    help='busy processes to run during the measurement, for the loaded re-check')
     ap.add_argument('--skip-sweep', action='store_true', help='skip the curvature sweep')
     ap.add_argument('--force-mode', action='store_true',
                     help='start even when /limo_status does not report Ackermann')
     args = ap.parse_args()
 
+    if args.latency_only:
+        args.latency = True
+        args.skip_sweep = True
     if not args.stand and not args.floor:
         print('pass --stand (wheels off the ground) or --floor (on the floor)')
+        return 2
+    if args.latency and not args.stand:
+        print('--latency needs --stand: the step test drives the wheels with no space limit')
         return 2
 
     session = diaglib.Session(args, 'ackermann_test (%s)' % ('stand' if args.stand else 'floor'),
@@ -666,8 +768,13 @@ def main():
         if not session.confirm('ready to drive - keep a hand on the kill switch'):
             raise Abort('operator stopped before the first test')
 
-        speeds = [0.1, 0.2, 0.3]
-        if args.fast:
+        if args.latency:
+            report['latency'] = test_latency(T, args.latency_reps, args.latency_speed,
+                                             args.latency_load)
+        else:
+            report['latency'] = {}
+        speeds = [] if args.latency_only else [0.1, 0.2, 0.3]
+        if args.fast and not args.latency_only:
             speeds.append(0.5)
         speeds = [s for s in speeds if s <= args.max_speed + 1e-9]
         report['straight'] = test_straight(T, speeds)
@@ -688,7 +795,7 @@ def main():
             report['curvature'] = []
             report['curvature_summary'] = {}
 
-        if args.floor:
+        if args.floor and not args.latency_only:
             report['stop_distance'] = test_stop_distance(
                 T, [v for v in (0.2, 0.3) if v <= args.max_speed + 1e-9])
         else:
@@ -789,6 +896,30 @@ def write_summary(session, r):
             L.append('- `%s`: %s' % (a['test'], a['reason']))
         L.append('')
 
+    lat = r.get('latency') or {}
+    if lat:
+        L.append('## 0) command latency (step from standstill, wheels up)')
+        L.append('')
+        L.append('- step v=%s m/s, %d steps, %d busy processes, %s cores, loadavg %s'
+                 % (f(lat.get('v_cmd'), 2), len(lat.get('steps') or []),
+                    lat.get('load_processes', 0), lat.get('cores'),
+                    f(lat.get('loadavg_1min'), 2)))
+        L.append('- sample period %s s, motion threshold %s m/s'
+                 % (f(lat.get('sample_period_s'), 3), f(lat.get('move_threshold_mps'), 3)))
+        L.append('- **dead time median %s s**, max %s s, rise to 63%% median %s s'
+                 % (f(lat.get('dead_time_median_s'), 3), f(lat.get('dead_time_max_s'), 3),
+                    f(lat.get('rise_time_median_s'), 3)))
+        L.append('- gate %s s -> %s' % (f(lat.get('gate_s'), 2), lat.get('verdict')))
+        if lat.get('steps_without_motion'):
+            L.append('- **%d steps produced no motion**' % lat['steps_without_motion'])
+        L.append('')
+        L.append('| step | dead time s | rise to 63% s | samples |')
+        L.append('|---|---|---|---|')
+        for x in lat.get('steps') or []:
+            L.append('| %d | %s | %s | %d |'
+                     % (x['step'], f(x.get('dead_time_s'), 3), f(x.get('rise_time_63_s'), 3),
+                        x.get('samples', 0)))
+        L.append('')
     L.append('## a) straight-line speed tracking')
     L.append('')
     L.append('| v_cmd | v_odom | ratio | rise to 63% | odom distance | samples |')
