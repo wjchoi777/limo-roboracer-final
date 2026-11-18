@@ -78,12 +78,11 @@ scp -r real/race/maps/track agilex@<받는 로봇 IP>:~/Documents/limo-roboracer
 | `real/race/` | 주행 노드·경로·장애물·플래너·위치추정(`race_node_real.py`, `racelib.py`, `obstacles.py`, `frenet_planner.py`, `relocalize.py`, `localization/`) | **필요** |
 | `real/race/maps/track/` | 맵·전역 경로·출발 자세 (매핑 launch 가 만든다, 저장소에 없다) | **필요** |
 | `real/race/cpp/` | C++ 스캔 정렬(기본 꺼짐, 켤 때만 빌드) | 선택 |
-| `real/race/tools/` | 상태 출력·위치 재설정·검사 스위트(`run_checks.sh`)·시뮬 하네스(`run_sim.sh`, `sim_lock.sh`, `simctl.sh`)·로그 업로드 | 운영·검증 |
-| `real/race/tests/` | 단위·회귀 검사 13종 | 검증 |
-| `real/race/sim_worlds/` | 시뮬 시험 world 생성기(정적 20종, 상대차, 예선 연속) | 시뮬 검증 |
-| `real/diag/` | 처음 점검·명령 지연·보정·CPU·카메라 진단 도구 | 1회차·진단 |
-| `real/package.xml`, `setup.py`, `limo_race/` | ament_python 패키지(선택 경로, `colcon build --base-paths real`) | 선택 |
-| `docker/` | 실차 이미지 Dockerfile 과 실행 스크립트 | 이미지 빌드 |
-| `src/limo_ros2/`, `src/pure_pursuit/` | Gazebo 시뮬용 패키지(차량 모델·world·sim launch) | 시뮬 전용 |
-| `worlds_q2/` | 중간시험 때 쓴 장애물 world (기록) | 아니다 |
+| `real/race/tools/` | 상태 출력(`race_ops.py`)·위치 재설정(`set_initialpose.py`)·`overlay.sh`·검사 스위트(`run_checks.sh`)·원격 실행 대비(`session.sh`, `racectl.py`)·로그 업로드(`push_robot_logs.sh`)·계획 재생(`replay_plan.py`)·시뮬 하네스(`run_sim.sh`, `sim_lock.sh`, `simctl.sh`, `sim_groundtruth.py`, `sim_obstacle_check.py`, `test_session_detach.sh`) | 운영·검증 |
+| `real/race/tests/` | 단위·회귀 검사 13종 + 고정 입력(`fixtures/`) | 검증 |
+| `real/race/sim_worlds/` | 시뮬 시험 world 생성기와 배치 실행(정적 20종, 상대차, 예선 연속) | 시뮬 검증 |
+| `real/diag/` | 처음 점검(`first_checkup.py`, `topic_probe.py`, `ackermann_test.py`)·보정(`quick_calib.py`)·CPU(`jetson_load.sh`)·카메라(`cam_check.sh`)·경량화 사본(`make_light_config.py`)·공용 모듈(`diaglib.py`) | 1회차·진단 |
+| `real/package.xml`, `setup.py`, `setup.cfg`, `resource/`, `limo_race/` | ament_python 패키지(선택 경로, RUNBOOK 부록 A) | 선택 |
+| `docker/` | 실차 이미지 Dockerfile 과 컨테이너 실행 스크립트 | 이미지 빌드 |
+| `src/limo_ros2/` | Gazebo 시뮬용 패키지(차량 모델·world·sim launch) | 시뮬 전용 |
 | `logs/` | 실행 로그(`logs/run_*`)와 진단 결과. 대부분 gitignore | 아니다 |
