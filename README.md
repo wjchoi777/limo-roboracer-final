@@ -1,74 +1,89 @@
 # limo-roboracer-final
 
-LIMO / RoboRacer Gazebo (ROS 2 Humble) 기말 워크스페이스.
-실차 운영은 [real/REAL_RUNBOOK.md](real/REAL_RUNBOOK.md), 실차 기준 태그는 `real-v3.2`(실행 방식 단순화: launch 3개 + `ros2 topic pub` 4줄, 설정 파일 하나. 주행 코드·설정값은 `real-v3.1` 과 같다 — [real/REPORT_SIMPLE_OPS.md](real/REPORT_SIMPLE_OPS.md)).
-중간시험 저장소(`limo-roboracer-midterm`) 에서 이 저장소로 옮긴 경위는 [real/MIGRATION.md](real/MIGRATION.md).
+AgileX LIMO PRO 실차 자율주행 스택 (ROS 2 Humble). `main` 이 실차 최종본이고(태그 `real-final`, 내용은 `real-v3.6`),
+절차 전문은 [RUNBOOK.md](RUNBOOK.md), 구조 요약·측정값·한계·결정 기록은 [NOTES.md](NOTES.md) 에 있다.
 
-아래는 중간시험 당시의 기록이다.
-- 시험 당일 절차: [docs/EXAM_PROCEDURE.md](docs/EXAM_PROCEDURE.md)
-- 알고리즘과 파라미터: [docs/SYSTEM_OVERVIEW.md](docs/SYSTEM_OVERVIEW.md)
-- 성적과 남은 위험: [docs/RESULTS_AND_RISKS.md](docs/RESULTS_AND_RISKS.md)
+## 시험 당일 명령
 
-## 시험 실행 순서
+### 처음 한 번 — 로봇 화면, 호스트 셸
 
-맵(`maps/`)과 `complete/global_path.npz` 는 저장소에 **없습니다**. 규정상 시험장에서 매핑부터 다시 만듭니다.
-옛 맵과 옛 패스는 `/home/wj/LIMO_GAZEBO_old_maps/` 로 옮겨뒀습니다.
+```bash
+cd ~/Documents
+git clone --branch main https://github.com/wjchoi777/limo-roboracer-final.git
+cd limo-roboracer-final
+docker pull wj7777/limo_race:real-v3.6
+docker run -d --name limo_race --network host --privileged \
+  -v /home/agilex:/home/agilex -w /home/agilex/Documents/limo-roboracer-final \
+  -e LIMO_MODEL=PRO wj7777/limo_race:real-v3.6 sleep infinity
+```
 
-요약: 시뮬 실행 → `python3 complete/mapping.py` → teleop 한 바퀴 → Ctrl+C(궤적·맵 자동 저장)
-→ `python3 complete/precompute_path.py` → `python3 complete/race_node.py` → `go`
+`clone` 은 사용자 이름(`wjchoi777`)과 **비밀번호 칸에 토큰(PAT)** 을 물어본다. 로봇 사용자가 `agilex` 가 아니면
+`-v`·`-w` 의 `/home/agilex` 를 그 홈으로 바꾼다. `-e LIMO_MODEL=PRO` 는 빼지 않는다.
 
-명령어 전문은 [docs/EXAM_PROCEDURE.md](docs/EXAM_PROCEDURE.md) 에 있습니다.
+### 매번 — 컨테이너 진입
 
-## 기록
+```bash
+docker exec -it limo_race bash
+source /opt/ros/humble/setup.bash && source real/race/tools/overlay.sh
+```
 
-### Q1 — 장애물 없는 트랙 1랩
+### 순서대로
 
-- 옛 맵(`spawn_y:=0.48` 주행): 800 points, 길이 43.28 m, 랩 43.9 ~ 45.2 s
-- 2026-10-15 리허설, 새 맵 + 기본 스폰: 길이 42.85 m, 랩 43.96 s (2회 동일), 충돌 0
-- 패스 로드 0.06 s, 노드 기동 0.21 s
-- 실행: `complete/race_node.py` + `roboracer_sim.launch.py` (스폰 인자 없음)
+```bash
+ros2 launch real/launch/checkup.launch.py     # 바퀴 띄우고. PASS/FAIL 요약 (1회차)
+ros2 launch real/launch/mapping.launch.py     # 한 바퀴 돌린 뒤 Ctrl+C 한 번 (트랙이 바뀌었을 때)
+ros2 launch real/launch/race.launch.py        # 주행. 이 터미널을 그대로 둔다
+```
 
-### 경로 생성 — 주행 궤적 시드 + 후보 자동 선택 (2026-10-16)
+### 주행 터미널에서 (단어 + Enter)
 
-`complete/mapping.py` 가 Cartographer 와 함께 `/odom` 을 기록하고, Ctrl+C 시 맵·궤적 저장과
-경로 생성까지 자동으로 잇습니다. `precompute_path.py` 는 그 궤적을 시드로 삼아
-3가지 변형(평활화 15/0/25 × 재중심화 2/2/3)으로 경로를 만들고 차체 여유·곡률·랩타임
-순으로 가장 좋은 것을 고른 뒤 **PASS / RETRY** 를 출력합니다.
+```
+go        출발 (출발 준비 완료 전에 쳐 두어도 된다)
+stop      비상정지
+clear     해제
+pose      위치 재설정 (멈춰 있을 때만)
+Ctrl+C    종료 (정지 명령을 보낸 뒤 끝난다)
+```
 
-| 맵 | 선택된 경로 차체 여유 | max \|kappa\| | 판정 |
-|---|---|---|---|
-| n1 | 0.093 m | 2.11 | PASS |
-| n2 | 0.130 m | 1.91 | PASS |
-| n3 | 0.183 m | 1.62 | PASS |
-| s1 (0.2 m/s 로 느리게 매핑) | 0.048 m | 70.6 | RETRY |
+### `출발 준비 완료` 가 안 뜨고 `지도 일치` 가 0.14 m 보다 클 때 — RViz 로 자리 찍기
 
-### 기록 (2026-10-16 최종 리허설)
+launch 를 끄지 않고, 로봇 화면의 **호스트 셸**에서:
 
-| | 랩타임 | 벽 여유 | 장애물 여유 | 접촉 |
-|---|---|---|---|---|
-| Q1 ×2 | 44.54 s | 0.056 / 0.067 m | — | 0 |
-| Q2 ×2 | 46.82 s | 0.056 / 0.050 m | 0.009 / 0.015 m | **0** |
+```bash
+source /opt/ros/humble/setup.bash
+rviz2
+```
 
-장애물 월드 8개 ×2 = 16회 중 14회 완주, **18회 전부 장애물 접촉 0**. 준비 4분 36초.
+Fixed Frame `map` → **Add → By topic → `/map` → Map** → 툴바 **`2D Pose Estimate`** 로
+차가 실제 있는 지점을 누른 뒤 **차가 보는 방향으로** 끌어 놓는다. `지도 일치` 가 0.14 m 밑으로 내려가면
+`출발 준비 완료` 가 뜬다(최대 180 s 기다린다). 자세한 것은 RUNBOOK 12절.
 
-### 알려진 한계
+### 맵을 다른 로봇으로 옮기기
 
-`test_e_3obs_newpos` 만 기본 스폰에서 통과하지 못합니다(비결정적).
-그 지점은 좌우 여유가 −1.5 cm / +0.2 cm 로 안전 통과 폭이 없습니다.
-나머지 7개 월드는 모두 접촉 0 으로 완주합니다.
-자세한 근거는 [docs/RESULTS_AND_RISKS.md](docs/RESULTS_AND_RISKS.md).
+```bash
+scp -r real/race/maps/track agilex@<받는 로봇 IP>:~/Documents/limo-roboracer-final/real/race/maps/
+```
 
-## 주요 파일
+**폴더째로** 옮긴다(경로 파일에 지도 해시가 들어 있다). 차체 치수가 다른 로봇이면 받은 뒤
+`ros2 launch real/launch/mapping.launch.py path_only:=true` 로 경로만 다시 만든다.
 
-- `complete/race_node.py` — 시험용 주행 노드
-- `complete/mapping.py` — Cartographer + 주행 궤적 기록, Ctrl+C 시 맵·궤적 자동 저장
-- `complete/precompute_path.py` — 매핑 뒤 글로벌 패스 생성 (`complete/global_path.npz`)
-- `complete/fastdds_udp.xml` — Fast DDS UDP 전용 프로파일
-- `maps/` — 비어 있음, 시험장에서 매핑 결과가 들어갈 자리. `worlds_q2/` — Q2 월드
-- `src/limo_ros2/limo_car/rviz/race.rviz` — 주행용 RViz 설정
+## 폴더 구조
 
-## 저장소에서 빠진 것
-
-- `build/`, `install/`, `log/` — 컨테이너에서 재빌드
-- `src/limo_ros2/**/meshes/` — 약 200 MB (52 MB `limo_base.dae` 2개 포함). 시뮬 실행 전 upstream limo_ros2 에서 받아야 합니다.
-- 최고 기록 맵·경로 1세트는 `/home/wj/LIMO_GAZEBO_old_maps/best/` 에 보관
+| 경로 | 무엇 | 실차 주행에 필요한가 |
+|---|---|---|
+| `RUNBOOK.md` | 실차 런북(처음 점검 · 1회차 측정 네 가지 · 매핑 · 주행 · 문제 해결 · 두 스위치 · 위치 찍기) | 사람이 읽는다 |
+| `NOTES.md` | 구조 요약·핵심 측정값·알려진 한계·하지 않기로 한 것·실차 결정 후보 | 사람이 읽는다 |
+| `real/launch/` | `checkup` · `mapping` · `race` launch, 터미널 조작(`console.py`), 실행 조립(`limo_ops.py`) | **필요** |
+| `real/config/robot.yaml` | 설정 파일(이 하나만 읽는다). `default_*.yaml` 은 비교용 | **필요** |
+| `real/race/` | 주행 노드·경로·장애물·플래너·위치추정(`race_node_real.py`, `racelib.py`, `obstacles.py`, `frenet_planner.py`, `relocalize.py`, `localization/`) | **필요** |
+| `real/race/maps/track/` | 맵·전역 경로·출발 자세 (매핑 launch 가 만든다, 저장소에 없다) | **필요** |
+| `real/race/cpp/` | C++ 스캔 정렬(기본 꺼짐, 켤 때만 빌드) | 선택 |
+| `real/race/tools/` | 상태 출력·위치 재설정·검사 스위트(`run_checks.sh`)·시뮬 하네스(`run_sim.sh`, `sim_lock.sh`, `simctl.sh`)·로그 업로드 | 운영·검증 |
+| `real/race/tests/` | 단위·회귀 검사 13종 | 검증 |
+| `real/race/sim_worlds/` | 시뮬 시험 world 생성기(정적 20종, 상대차, 예선 연속) | 시뮬 검증 |
+| `real/diag/` | 처음 점검·명령 지연·보정·CPU·카메라 진단 도구 | 1회차·진단 |
+| `real/package.xml`, `setup.py`, `limo_race/` | ament_python 패키지(선택 경로, `colcon build --base-paths real`) | 선택 |
+| `docker/` | 실차 이미지 Dockerfile 과 실행 스크립트 | 이미지 빌드 |
+| `src/limo_ros2/`, `src/pure_pursuit/` | Gazebo 시뮬용 패키지(차량 모델·world·sim launch) | 시뮬 전용 |
+| `worlds_q2/` | 중간시험 때 쓴 장애물 world (기록) | 아니다 |
+| `logs/` | 실행 로그(`logs/run_*`)와 진단 결과. 대부분 gitignore | 아니다 |

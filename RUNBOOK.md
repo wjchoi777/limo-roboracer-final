@@ -1,21 +1,7 @@
 # 실차 런북 — LIMO PRO, Roboracer 기말
 
-**실차 기준 태그: `real-v3.6`**  (이미지 `wj7777/limo_race:real-v3.6`)
-
-2026-11-17. 기준 소스는 `real-v3.6` 태그(저장소 `wjchoi777/limo-roboracer-final`)다.
-`real-v3.6` 은 `real-v3.5` 의 안전장치를 **사람이 고칠 수 있게** 만든 것이다(검증은 `real/REPORT_REAL_V3_6.md`):
-자세가 틀리면 **바로 끝내지 않고 최대 180 s 기다리므로**, 그 사이에 **RViz 로 차가 있는 자리를 찍으면**
-그 자리에서 `출발 준비 완료` 가 뜬다 — 12-4 절. 자세가 맞을 때의 동작은 `real-v3.5` 와 같다.
-
-`real-v3.5` 는 `real-v3.4` 에 **출발 위치 안전장치**를 더한 것이다(검증은 `real/REPORT_REAL_V3_5.md`).
-
-- **기동할 때 레이저로 차가 어디 있는지 먼저 찾아본다.** 확실히 찾으면 거기로 위치추정을 심는다 —
-  출발 표시가 아닌 곳에 놓아도 사람이 할 일이 없다.
-- **확실하지 않으면 추측하지 않는다.** 저장된 출발 위치로 심고, 그게 틀렸다면 아래 안전장치가 막는다.
-- **스캔이 지도와 맞지 않으면 `출발 준비 완료` 가 뜨지 않는다.** `real-v3.4` 까지는 공분산(정밀도)만 봤기 때문에
-  **엉뚱한 자리에서도 출발 준비가 뜰 수 있었다.** 이제는 자세의 정확도까지 본다 — 12절.
-
-`real-v3.4` 는 `real-v3.3` 의 **주행 코드를 그대로 두고 조작만 단순화**한 것이다(검증은 `real/REPORT_REAL_V3_4.md`).
+**기준: 이 저장소의 `main`**(내용은 태그 `real-v3.6` = `real-final`, 이미지 `wj7777/limo_race:real-v3.6`).
+구조·측정값·한계·결정 기록은 `NOTES.md` 에 있다. 절차가 다르면 **이 문서를 따른다**.
 
 **조작은 주행 launch 를 띄운 그 터미널에 단어를 치고 Enter 하는 것뿐이다.**
 
@@ -30,17 +16,17 @@
 종료는 **Ctrl+C** 한 번이다(정지 명령을 보낸 뒤 끝난다). `/race/go`·`/race/estop`·`/race/repose` 토픽도
 그대로 받으므로 노트북 ssh 는 **예비 경로**로 남아 있다.
 
-`real-v3.3` 은 `real-v3.2` 에 **기본으로 꺼진 두 개의 스위치**를 더한 것이고, **꺼진 상태의 주행은 `real-v3.2` 와 같다**
-(검증은 `real/REPORT_REAL_V3_3.md`). 두 스위치는 실차에서 측정값이 기준을 넘었을 때만 켠다 — 2-A 절과 11절.
+출발 위치 안전장치: 기동할 때 레이저로 차가 어디 있는지 먼저 찾고, 확실하지 않으면 추측하지 않고 저장된 출발 위치로 심는다.
+**스캔이 지도와 맞지 않으면 `출발 준비 완료` 가 뜨지 않고 최대 180 s 기다린다** — 그 사이에 RViz 로 차가 있는 자리를
+찍으면 그 자리에서 준비가 뜬다(12절).
+
+**기본으로 꺼진 두 개의 스위치.** 꺼진 상태의 주행이 기준이고, 실차 측정값이 아래 조건을 넘었을 때만 켠다 — 2-A절과 11절.
 
 | 스위치 | `robot.yaml` 키 | 기본값 | 켜는 조건 |
 |---|---|---|---|
 | 명령 지연 보상 | `race.control.cmd_latency_s` | `0.0` (꺼짐) | 측정된 명령 지연이 **0.15 s 초과** |
 | C++ 정렬 | `race.obs2.align.cpp` | `0` (파이썬) | Orin 에서 `plan_age_max` **0.8 s 초과** 또는 `scan_ms_max` 가 큼 |
 
-`real-v3.2` 는 `real-v3.1`(주행 모드 통합 + 경량화 1·2단계 기본값)의 **주행 코드와 설정값을 그대로 두고 실행 방식만 단순화**한 것이다.
-무엇이 어떻게 바뀌었는지와 검증 결과는 `real/REPORT_SIMPLE_OPS.md`, 성능·설계 근거는 `real/FINAL_REPORT.md`,
-저장소 이전 경위는 `real/MIGRATION.md` 에 있다. 절차가 다르면 **이 문서를 따른다**.
 
 사람이 치는 명령은 세 가지 launch 와 네 개의 단어뿐이다. 래퍼 스크립트도, alias 도 쓰지 않는다.
 
@@ -55,7 +41,7 @@
 
 ```bash
 cd ~/Documents
-git clone --branch real-v3.6 https://github.com/wjchoi777/limo-roboracer-final.git
+git clone --branch main https://github.com/wjchoi777/limo-roboracer-final.git
 cd limo-roboracer-final
 docker pull wj7777/limo_race:real-v3.6
 docker run -d --name limo_race --network host --privileged \
@@ -234,7 +220,7 @@ ros2 launch real/launch/checkup.launch.py
 
 ## 2-A. 실차 1회차 — 첫 바닥 주행 전후에 하는 네 가지 (처음 한 번만)
 
-근거는 시뮬 스트레스 시험(`real/STRESS_REPORT.md`, 주행 60회, 접촉 0, 실패는 전부 "끼여서 5 s 이상 정지")이다.
+근거는 시뮬 스트레스 시험(`NOTES.md`, 주행 60회, 접촉 0, 실패는 전부 "끼여서 5 s 이상 정지")이다.
 시뮬이 측정한 한계 안에 실차가 들어오는지를 보는 절차다. **2절의 처음 점검이 PASS 한 뒤에 하고**, 순서는 1 → 2 → 3 → 4 다
 (1·2 는 바퀴를 띄운 채, 3·4 는 바닥에서). **측정 전에는 `real/config/robot.yaml` 을 바꾸지 않는다.**
 
@@ -262,7 +248,7 @@ python3 real/diag/ackermann_test.py --stand --latency-only --latency-load $(npro
 | 측정된 중간값 (부하 측정 쪽이 큰 값을 쓴다) | 판정 | 할 일 |
 |---|---|---|
 | ≤ 0.15 s | 통과 | `robot.yaml` 그대로. `cmd_latency_s` 는 `0.0` |
-| 0.15 ~ 0.20 s | 선택 | 시뮬에서 0.16 s 는 무해했다. 켜면 정적 2종을 내주므로 Q2 를 중시하면 끈 채로 간다 — `real/REPORT_LATENCY_OPT.md` 4절 |
+| 0.15 ~ 0.20 s | 선택 | 시뮬에서 0.16 s 는 무해했다. 켜면 정적 2종을 내주므로 Q2 를 중시하면 끈 채로 간다 — `NOTES.md` |
 | 0.20 ~ 0.25 s | **켠다** | 11절 1항의 한 줄. 정적 장애물이 약해지는 대가를 받아들인다 |
 | > 0.25 s | 켜고 속도도 내린다 | 11절 1항 + `limits.speed_max_mps` 를 0.8 이하로. 노드가 경고를 한 줄 찍는다 |
 | 5회 중 움직이지 않은 스텝이 있다 | 측정 실패 | 바퀴가 떠 있는지, `/odom` 이 오는지, 모터 드라이버 전원을 먼저 본다. 지연 판정에 쓰지 않는다 |
@@ -368,7 +354,7 @@ ros2 launch real/launch/mapping.launch.py
 판정 기준: 경로 계산이 **`PASS`**(이게 가장 중요하다), `max |kappa|` ≤ 1.5, 차체 여유 ≥ 0.20 m,
 궤적 폐합 오차 < 0.20 m, 벽이 끊김 없이 이어짐, 트랙 밖 큰 미지 영역 없음.
 폐합 오차는 **마지막에 차를 세운 자리**로 정해진다 — 출발 표시에 맞춰 세우면 작아진다(시뮬에서 0.4 m 앞에
-세웠을 때 0.43 m 였고, 그 맵으로도 경로 PASS·주행 정상이었다, `real/REPORT_SIMPLE_OPS.md` 7절).
+세웠을 때 0.43 m 였고, 그 맵으로도 경로 PASS·주행 정상이었다, `NOTES.md`).
 떨어진 점 덩어리(사람·다른 차)는 `removed ... blobs` 줄로 자동 제거된다.
 
 선택 인자:
@@ -436,10 +422,10 @@ light_stage: 2         # 계산량 단계. 2 = 기본, 3 = CPU 가 모자랄 때
 ```
 
 - `body` 의 숫자는 1회차에 줄자로 재서 고친다. 고치면 경로를 다시 만든다(3절).
-- `light_stage` 는 **2 가 기본**이다. 1·2단계는 이미 이 파일에 들어 있고 랩타임 손실이 없다(`FINAL_REPORT.md` 8c).
+- `light_stage` 는 **2 가 기본**이다. 1·2단계는 이미 이 파일에 들어 있고 랩타임 손실이 없다(`NOTES.md`).
   3 으로 올리면 주행 launch 가 3단계 사본을 만들어 쓴다 — **Q1 랩타임이 약 1.7 s 늘어난다.** CPU 부족이 확인됐을 때만.
 - `real-v3.1` 의 `real/config/default_PRO.yaml` 과 값이 **완전히 같다**(`light_stage`·`cmd_latency_s`·`align.cpp`
-  세 키만 추가, 확인 절차는 `real/REPORT_SIMPLE_OPS.md` 2절, 자동 확인은 `real/race/tests/test_simple_ops.py`).
+  세 키만 추가, 확인 절차는 `NOTES.md`, 자동 확인은 `real/race/tests/test_simple_ops.py`).
   `default_PRO.yaml`·`default_LIMO1.yaml` 은 지우지 않았고 비교용으로만 남아 있다.
 - 나머지 두 개의 **스위치는 기본으로 꺼져 있고, 꺼진 주행은 `real-v3.2` 와 같다.** 측정값이 조건을 넘었을 때만 켠다 — 11절.
 
@@ -507,7 +493,7 @@ light_stage: 2         # 계산량 단계. 2 = 기본, 3 = CPU 가 모자랄 때
 |---|---|---|
 | 최적화 반복 | `race_iters 9000`, `kappa_rounds 800`, `smooth_iters_race 30` | `race.fast`: 점 400, `race_iters 400`, `kappa_rounds 80` |
 | 계산 시간 | **x86 10.5 s** (Orin 환산 3~5배 = 약 35~55 s) | 수 초(측정은 Orin 에서 필요할 때) |
-| 결과 | 길이 42.45 m, max \|kappa\| 1.40, 차체 여유 0.224 m, 추정 랩 42.5 s (`FINAL_REPORT.md` 3a) | 길이·여유가 나빠질 수 있다 — 쓰면 그 자리에서 `precompute_real.md` 의 길이·여유·곡률을 확인한다 |
+| 결과 | 길이 42.45 m, max \|kappa\| 1.40, 차체 여유 0.224 m, 추정 랩 42.5 s (`NOTES.md`) | 길이·여유가 나빠질 수 있다 — 쓰면 그 자리에서 `precompute_real.md` 의 길이·여유·곡률을 확인한다 |
 
 - 매핑 뒤 경로 계산이 **Orin 에서 너무 오래 걸릴 때만** `fast_path:=true` 를 쓴다. 두 설정의 경로 품질·랩타임 비교는
   이번 세션에서 측정하지 않았다(실차 확인 항목, 10절).
@@ -517,7 +503,7 @@ light_stage: 2         # 계산량 단계. 2 = 기본, 3 = CPU 가 모자랄 때
 
 ## 8. CPU 가 모자랄 때 (Orin Nano)
 
-x86 에서 주행 노드는 코어 하나를 꽉 채우고, Orin 코어는 3~5배 느리다(`FINAL_REPORT.md` 4f). 순서대로 **하나씩만** 적용하고 매번 다시 잰다.
+x86 에서 주행 노드는 코어 하나를 꽉 채우고, Orin 코어는 3~5배 느리다(`NOTES.md`). 순서대로 **하나씩만** 적용하고 매번 다시 잰다.
 
 0. **`align.cpp: 1`**(11절 2항). 빌드 한 줄 뒤 숫자 하나다. **랩타임을 깎지 않는 유일한 수단이므로 가장 먼저 한다**
    (`scan_ms_max` 58.5 → 9.0 ms, `plan_age_max` 0.216 → 0.170 s, 결과는 파이썬과 같다).
@@ -573,7 +559,7 @@ x86 에서 주행 노드는 코어 하나를 꽉 채우고, Orin 코어는 3~5�
 | 로그 올리기 | 부록 D | `pushed robot-logs` |
 | 토큰 정리 | 부록 D | 토큰 흔적 0 |
 
-**실차에서만 확인할 항목**(시뮬에서 측정하지 않았다, `real/REPORT_SIMPLE_OPS.md` 10절):
+**실차에서만 확인할 항목**(시뮬에서 측정하지 않았다, `NOTES.md`):
 
 | 항목 | 방법 | 보는 값 |
 |---|---|---|
@@ -615,7 +601,7 @@ grep -n 'cmd_latency_s' real/config/robot.yaml
 - **켜졌는지 확인**: 주행 시작 로그에 `command latency 0.220 s is set: lookahead gain 0.30 -> 0.55` 한 줄이 찍힌다.
   주행 뒤 `race_node_real.json` 의 `cmd_latency_s` 와 `lookahead_gain_effective`(0.55)로 다시 확인한다.
   찍히지 않으면 켜지지 않은 것이다.
-- 끄려면 같은 줄을 `0.0` 으로 되돌린다. 근거는 `real/REPORT_LATENCY_OPT.md`.
+- 끄려면 같은 줄을 `0.0` 으로 되돌린다. 근거는 `NOTES.md`.
 
 ### 11-2. C++ 정렬 — `race.obs2.align.cpp`
 
@@ -657,7 +643,7 @@ grep -n -A1 'align:' real/config/robot.yaml | head -4
 - **켜졌는지 확인**: 주행 뒤 `race_node_real.json` 의 `align_backend` 가 **`cpp`** 여야 한다.
   `python` 이면 빌드가 없거나 호출이 실패해서 자동으로 되돌아간 것이다(주행은 정상이다).
 - **빌드를 안 해도, 켜지 않아도 주행은 정상이다** — 기본값이 파이썬이고 결과가 같다.
-- 끄려면 같은 줄을 `0` 으로 되돌린다. 근거는 `real/REPORT_CPP_ALIGN.md`.
+- 끄려면 같은 줄을 `0` 으로 되돌린다. 근거는 `NOTES.md`.
 
 ---
 
@@ -698,7 +684,7 @@ FAIL  the laser scan does not match the map at this pose (0.265 m, limit 0.140 m
 
 0. **RViz 로 차가 있는 자리를 찍는다**(12-4). launch 를 끄지 않고 그 자리에서 해결된다 — 가장 확실하다.
 1. **코너에 놓는다.** 코너는 생김새가 뚜렷해서 한 장으로 찾힌다. 시뮬에서 코너 2곳은 모두 사람 조작 없이
-   찾혔고, 직선·출발선 4곳은 모두 "확실하지 않다"로 거부됐다(`real/REPORT_REAL_V3_5.md` 4절).
+   찾혔고, 직선·출발선 4곳은 모두 "확실하지 않다"로 거부됐다(`NOTES.md`).
 2. **차를 1~3 m 밀면서** launch 터미널에 `pose` 를 한 번 친다. `pose` 는 먼저 레이저로 찾아보고,
    실패하면 저장된 출발 위치로 되돌아간다.
 3. **출발 표시 위치에 맞춰 놓고 `pose`.** 이것은 항상 된다(저장된 자세를 그대로 심는다).
@@ -837,6 +823,8 @@ unset GITHUB_PAT && history -c && history -w
 
 ```bash
 git fetch --tags origin
+git checkout real-final    # main 의 정리본(= real-v3.6 의 코드)
+git checkout real-v3.6     # 정리 전 트리(중간시험 코드와 옛 보고서가 함께 있다)
 git checkout real-v3.5     # RViz 로 고칠 수 없던 판(자세가 틀리면 2 s 뒤 바로 끝난다)
 git checkout real-v3.4     # 출발 위치 안전장치 전(공분산만 보고 출발 준비를 띄운다)
 git checkout real-v3.3     # 터미널 조작 전(출발·정지를 ssh 의 ros2 topic pub 으로 보낸다)
@@ -854,3 +842,7 @@ git describe --tags
 지연이 크게 측정되면 `race.control.lookahead_gain` 을 0.3 → 0.55 로 직접 고쳐야 한다.
 `real-v3.1` 의 주행 코드·설정값은 `real-v3.2` 와 같다. 되돌리면 명령만 `session.sh`/`racectl.py` 방식으로 바뀐다.
 `real-v2.4` 까지 내려가면 복귀 수정(끼임 creep, 복귀 포기, 정지 중 재시드)이 없어진다.
+
+지운 것(중간시험 시뮬 코드, 버전별 보고서 원문, 과거 측정 로그)은 **브랜치마다 하나씩 붙여 둔 `archive/*` 태그**에
+그대로 있다. 목록은 `git tag -l 'archive/*'`, 꺼내기는 `git show archive/<이름>:<경로>` 또는
+`git checkout archive/<이름>` 이다(예: `git show archive/real-v3.6-work:real/REPORT_REAL_V3_6.md`).
