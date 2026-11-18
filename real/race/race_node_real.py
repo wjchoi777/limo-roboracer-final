@@ -3050,11 +3050,12 @@ def main():
     topics = session.cfg.get('topics', {})
     odom_topic = args.odom_topic
     if odom_topic is None:
-        want = topics.get('odom_filtered', '/odom/filtered')
-        odom_topic = diaglib.find_topic_of_type(probe, 'nav_msgs/msg/Odometry', (want,)) \
-            or topics.get('odom', '/odom')
-        if odom_topic != want:
-            print('%s is not published, measured speed comes from %s' % (want, odom_topic))
+        odom_topic, wanted = diaglib.pick_odom_topic(probe, topics)
+        if odom_topic in wanted:
+            print('measured speed comes from %s' % odom_topic)
+        else:
+            print('none of %s is published, measured speed comes from %s'
+                  % (', '.join(wanted), odom_topic))
     probe.destroy_node()
     if _stop_box.get('signal'):
         rclpy.shutdown()

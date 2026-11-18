@@ -254,7 +254,9 @@ def main():
 
     want = session.cfg.get('topics', {})
     required = ['/scan', '/odom', '/tf', '/tf_static', '/imu']
-    optional = ['/odom/filtered', '/limo_status', '/cmd_vel']
+    optional = list(diaglib.filtered_odom_names(want)) \
+        + [want.get('limo_status', '/limo_status'), want.get('cmd_vel', '/cmd_vel'),
+           want.get('ack_cmd', '/limo/ack_cmd')]
 
     rclpy.init()
     node = Probe(session, args.window)
@@ -318,13 +320,16 @@ def main():
         if node.latest.get(scan_topic) is not None:
             report['scan'] = scan_report(node.latest[scan_topic])
 
+        filtered = diaglib.filtered_odom_names(want)
+        seen = [t for t in filtered if node.latest.get(t) is not None]
         for key, topic in (('odom', want.get('odom', '/odom')),
-                           ('odom_filtered', want.get('odom_filtered', '/odom/filtered'))):
+                           ('odom_filtered', seen[0] if seen else filtered[0])):
             if node.latest.get(topic) is not None:
                 report[key] = odom_report(node.latest[topic])
                 report[key]['topic'] = topic
             else:
-                report[key] = {'topic': topic, 'status': 'missing'}
+                report[key] = {'topic': topic, 'status': 'missing',
+                               'tried': list(filtered) if key == 'odom_filtered' else None}
 
         imu_topic = want.get('imu', '/imu')
         imu_note = ''
@@ -531,7 +536,7 @@ def write_md(session, r):
             L.append('- no blocked beam run of 3 beams or more')
     L.append('')
 
-    for key, title in (('odom', '/odom'), ('odom_filtered', '/odom/filtered')):
+    for key, title in (('odom', '/odom'), ('odom_filtered', 'filtered odometry')):
         o = r.get(key) or {}
         L.append('## %s' % (o.get('topic') or title))
         L.append('')

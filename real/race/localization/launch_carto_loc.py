@@ -138,11 +138,12 @@ def main():
         rclpy.spin_once(probe, timeout_sec=0.2)
     odom_topic = args.odom_topic
     if odom_topic is None:
-        want = topics.get('odom_filtered', '/odom/filtered')
-        found = diaglib.find_topic_of_type(probe, 'nav_msgs/msg/Odometry', (want,))
-        odom_topic = found or topics.get('odom', '/odom')
-        if odom_topic != want:
-            print('%s is not published, Cartographer will use %s' % (want, odom_topic))
+        odom_topic, wanted = diaglib.pick_odom_topic(probe, topics)
+        if odom_topic not in wanted:
+            print('none of %s is published, Cartographer will use %s'
+                  % (', '.join(wanted), odom_topic))
+        else:
+            print('Cartographer will use %s' % odom_topic)
     probe.destroy_node()
 
     pose = None

@@ -231,6 +231,25 @@ class Session:
         return os.path.join(self.logdir, name)
 
 
+def filtered_odom_names(topics):
+    names = []
+    for key in ('odom_filtered', 'odom_filtered_alt'):
+        name = (topics or {}).get(key)
+        if key == 'odom_filtered' and not name:
+            name = '/odometry/filtered'
+        if name and name not in names:
+            names.append(name)
+    return tuple(names)
+
+
+def pick_odom_topic(node, topics):
+    wanted = filtered_odom_names(topics)
+    found = find_topic_of_type(node, 'nav_msgs/msg/Odometry', wanted)
+    if found in wanted:
+        return found, wanted
+    return (topics or {}).get('odom', '/odom'), wanted
+
+
 def find_topic_of_type(node, type_name, prefer=()):
     try:
         names = dict(node.get_topic_names_and_types())

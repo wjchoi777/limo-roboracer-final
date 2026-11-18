@@ -54,8 +54,9 @@ class Rig(Node):
         self.imu_count = 0
         self.status_count = 0
         self.create_subscription(Odometry, t.get('odom', '/odom'), self._odom, SENSOR_QOS)
-        self.create_subscription(Odometry, t.get('odom_filtered', '/odom/filtered'),
-                                 self._filtered, SENSOR_QOS)
+        self.filtered_topics = diaglib.filtered_odom_names(t)
+        for name in self.filtered_topics:
+            self.create_subscription(Odometry, name, self._filtered, SENSOR_QOS)
         self.imu_topic = t.get('imu', '/imu')
         self.create_subscription(Imu, self.imu_topic, self._imu, SENSOR_QOS)
         self.status_type = None
@@ -739,7 +740,9 @@ def main():
                 report['imu_topic_substituted'] = alt
         report['imu_topic'] = rig.imu_topic
         if rig.odom_filtered is None:
-            session.note_missing('/odom/filtered', 'no message in the startup window')
+            session.note_missing('filtered odometry (%s)'
+                                 % ', '.join(rig.filtered_topics),
+                                 'no message in the startup window')
 
         want_mode = session.cfg.get('limo_status', {}).get('ackermann_motion_mode', 1)
         mode_val = None
@@ -786,7 +789,10 @@ def main():
             for r in report['straight']]
 
         if not args.skip_sweep:
-            kappas = [0.2, 0.6, 1.0, 1.4, 1.8, 2.2]
+            kappa_cap = float((session.cfg.get('vehicle') or {})
+                              .get('kappa_max_theoretical', 2.2329))
+            kappas = [k for k in (0.2, 0.6, 1.0, 1.4, 1.8) if k < kappa_cap - 0.05]
+            kappas.append(round(kappa_cap, 2))
             sweep_speeds = [v for v in (0.2, 0.3) if v <= args.max_speed + 1e-9]
             recs = test_curvature(T, sweep_speeds, kappas)
             report['curvature'] = recs
@@ -834,7 +840,7 @@ def main():
         report['missing'] = session.missing
         report['elapsed_s'] = session.elapsed()
         report['message_counts'] = {
-            '/odom': rig.odom_count, '/odom/filtered': rig.filtered_count,
+            '/odom': rig.odom_count, 'filtered odometry': rig.filtered_count,
             rig.imu_topic: rig.imu_count, '/limo_status': rig.status_count,
         }
         try:

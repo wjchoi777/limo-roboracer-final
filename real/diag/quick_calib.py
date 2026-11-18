@@ -21,7 +21,8 @@ def finish_verdict(report, missing, warnings):
     if report.get('aborted'):
         fails.append('aborted: %s' % report['aborted'])
     required_missing = [e['name'] for e in missing
-                        if e['name'] != '/odom/filtered'
+                        if not (e['name'].startswith('filtered odometry')
+                                or e['name'] in ('/odom/filtered', '/odometry/filtered'))
                         and e['name'] not in report.get('resolved_inputs', [])]
     if required_missing:
         fails.append('missing required input: %s' % ', '.join(required_missing))
@@ -105,7 +106,9 @@ def main():
                     report['resolved_inputs'] = [original_imu_topic]
         report['imu_topic'] = rig.imu_topic
         if rig.odom_filtered is None:
-            session.note_missing('/odom/filtered', 'no message in the startup window')
+            session.note_missing('filtered odometry (%s)'
+                                 % ', '.join(rig.filtered_topics),
+                                 'no message in the startup window')
 
         want_mode = cfg.get('limo_status', {}).get('ackermann_motion_mode', 1)
         mode_val = getattr(rig.status, 'motion_mode', None) if rig.status is not None else None
