@@ -3,7 +3,7 @@ set -euo pipefail
 
 IMAGE="${IMAGE:-wj7777/limo_race:latest}"
 NAME="${NAME:-limo_race}"
-WORKDIR_HOST="${WORKDIR_HOST:-/home/agilex/Documents}"
+WORKDIR_HOST="${WORKDIR_HOST:-$HOME/Documents}"
 WORKDIR_CONT="$WORKDIR_HOST"
 
 usage() {
