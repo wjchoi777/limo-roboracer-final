@@ -16,12 +16,24 @@ MOVER_SCRIPT="${MOVER_SCRIPT:-$RACE/sim_worlds/dynamic_obstacle.py}"
 MOVER_ARGS="${MOVER_ARGS:-}"
 MOVER_DURATION="${MOVER_DURATION:-900}"
 RACE_TIMEOUT="${RACE_TIMEOUT:-700}"
+SCAN_FILTER="${SCAN_FILTER:-}"
+SCAN_FILTER_ARGS="${SCAN_FILTER_ARGS:-}"
+SCAN_FILTER_SCRIPT="${SCAN_FILTER_SCRIPT:-$RACE/sim_worlds/scan_real_like.py}"
+LOC_ARGS="${LOC_ARGS:-}"
 D="$WS/logs/tmp/$TAG"
 if [ "$LOC" = carto ]; then SCRIPT="$RACE/localization/launch_carto_loc.py"; LOC_JSON=launch_carto_loc.json
 else SCRIPT="$RACE/localization/launch_amcl.py"; LOC_JSON=launch_amcl.json; fi
 
 bash "$LOCKER" acquire "run_sim:$TAG" "$LOCK_WAIT" || exit 3
 CLEANED=0
+stop_filter() {
+  local pid
+  [ -f "$D/scan_filter.pid" ] || return 0
+  pid="$(cat "$D/scan_filter.pid" 2>/dev/null)"
+  [[ "$pid" =~ ^[0-9]+$ ]] || return 0
+  timeout 30 docker exec limo_gazebo_humble bash -lc \
+    "kill -INT $pid 2>/dev/null; for i in 1 2 3 4 5; do kill -0 $pid 2>/dev/null || exit 0; sleep 1; done; kill -TERM $pid 2>/dev/null; true" >/dev/null 2>&1 || true
+}
 stop_mover() {
   # A mover that outlives its run reconnects to the next run's Gazebo and
   # teleports the same model, so every later run is contaminated. PID only.
@@ -35,6 +47,7 @@ stop_mover() {
 cleanup() {
   [ "$CLEANED" -eq 1 ] && return
   CLEANED=1
+  stop_filter
   stop_mover
   timeout 300 bash "$SIMCTL" stop >/dev/null 2>&1 || true
   if [ -f "$D/groundtruth.csv" ] && [ -f "$D/race_node_real.json" ]; then
@@ -100,7 +113,7 @@ start_sim() {
   return 1
 }
 start_loc() {
-  timeout 60 docker exec -d limo_gazebo_humble bash -lc "cd $WS && source /opt/ros/humble/setup.bash && exec python3 -u $SCRIPT --sim --yes --hold --map-name sim_track --logdir $D --timeout 1500 > $D/$1 2>&1" || return 1
+  timeout 60 docker exec -d limo_gazebo_humble bash -lc "cd $WS && source /opt/ros/humble/setup.bash && exec python3 -u $SCRIPT --sim --yes --hold --map-name sim_track --logdir $D --timeout 1500 $LOC_ARGS > $D/$1 2>&1" || return 1
   for i in $(seq 1 14); do
     if grep -q "localization is up" "$D/$1" 2>/dev/null; then
       python3 - "$D/$LOC_JSON" <<'PY'
@@ -108,6 +121,23 @@ import json,sys
 raise SystemExit(0 if json.load(open(sys.argv[1])).get('ok') else 1)
 PY
       return $?
+    fi
+    sleep 1
+  done
+  return 1
+}
+start_filter() {
+  [ -z "$SCAN_FILTER" ] && return 0
+  stop_filter
+  timeout 60 docker exec -d limo_gazebo_humble bash -lc "cd $WS && source /opt/ros/humble/setup.bash && echo \$\$ > $D/scan_filter.pid && exec python3 -u $SCAN_FILTER_SCRIPT $SCAN_FILTER_ARGS > $D/scan_filter.log 2>&1" || return 1
+  for i in $(seq 1 20); do
+    if grep -q "no-return as 0.0" "$D/scan_filter.log" 2>/dev/null; then
+      for j in $(seq 1 15); do
+        n=$(timeout 20 docker exec limo_gazebo_humble bash -lc 'source /opt/ros/humble/setup.bash && ros2 topic list 2>/dev/null' | grep -cx "${SCAN_FILTER}")
+        [ "$n" = "1" ] && echo "  scan filter publishing $SCAN_FILTER" && return 0
+        sleep 2
+      done
+      return 1
     fi
     sleep 1
   done
@@ -143,7 +173,8 @@ run_race() {
   echo "race exit=$?"
 }
 start_sim || { echo 'sim failed'; exit 1; }
-echo "sim up (world $(basename "$WORLD"))${MOVER:+ mover=$MOVER}"
+echo "sim up (world $(basename "$WORLD"))${MOVER:+ mover=$MOVER}${SCAN_FILTER:+ scan=$SCAN_FILTER}"
+start_filter || { echo 'scan filter failed'; exit 1; }
 if [ -z "${SKIP_LOC:-}" ]; then
   start_loc loc.log || { echo 'localization failed'; exit 1; }
 else
@@ -156,6 +187,7 @@ if grep -q 'REFUSING TO START' "$D/run.log" 2>/dev/null; then
   echo 'self check refused - one retry'
   cp "$D/run.log" "$D/run_refused.log"
   start_sim || exit 1
+  start_filter || exit 1
   if [ -z "${SKIP_LOC:-}" ]; then start_loc loc2.log || exit 1; fi
   start_monitor || exit 1
   start_mover || exit 1
