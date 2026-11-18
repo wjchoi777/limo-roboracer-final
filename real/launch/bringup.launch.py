@@ -1,0 +1,106 @@
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bringup_parts as bp
+import limo_ops as lo
+
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import (DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription,
+                            LogInfo, OpaqueFunction, SetLaunchConfiguration)
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+
+
+def setup(context, *a, **k):
+    repo = lo.find_repo()
+    cfg_path = lo.config_path(repo)
+    import yaml
+    with open(cfg_path) as fh:
+        cfg = yaml.safe_load(fh) or {}
+    with_lidar = lo.truthy(LaunchConfiguration('lidar').perform(context))
+    with_ekf = lo.truthy(LaunchConfiguration('ekf').perform(context))
+    with_urdf = lo.truthy(LaunchConfiguration('urdf').perform(context))
+    with_driver = lo.truthy(LaunchConfiguration('driver').perform(context))
+
+    wanted = []
+    if with_driver:
+        wanted.append(('driver', bp.DRIVER_LAUNCH))
+    if with_lidar:
+        wanted.append(('lidar', bp.LIDAR_LAUNCH))
+    if with_ekf:
+        wanted.append(('ekf', bp.EKF_PARAMS))
+    if with_urdf:
+        wanted.append(('urdf', bp.URDF_XACRO))
+    found = [bp.resolve(kind, cands, get_package_share_directory) for kind, cands in wanted]
+    missing = [f for f in found if not f['path']]
+
+    actions = [LogInfo(msg=lo.banner(
+        ['우리 bringup — Ackermann 드라이버 + 라이다 + EKF + URDF/TF, 카메라 없음',
+         '설정: %s' % cfg_path,
+         '중계: %s -> %s' % ((cfg.get('topics') or {}).get('cmd_vel', '/cmd_vel'),
+                             (cfg.get('topics') or {}).get('ack_cmd', '/limo/ack_cmd')),
+         '리모컨은 꺼져 있어야 control_mode 1 로 명령을 받는다.'] + bp.summary(found)))]
+    if missing:
+        actions.append(LogInfo(msg=lo.banner(
+            ['bringup 을 시작하지 않는다 — 찾지 못한 구성이 %d 개 있다.' % len(missing)]
+            + [bp.next_step(f) for f in missing])))
+        return actions
+
+    by_kind = {f['kind']: f for f in found}
+    if with_urdf:
+        actions.append(Node(package='robot_state_publisher', executable='robot_state_publisher',
+                            name='robot_state_publisher', output='screen',
+                            parameters=[{'robot_description':
+                                         _xacro(by_kind['urdf']['path'])}]))
+        actions.append(Node(package='joint_state_publisher', executable='joint_state_publisher',
+                            name='joint_state_publisher', output='screen'))
+    else:
+        actions.append(Node(package='tf2_ros', executable='static_transform_publisher',
+                            name='base_link_to_laser', output='screen',
+                            arguments=bp.static_tf_args(cfg)))
+    if with_lidar:
+        actions.append(IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(by_kind['lidar']['path'])))
+    if with_driver:
+        actions.append(IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(by_kind['driver']['path'])))
+    if with_ekf:
+        actions.append(Node(package='robot_localization', executable='ekf_node',
+                            name='ekf_filter_node_odom', output='screen',
+                            parameters=[by_kind['ekf']['path']]))
+    actions.append(ExecuteProcess(
+        cmd=[sys.executable, '-u', lo.script(repo, 'real', 'race', 'ack_bridge.py'),
+             '--config', cfg_path],
+        cwd=repo, output='screen', name='twist_to_ack'))
+    actions.append(LogInfo(msg=lo.banner([
+        '다음 행동: 다른 셸에서 점검을 한다 —',
+        '  python3 real/diag/handover_check.py',
+        '컨테이너는 이 bringup 과 토픽만 공유한다(도커 명령은 sudo).'])))
+    return actions
+
+
+def _xacro(path):
+    import subprocess
+    if path.endswith('.xacro'):
+        out = subprocess.run(['xacro', path], capture_output=True, text=True, timeout=120)
+        if out.returncode != 0:
+            raise RuntimeError('xacro failed on %s: %s' % (path, out.stderr.strip()))
+        return out.stdout
+    with open(path) as fh:
+        return fh.read()
+
+
+def generate_launch_description():
+    return LaunchDescription([
+        SetLaunchConfiguration('sigterm_timeout', '20'),
+        SetLaunchConfiguration('sigkill_timeout', '40'),
+        DeclareLaunchArgument('driver', default_value='true',
+                              description='limo_ackerman_base through the class launch file'),
+        DeclareLaunchArgument('lidar', default_value='true'),
+        DeclareLaunchArgument('ekf', default_value='true'),
+        DeclareLaunchArgument('urdf', default_value='true',
+                              description='false: only a base_link -> laser_link static TF'),
+        OpaqueFunction(function=setup)])

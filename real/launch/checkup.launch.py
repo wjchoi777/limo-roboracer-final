@@ -32,15 +32,18 @@ def setup(context, *a, **k):
         return [LogInfo(msg=lo.banner([
             '처음 점검 %s (exit %s)' % ('PASS' if ok else 'FAIL', event.returncode),
             '기록: %s' % logdir,
-            '다음 행동: %s' % ('ros2 launch real/launch/mapping.launch.py' if ok
+            '다음 행동: %s' % ('ros2 launch real/launch/mapping.launch.py (매핑 동안만 리모컨을 켠다)'
+                               if ok
                                else '위 요약의 FAIL 항목과 다음 행동을 처리한 뒤 다시 실행한다')])),
             EmitEvent(event=Shutdown(reason='checkup finished'))]
 
     return [LogInfo(msg=lo.banner([
         '처음 점검 launch — 바퀴를 받침대에 띄우고 비상정지 담당자를 세운 뒤 진행한다.',
+        '먼저 호스트에서 우리 bringup 이 떠 있어야 한다(리모컨은 끈 상태).',
         '바퀴가 %s m/s 로 돈다. 차가 바닥에 있으면 Ctrl+C 를 누른다.' % speed,
-        '점검 항목: /scan, base_link -> 라이다 TF, odom TF 중복, 주행 모드,',
-        '          전진·좌우 조향, 0 명령 정지. 끝에 PASS/FAIL 요약이 나온다.'])),
+        '점검 항목: /scan, base_link -> 라이다 TF, odom TF 중복, 주행 모드, 명령 모드,',
+        '          /cmd_vel -> /limo/ack_cmd 중계, 전진·좌우 조향, 0 명령 정지.',
+        '끝에 PASS/FAIL 요약이 나온다.'])),
         proc,
         RegisterEventHandler(OnProcessExit(target_action=proc, on_exit=on_exit))]
 

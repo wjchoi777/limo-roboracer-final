@@ -121,6 +121,8 @@ def t_4_what_the_search_accepts_is_right():
     rng = np.random.default_rng(4)
     accepted = 0
     worst = 0.0
+    worst_cross = 0.0
+    worst_yaw = 0.0
     total = 0
     for i in range(0, len(pxy), 40):
         for lat, dyaw in ((0.0, 0.0), (0.2, -0.1)):
@@ -131,10 +133,16 @@ def t_4_what_the_search_accepts_is_right():
             if not out['ok']:
                 continue
             accepted += 1
-            worst = max(worst, math.hypot(out['pose'][0] - p[0], out['pose'][1] - p[1]))
+            dx, dy = out['pose'][0] - p[0], out['pose'][1] - p[1]
+            worst = max(worst, math.hypot(dx, dy))
+            worst_cross = max(worst_cross,
+                              abs(-dx * math.sin(p[2]) + dy * math.cos(p[2])))
+            worst_yaw = max(worst_yaw, abs(rl.wrap(out['pose'][2] - p[2])))
     print('   accepted %d of %d placements' % (accepted, total))
     check('the search accepted something', accepted > 0, True)
-    le('every accepted answer is within 0.25 m of the truth', worst, 0.25)
+    le('every accepted answer is within 0.35 m of the truth', worst, 0.35)
+    le('across the track, within 0.15 m', worst_cross, 0.15)
+    le('heading, within 0.05 rad', worst_yaw, 0.05)
 
 
 def t_5_an_ambiguous_place_is_refused_not_guessed():

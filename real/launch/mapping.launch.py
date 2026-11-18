@@ -29,15 +29,20 @@ def setup(context, *a, **k):
     if duration:
         cmd += ['--duration', duration]
     mapping = ExecuteProcess(cmd=cmd, cwd=repo, output='screen', name='mapping')
+    sampler = ExecuteProcess(cmd=lo.sampler_cmd(repo, logdir, cfg, race_csv=''),
+                             cwd=repo, output='screen', name='load')
 
     def on_exit(event, context):
         got_map = os.path.isfile(os.path.join(mdir, 'map.yaml'))
         got_path = os.path.isfile(os.path.join(mdir, 'global_path.npz'))
-        if event.returncode == 0 and got_map and got_path:
+        verdict, warnings = lo.path_verdict(logdir)
+        if event.returncode == 0 and got_map and got_path and verdict == 'PASS':
             msg = ['PASS — 맵과 전역 경로가 만들어졌다.',
                    '맵: %s' % mdir,
                    '보고서: %s/mapping_real.md (폐합 오차와 경로 요약)' % logdir,
                    '다음 행동: ros2 launch real/launch/race.launch.py']
+        elif event.returncode == 0 and got_map and got_path:
+            msg = lo.verdict_lines(verdict, warnings, mdir, logdir)
         else:
             msg = ['FAIL — 맵 %s, 경로 %s (exit %s)'
                    % ('있음' if got_map else '없음', '있음' if got_path else '없음',
@@ -55,6 +60,7 @@ def setup(context, *a, **k):
         '그 뒤 맵 저장과 경로 계산이 끝날 때까지(x86 11 s, Orin 35~55 s) 기다린다.',
         'Ctrl+C 를 두 번 누르면 경로 계산이 중간에 끊긴다.'])),
         mapping,
+        sampler,
         RegisterEventHandler(OnProcessExit(target_action=mapping, on_exit=on_exit))]
 
 
@@ -72,13 +78,17 @@ def setup_path_only(context, *a, **k):
     proc = ExecuteProcess(cmd=cmd, cwd=repo, output='screen', name='path')
 
     def on_exit(event, context):
-        ok = event.returncode == 0
-        return [LogInfo(msg=lo.banner([
-            '%s — 경로 계산 exit %s' % ('PASS' if ok else 'FAIL', event.returncode),
-            '보고서: %s/precompute_real.md' % logdir,
-            '다음 행동: %s' % ('ros2 launch real/launch/race.launch.py' if ok
-                               else '맵 품질(벽 끊김·회색 덩어리)을 보고 매핑을 다시 한다')])),
-            EmitEvent(event=Shutdown(reason='path finished'))]
+        verdict, warnings = lo.path_verdict(logdir)
+        if event.returncode != 0:
+            verdict = 'FAIL'
+        if verdict == 'PASS':
+            msg = ['PASS — 경로 계산 exit %s' % event.returncode,
+                   '보고서: %s/precompute_real.md' % logdir,
+                   '다음 행동: ros2 launch real/launch/race.launch.py']
+        else:
+            msg = lo.verdict_lines(verdict, warnings, lo.map_dir(repo, map_name), logdir)
+        return [LogInfo(msg=lo.banner(msg)),
+                EmitEvent(event=Shutdown(reason='path finished'))]
 
     return [LogInfo(msg=lo.banner(['경로 계산만 다시 한다 — 맵 %s%s'
                                    % (map_name, ', 빠른 설정' if fast_path else '')])),

@@ -102,3 +102,53 @@ def banner(lines):
     out += ['  ' + line for line in lines]
     out += [bar]
     return '\n'.join(out)
+
+def path_verdict(logdir):
+    import json
+    path = os.path.join(logdir, 'precompute_real.json')
+    if not os.path.isfile(path):
+        return 'MISSING', ['%s 가 없다 (경로 계산이 끝나지 않았다)' % path]
+    try:
+        with open(path) as fh:
+            report = json.load(fh)
+    except (OSError, ValueError) as exc:
+        return 'MISSING', ['%s 를 읽을 수 없다: %s' % (path, exc)]
+    verdict = str(report.get('verdict') or 'MISSING').upper()
+    warnings = report.get('warnings') or []
+    if isinstance(warnings, str):
+        warnings = [w.strip() for w in warnings.split('|') if w.strip()]
+    return verdict, [str(w) for w in warnings]
+
+
+def sampler_cmd(repo, logdir, cfg_path, interval=5.0, race_csv='race_raw.csv'):
+    import yaml
+    topics = []
+    try:
+        with open(cfg_path) as fh:
+            cfg = yaml.safe_load(fh) or {}
+        t = cfg.get('topics') or {}
+        topics = [t.get('scan', '/scan'), t.get('odom', '/odom'),
+                  t.get('odom_filtered', '/odometry/filtered'),
+                  t.get('cmd_vel', '/cmd_vel')]
+    except (OSError, ValueError):
+        topics = ['/scan', '/odom', '/odometry/filtered', '/cmd_vel']
+    return [sys.executable, '-u', script(repo, 'real', 'diag', 'load_sampler.py'),
+            '--logdir', logdir, '--interval', '%.1f' % interval,
+            '--topics', ','.join(t for t in topics if t),
+            '--race-csv', race_csv]
+
+
+def verdict_lines(verdict, warnings, mdir, logdir):
+    head = {'WARN': 'WARN — 맵은 저장됐지만 전역 경로가 한계를 못 맞췄다. 이대로 주행하지 않는다.',
+            'FAIL': 'FAIL — 전역 경로가 한계를 못 맞췄다. 이대로 주행하지 않는다.',
+            'MISSING': 'FAIL — 경로 판정을 읽을 수 없다. 이대로 주행하지 않는다.'}
+    lines = ['!' * 68, head.get(verdict, 'FAIL — 경로 판정 %s' % verdict), '!' * 68]
+    for w in warnings[:8]:
+        lines.append('  - %s' % w)
+    lines += ['맵: %s' % mdir,
+              '보고서: %s/precompute_real.md, %s/mapping_real.md' % (logdir, logdir),
+              '다음 행동: 매핑을 다시 한다 — 트랙 통로 가운데로 0.2~0.3 m/s 로 한 바퀴,',
+              '          출발점에 정확히 멈추고(폐합 오차 0.3 m 이하) Ctrl+C 를 한 번만 누른다.',
+              '          맵이 좋은데도 WARN 이면 경로만 다시 계산한다 —',
+              '          ros2 launch real/launch/mapping.launch.py path_only:=true']
+    return lines

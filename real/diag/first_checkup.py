@@ -78,8 +78,11 @@ def stop_check(session, speed, hold_s):
     return out
 
 
-def verdicts(probe, ack, stop, sim):
+def verdicts(probe, ack, stop, sim, want=None):
     rows = []
+    want = want or {}
+    seen = probe.get('topics_seen') or []
+    ack_cmd = want.get('ack_cmd', '/limo/ack_cmd')
 
     scan = probe.get('scan') or {}
     beams = scan.get('beams')
@@ -117,6 +120,21 @@ def verdicts(probe, ack, stop, sim):
                      'PASS' if mode == want else 'FAIL',
                      'motion_mode %s (기대 %s)' % (mode, want),
                      '리모컨으로 Ackermann 모드로 바꾼다(소프트웨어로는 못 바꾼다)'))
+
+    if not sim:
+        fields = (st.get('fields') or {}) if isinstance(st, dict) else {}
+        ctl = fields.get('control_mode')
+        if ctl is None:
+            rows.append(('control_mode (명령 모드)', 'WARN', '값을 못 읽었다',
+                         '호스트에서 ros2 topic echo /limo_status 로 control_mode 를 본다'))
+        else:
+            rows.append(('control_mode (명령 모드)', 'PASS' if ctl == 1 else 'FAIL',
+                         'control_mode %s (기대 1, 리모컨이 켜져 있으면 3)' % ctl,
+                         '리모컨을 끄고 Ackermann 드라이버를 다시 켠다'))
+        rows.append(('중계 토픽 %s' % ack_cmd, 'PASS' if ack_cmd in seen else 'WARN',
+                     '있음' if ack_cmd in seen else '없음',
+                     'bringup 의 중계 노드(twist_to_ack)가 떠 있는지 본다 — '
+                     '없으면 /cmd_vel 이 드라이버에 닿지 않는다'))
 
     straight = ack.get('straight') or []
     moved = max([abs(r.get('v_odom_mean') or 0.0) for r in straight], default=0.0)
@@ -198,7 +216,7 @@ def main():
                  os.path.join(logdir, 'checkup_ackermann.log'))
         ack = load(os.path.join(logdir, 'ackermann_test.json'))
 
-    rows = verdicts(probe, ack, stop, session.sim)
+    rows = verdicts(probe, ack, stop, session.sim, session.cfg.get('topics') or {})
     fails = [r for r in rows if r[1] == 'FAIL']
     warns = [r for r in rows if r[1] == 'WARN']
     print('')

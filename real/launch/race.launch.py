@@ -52,6 +52,8 @@ def setup(context, *a, **k):
     amcl = ExecuteProcess(cmd=amcl_cmd, cwd=repo, output='screen', name='localization')
     race = ExecuteProcess(cmd=race_cmd, cwd=repo, output='screen', name='race')
     ops = ExecuteProcess(cmd=ops_cmd, cwd=repo, output='screen', name='ops')
+    sampler = ExecuteProcess(cmd=lo.sampler_cmd(repo, logdir, run_cfg),
+                             cwd=repo, output='screen', name='load')
     state = {'started': False}
 
     def on_amcl_io(event):
@@ -82,8 +84,9 @@ def setup(context, *a, **k):
             '로그: %s' % logdir,
             '설정: %s (light_stage %d)%s' % (run_cfg, stage,
                                              ', 시험용 로그' if exam_log else ''),
-            '속도 상한: %s' % (speed_cap + ' m/s' if speed_cap else '설정값 1.0 m/s')])),
-            race, ops]
+            '속도 상한: %s' % (speed_cap + ' m/s' if speed_cap else '설정값 1.0 m/s'),
+            '부하 기록: %s/load.csv (끝날 때 요약이 나온다)' % logdir])),
+            race, ops, sampler]
 
     def on_amcl_exit(event, context):
         if state['started']:
