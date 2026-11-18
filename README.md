@@ -1,6 +1,6 @@
 # limo-roboracer-final
 
-AgileX LIMO PRO 실차 자율주행 스택 (ROS 2 Humble). `main` 이 실차 최종본이고(태그 `real-final-3`),
+AgileX LIMO PRO 실차 자율주행 스택 (ROS 2 Humble). `main` 이 실차 최종본이고(태그 `real-final-4`),
 절차 전문은 [RUNBOOK.md](RUNBOOK.md), 구조 요약·측정값·한계·결정 기록은 [NOTES.md](NOTES.md) 에 있다.
 
 **실행 위치**: 노트북에서 ssh → 로봇. bringup 은 **호스트 셸**(tmux), 우리 코드는 **도커 컨테이너**.
@@ -111,8 +111,8 @@ scp -r real/race/maps/track <계정>@<받는 로봇 IP>:~/Documents/limo-roborac
 | `real/race/maps/track/` | 맵·전역 경로·출발 자세 (매핑 launch 가 만든다, 저장소에 없다) | **필요** |
 | `real/race/cpp/` | C++ 스캔 정렬(기본 꺼짐, 켤 때만 빌드) | 선택 |
 | `real/race/tools/` | 상태 출력(`race_ops.py`)·위치 재설정(`set_initialpose.py`)·`overlay.sh`·검사 스위트(`run_checks.sh`)·원격 실행 대비(`session.sh`, `racectl.py`)·로그 업로드(`push_robot_logs.sh`)·계획 재생(`replay_plan.py`)·시뮬 하네스(`run_sim.sh`, `sim_lock.sh`, `simctl.sh`, `sim_groundtruth.py`, `sim_obstacle_check.py`, `test_session_detach.sh`) | 운영·검증 |
-| `real/race/tests/` | 단위·회귀 검사 15종 + 고정 입력(`fixtures/`) | 검증 |
-| `real/race/sim_worlds/` | 시뮬 시험 world 생성기와 배치 실행(정적 20종, 상대차, 예선 연속) | 시뮬 검증 |
+| `real/race/tests/` | 단위·회귀 검사 16종 + 고정 입력(`fixtures/`) | 검증 |
+| `real/race/sim_worlds/` | 시뮬 시험 world 생성기와 배치 실행(정적 20종, 상대차, 예선 연속), 실차 라이다 조건 재현(`scan_real_like.py`, `real_lidar_config.py`) | 시뮬 검증 |
 | `real/diag/` | 차 받을 때 점검(`handover_check.py`)·처음 점검(`first_checkup.py`, `topic_probe.py`, `ackermann_test.py`)·보정(`quick_calib.py`)·부하 기록(`load_sampler.py`, `jetson_load.sh`)·카메라(`cam_check.sh`)·경량화 사본(`make_light_config.py`)·공용 모듈(`diaglib.py`) | 1회차·진단 |
 | `real/package.xml`, `setup.py`, `setup.cfg`, `resource/`, `limo_race/` | ament_python 패키지(선택 경로, RUNBOOK 부록 A) | 선택 |
 | `docker/` | 실차 이미지 Dockerfile 과 컨테이너 실행 스크립트 | 이미지 빌드 |

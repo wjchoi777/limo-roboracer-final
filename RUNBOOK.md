@@ -1,6 +1,6 @@
 # 실차 런북 — LIMO PRO, Roboracer 기말
 
-**기준: 이 저장소의 `main`**(태그 `real-final-3`, 이미지 `wj7777/limo_race:real-v3.6`).
+**기준: 이 저장소의 `main`**(태그 `real-final-4`, 이미지 `wj7777/limo_race:real-v3.6`).
 구조·측정값·한계·결정 기록은 `NOTES.md` 에 있다. 절차가 다르면 **이 문서를 따른다**.
 
 **실행 위치: 노트북에서 ssh 로 로봇에 들어가고, 우리 코드는 도커 컨테이너에서 돈다.**
@@ -677,6 +677,22 @@ x86 에서 주행 노드는 코어 하나를 꽉 채우고, Orin 코어는 3~5�
 | `plan_age_max` < 0.8 s | 그대로 간다 |
 | 0.8~1.2 s | **`align.cpp: 1`**(11절 2항) 먼저, 그 다음 카메라 없는 bringup 과 `exam_log:=true` |
 | > 1.2 s 또는 `plan_stale` 반복 | 위를 하고도 남으면 `light_stage: 3`, 그래도 모자라면 `speed_cap` |
+
+### 8-A. 실차 라이다 조건으로 시뮬을 돌려 볼 때 (노트북, 시뮬 전용)
+
+실차 라이다는 **249 빔 / ±110° / 0.885°/빔**이고 무반사 빔이 **0** 으로 오며 섀시가 3 빔을 가린다(`NOTES.md` 6-3).
+시뮬을 그 조건으로 묶어 돌리려면 중계 노드를 켜고 스캔 토픽만 바꾼 설정 사본을 쓴다 — **실차 설정은 건드리지 않는다.**
+
+```bash
+python3 real/race/sim_worlds/real_lidar_config.py real/config/robot.yaml \
+  logs/tmp/robot_real_lidar.yaml
+SCAN_FILTER=/scan_real_like LOC_ARGS="--config $PWD/logs/tmp/robot_real_lidar.yaml" \
+  bash real/race/tools/run_sim.sh <태그> --mode q1 --laps 3 \
+    --config "$PWD/logs/tmp/robot_real_lidar.yaml" \
+    --path-npz real/race/maps/sim_track/global_path.npz
+```
+
+결과 요약과 720 빔 대비 비교는 `NOTES.md` 7절에 있다(접촉 0, 랩타임 동일, 0.20 m 상자만 0.4 m 늦게 잡힌다).
 
 ---
 
