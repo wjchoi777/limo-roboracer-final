@@ -13,6 +13,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'diag'))
 import diaglib
 import racelib as rl
+import map_session
 
 MAPS_DIR = os.path.join(HERE, 'maps')
 
@@ -116,7 +117,7 @@ def parse_variants(spec, default_rr):
 
 def main():
     ap = diaglib.base_parser('build the global path from the map alone, no world file')
-    ap.add_argument('--map-name', default='track_real', help='map directory under real/race/maps')
+    ap.add_argument('--map-name', default='track', help='map directory under real/race/maps')
     ap.add_argument('--map-yaml', default=None, help='map yaml instead of the --map-name default')
     ap.add_argument('--traj', default=None, help='mapping trajectory npy instead of the default')
     ap.add_argument('--out', default=None, help='output npz instead of <map dir>/global_path.npz')
@@ -127,6 +128,8 @@ def main():
     ap.add_argument('--seed-mode', choices=['traj', 'ridge', 'radial'], default=None)
     ap.add_argument('--points', type=int, default=None, help='path points override')
     args = ap.parse_args()
+    if not args.sim:
+        map_session.request_build(os.path.join(MAPS_DIR, args.map_name))
     if args.timeout is None:
         args.timeout = 1800.0
     session = diaglib.Session(args, 'precompute_real%s' % (' --fast' if args.fast else ''))
@@ -136,6 +139,18 @@ def main():
     map_yaml = args.map_yaml or os.path.join(map_dir, 'map.yaml')
     traj_npy = args.traj or os.path.join(map_dir, 'map_traj.npy')
     out_npz = args.out or os.path.join(map_dir, 'global_path.npz')
+    generation = None
+    if not session.sim:
+        try:
+            generation = map_session.begin_build(map_dir)
+            expected = (os.path.join(map_dir, 'map.yaml'),
+                        os.path.join(map_dir, 'map_traj.npy'),
+                        os.path.join(map_dir, 'global_path.npz'))
+            if tuple(map(os.path.realpath, (map_yaml, traj_npy, out_npz))) != tuple(map(os.path.realpath, expected)):
+                raise RuntimeError('use the current map directory for YAML, trajectory and output')
+        except (OSError, ValueError, RuntimeError) as exc:
+            print('PATH BUILD REFUSED: %s' % exc)
+            return 1
     if not os.path.isfile(map_yaml):
         print('no map at %s - run mapping_real.py first' % map_yaml)
         return 2
@@ -179,6 +194,9 @@ def main():
           % (time.time() - t0, float(field.clear.max())))
 
     seed_mode = args.seed_mode or str(pc.get('seed_mode', 'traj'))
+    if not session.sim and seed_mode != 'traj':
+        print('PATH BUILD REFUSED: use this mapping trajectory for a real-car path')
+        return 1
     seed_pts = None
     seed_used = None
     if seed_mode == 'traj':
@@ -188,6 +206,9 @@ def main():
             limits['length_ref'] = float(
                 np.linalg.norm(np.diff(seed_pts, axis=0), axis=1).sum())
         else:
+            if not session.sim:
+                print('PATH BUILD REFUSED: this mapping trajectory is unusable; map again')
+                return 1
             print('trajectory seed unavailable, falling back to ridge following')
             seed_mode = 'ridge'
     if seed_pts is None and seed_mode == 'ridge':
@@ -213,6 +234,7 @@ def main():
     if cap <= 0.0:
         cap = min(float(lim.get('path_kappa_max', 1.40)),
                   limits['a_lat_max'] / max(limits['speed_max'] ** 2, 1e-6))
+    limits['path_kappa_cap'] = cap
     print('curvature cap %.3f 1/m, reject past %.3f 1/m (driver clamp %.3f 1/m x %.2f)'
           % (cap, limits['kappa_steer_cap'], limits['kappa_driver_cap'],
              float(pc.get('kappa_safety_frac', 0.92))))
@@ -350,6 +372,12 @@ def main():
         'limits': limits,
     }
     write_report(session, report)
+    if not session.sim:
+        try:
+            map_session.finish_build(map_dir, generation, report)
+        except (OSError, ValueError, RuntimeError) as exc:
+            print('PATH BUILD NOT READY: %s' % exc)
+            return 1
 
     bar = '=' * 72
     print('')

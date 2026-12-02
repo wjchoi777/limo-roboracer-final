@@ -16,6 +16,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'diag'))
 import diaglib
 import racelib as rl
+import map_session
 
 import rclpy
 import rclpy.executors
@@ -156,7 +157,7 @@ def postprocess_map(session, map_stem, cfg, log):
 
 def main():
     ap = diaglib.base_parser('Cartographer mapping for the real track, map coordinates only')
-    ap.add_argument('--map-name', default='track_real', help='map directory under real/race/maps')
+    ap.add_argument('--map-name', default='track', help='map directory under real/race/maps')
     ap.add_argument('--odom-topic', default=None,
                     help='odometry topic for Cartographer (default: /odom/filtered if present)')
     ap.add_argument('--duration', type=float, default=None,
@@ -165,6 +166,10 @@ def main():
     ap.add_argument('--fast-precompute', action='store_true', help='run precompute_real with --fast')
     ap.add_argument('--resolution', type=float, default=None, help='occupancy grid resolution')
     args = ap.parse_args()
+    map_dir = os.path.join(MAPS_DIR, args.map_name)
+    mapping_generation = None
+    if not args.sim:
+        mapping_generation = map_session.begin_mapping(map_dir)['generation']
     if args.timeout is None:
         args.timeout = 1800.0
     session = diaglib.Session(args, 'mapping_real')
@@ -172,7 +177,6 @@ def main():
     cfg = session.cfg
     topics = cfg.get('topics', {})
     res = args.resolution or float(cfg.get('race', {}).get('map', {}).get('resolution', 0.05))
-    map_dir = os.path.join(MAPS_DIR, args.map_name)
     os.makedirs(map_dir, exist_ok=True)
     map_stem = os.path.join(map_dir, 'map')
     pbstream = map_stem + '.pbstream'
@@ -305,7 +309,8 @@ def main():
     saver = subprocess.run(['ros2', 'run', 'nav2_map_server', 'map_saver_cli', '-f', map_stem,
                             '--ros-args', '-p', 'map_subscribe_transient_local:=false']
                            + sim_args, capture_output=True, text=True, timeout=120)
-    have_map = os.path.isfile(map_stem + '.yaml') and os.path.isfile(map_stem + '.pgm')
+    have_map = (saver.returncode == 0 and os.path.isfile(map_stem + '.yaml')
+                and os.path.isfile(map_stem + '.pgm'))
     stop(carto)
     stop(grid)
     if not have_map:
@@ -341,6 +346,15 @@ def main():
     if len(odom_pts):
         np.save(os.path.join(map_dir, 'map_traj_odom.npy'), odom_pts)
 
+    if not session.sim:
+        try:
+            map_session.mapping_saved(map_dir, mapping_generation)
+        except (OSError, ValueError, RuntimeError) as exc:
+            report['map_saved'] = False
+            report['why'] = str(exc)
+            write_report(session, report)
+            print('MAPPING FAILED: %s; no previous path is authorized' % exc)
+            return 1
     write_report(session, report)
 
     if args.no_precompute:

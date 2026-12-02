@@ -835,6 +835,9 @@ def score_candidate(field, pts, headings, kappa, ds, speed, cap, normals, free_m
 
 def candidate_fails(sc, limits):
     out = []
+    if 'path_kappa_cap' in limits and sc['maxk'] > limits['path_kappa_cap'] + 1e-9:
+        out.append('max |kappa| %.4f over the path limit %.4f'
+                   % (sc['maxk'], limits['path_kappa_cap']))
     ref = float(limits.get('length_ref', 0.0))
     if ref > 0.0:
         lo = ref * float(limits.get('length_ratio_min', 0.85))

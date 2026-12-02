@@ -20,6 +20,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'diag'))
 import diaglib
 import racelib as rl
+import map_session
 import relocalize as rz
 import obstacles as ob
 import frenet_planner as fp
@@ -2513,8 +2514,19 @@ class RaceNodeReal(Node):
 def load_bundle(session, args):
     cfg = session.cfg
     map_dir = os.path.join(MAPS_DIR, args.map_name)
+    if not session.sim:
+        try:
+            map_session.require_ready(map_dir)
+        except (OSError, ValueError, RuntimeError) as exc:
+            print('REFUSING TO START: %s' % exc)
+            raise SystemExit(2)
     npz = args.path_npz or os.path.join(map_dir, 'global_path.npz')
     map_yaml = args.map_yaml or os.path.join(map_dir, 'map.yaml')
+    if not session.sim and (
+            os.path.realpath(npz) != os.path.realpath(os.path.join(map_dir, 'global_path.npz'))
+            or os.path.realpath(map_yaml) != os.path.realpath(os.path.join(map_dir, 'map.yaml'))):
+        print('REFUSING TO START: use this mapping session\'s map and global_path.npz')
+        raise SystemExit(2)
     if not os.path.isfile(npz):
         print('no global path at %s - run precompute_real.py first' % npz)
         return None
@@ -2600,7 +2612,7 @@ def load_bundle(session, args):
 def main():
     ap = diaglib.base_parser('race on the map with lidar localization, no world file')
     ap.add_argument('--mode', choices=['unified'], default='unified')
-    ap.add_argument('--map-name', default='track_real')
+    ap.add_argument('--map-name', default='track')
     ap.add_argument('--map-yaml', default=None)
     ap.add_argument('--path-npz', default=None)
     ap.add_argument('--laps', type=int, default=0, help='stop after this many laps (0 = never)')

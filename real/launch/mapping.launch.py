@@ -14,10 +14,12 @@ from launch.substitutions import LaunchConfiguration
 
 def setup(context, *a, **k):
     repo = lo.find_repo()
-    cfg = lo.config_path(repo)
     map_name = LaunchConfiguration('map_name').perform(context)
-    duration = LaunchConfiguration('duration').perform(context).strip()
     sim = lo.truthy(LaunchConfiguration('sim').perform(context))
+    if not sim:
+        lo.map_session(repo).request_mapping(lo.map_dir(repo, map_name))
+    cfg = lo.config_path(repo)
+    duration = LaunchConfiguration('duration').perform(context).strip()
     fast_path = lo.truthy(LaunchConfiguration('fast_path').perform(context))
     logdir = lo.logdir(repo)
     mdir = lo.map_dir(repo, map_name)
@@ -34,6 +36,11 @@ def setup(context, *a, **k):
         got_map = os.path.isfile(os.path.join(mdir, 'map.yaml'))
         got_path = os.path.isfile(os.path.join(mdir, 'global_path.npz'))
         verdict, warnings = lo.path_verdict(logdir)
+        if not sim and verdict == 'PASS':
+            try:
+                lo.map_session(repo).require_ready(mdir)
+            except (OSError, ValueError, RuntimeError) as exc:
+                verdict, warnings = 'FAIL', [str(exc)]
         if event.returncode == 0 and got_map and got_path and verdict == 'PASS':
             msg = ['PASS — 맵과 전역 경로가 만들어졌다.',
                    '맵: %s' % mdir,
@@ -63,9 +70,11 @@ def setup(context, *a, **k):
 
 def setup_path_only(context, *a, **k):
     repo = lo.find_repo()
-    cfg = lo.config_path(repo)
     map_name = LaunchConfiguration('map_name').perform(context)
     sim = lo.truthy(LaunchConfiguration('sim').perform(context))
+    if not sim:
+        lo.map_session(repo).request_build(lo.map_dir(repo, map_name))
+    cfg = lo.config_path(repo)
     fast_path = lo.truthy(LaunchConfiguration('fast_path').perform(context))
     logdir = lo.logdir(repo)
     cmd = [sys.executable, '-u', lo.script(repo, 'real', 'race', 'precompute_real.py')]
@@ -78,6 +87,11 @@ def setup_path_only(context, *a, **k):
         verdict, warnings = lo.path_verdict(logdir)
         if event.returncode != 0:
             verdict = 'FAIL'
+        if not sim and verdict == 'PASS':
+            try:
+                lo.map_session(repo).require_ready(lo.map_dir(repo, map_name))
+            except (OSError, ValueError, RuntimeError) as exc:
+                verdict, warnings = 'FAIL', [str(exc)]
         if verdict == 'PASS':
             msg = ['PASS — 경로 계산 exit %s' % event.returncode,
                    '보고서: %s/precompute_real.md' % logdir,

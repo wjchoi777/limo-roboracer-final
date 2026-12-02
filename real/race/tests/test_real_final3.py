@@ -116,6 +116,9 @@ def t_6_no_hardcoded_robot_account():
             if not name.endswith(('.py', '.sh', '.md', '.yaml')):
                 continue
             path = os.path.join(root, name)
+            # Operator instructions explicitly name the two robots' SSH accounts.
+            if os.path.abspath(path) == os.path.join(REPO, 'RUNBOOK.md'):
+                continue
             if os.path.abspath(path) == os.path.abspath(__file__):
                 continue
             try:

@@ -24,6 +24,11 @@ def setup(context, *a, **k):
     exam_log = lo.truthy(LaunchConfiguration('exam_log').perform(context))
 
     mdir = lo.map_dir(repo, map_name)
+    if not sim:
+        try:
+            lo.map_session(repo).require_ready(mdir)
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise RuntimeError('출발 거부: %s\n다음 행동: ros2 launch real/launch/mapping.launch.py' % exc)
     for need, what in (('map.yaml', '맵이'), ('global_path.npz', '전역 경로가')):
         if not os.path.isfile(os.path.join(mdir, need)):
             raise RuntimeError(
@@ -125,7 +130,7 @@ def generate_launch_description():
         SetLaunchConfiguration('sigkill_timeout', '40'),
         DeclareLaunchArgument('map_name', default_value='track',
                               description='map directory under real/race/maps'),
-        DeclareLaunchArgument('speed_cap', default_value='',
+        DeclareLaunchArgument('speed_cap', default_value='1.0',
                               description='lower the 1.0 m/s limit, e.g. 0.5'),
         DeclareLaunchArgument('timeout', default_value='5400',
                               description='overall wall-clock limit in seconds'),

@@ -176,7 +176,7 @@ def read_start_pose(map_dir, override):
 
 def main():
     ap = diaglib.base_parser('bring up map_server + nav2_amcl + lifecycle_manager for racing')
-    ap.add_argument('--map-name', default='track_real', help='map directory under real/race/maps')
+    ap.add_argument('--map-name', default='track', help='map directory under real/race/maps')
     ap.add_argument('--map-yaml', default=None, help='map yaml instead of the --map-name default')
     ap.add_argument('--initial-pose', default=None, help='x,y,yaw in the map frame')
     ap.add_argument('--search-wait', type=float, default=5.0,

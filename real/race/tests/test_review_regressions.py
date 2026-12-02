@@ -22,6 +22,7 @@ sys.path[:0] = [str(RACE), str(RACE.parent / 'diag'), str(RACE / 'tests')]
 import diaglib
 import race_node_real as rn
 import racelib as rl
+import map_session
 import obstacles as ob
 from test_safety import FakeNode, base_state, circle_path, make_checker
 
@@ -523,24 +524,34 @@ class ReviewRegressions(unittest.TestCase):
 
     def test_path_loader_requires_version_verdict_and_both_hashes(self):
         with tempfile.TemporaryDirectory() as d:
-            root = Path(d)
+            root = Path(d) / 'current'
+            map_session.begin_mapping(root)
             rl.save_pgm(root / 'map.pgm', np.full((20, 20), 254))
             (root / 'map.yaml').write_text(yaml.safe_dump({
                 'image': 'map.pgm', 'resolution': .5, 'origin': [-5., -5., 0.]}))
             data = circle_path(n=20, r=1.)
+            np.save(root / 'map_traj.npy', data['path_xy'])
+            map_session.mapping_saved(root)
             meta = rl.path_meta(str(root / 'map.yaml'), str(root / 'map.pgm'),
                                 {'verdict': 'PASS','body_length_m':.322,'body_width_m':.22})
-            args = S(map_name='unused', path_npz=str(root / 'path.npz'),
+            args = S(map_name='current', path_npz=str(root / 'global_path.npz'),
                      map_yaml=str(root / 'map.yaml'), sim=False, force=False)
             session = S(cfg={},sim=False)
-            for remove in ('geometry_version', 'map_sha256', 'map_yaml_sha256', 'verdict','body_length_m','body_width_m'):
-                bad = dict(meta)
-                del bad[remove]
-                rl.save_global_path(data, bad, args.path_npz)
-                with self.assertRaises(SystemExit):
-                    rn.load_bundle(session, args)
-            rl.save_global_path(data, meta, args.path_npz)
-            self.assertIsNotNone(rn.load_bundle(session, args))
+            def authorize_output():
+                generation = map_session.begin_build(root)
+                map_session.finish_build(root, generation,
+                                         dict(verdict='PASS', out=args.path_npz))
+            with patch.object(rn, 'MAPS_DIR', d):
+                for remove in ('geometry_version', 'map_sha256', 'map_yaml_sha256', 'verdict','body_length_m','body_width_m'):
+                    bad = dict(meta)
+                    del bad[remove]
+                    rl.save_global_path(data, bad, args.path_npz)
+                    authorize_output()
+                    with self.assertRaises(SystemExit):
+                        rn.load_bundle(session, args)
+                rl.save_global_path(data, meta, args.path_npz)
+                authorize_output()
+                self.assertIsNotNone(rn.load_bundle(session, args))
 
     def test_docker_reuse_checks_image_id_mount_and_transport(self):
         repo = RACE.parents[1]

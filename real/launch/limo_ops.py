@@ -68,10 +68,25 @@ def map_dir(repo, map_name):
 
 def logdir(repo):
     import time
+    import tempfile
     env = os.environ.get('LIMO_LOGDIR')
-    path = env or os.path.join(repo, 'logs', 'run_%s' % time.strftime('%Y%m%d_%H%M%S'))
-    os.makedirs(path, exist_ok=True)
+    if env:
+        os.makedirs(env, exist_ok=True)
+        return env
+    root = os.path.join(repo, 'logs')
+    os.makedirs(root, exist_ok=True)
+    path = tempfile.mkdtemp(prefix='run_%s_' % time.strftime('%Y%m%d_%H%M%S'), dir=root)
+    # Docker runs as root; the robot's SSH account must be able to scp the logs.
+    os.chmod(path, 0o755)
     return path
+
+
+def map_session(repo):
+    race = os.path.join(repo, 'real', 'race')
+    if race not in sys.path:
+        sys.path.insert(0, race)
+    import map_session
+    return map_session
 
 
 def truthy(value):

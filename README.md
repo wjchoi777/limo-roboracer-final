@@ -1,45 +1,22 @@
 # limo-roboracer-final
 
-AgileX LIMO 실차 자율주행 스택 (ROS 2 Humble). 마지막 정식 태그는 `real-final-5`다.
-현장 테스트 브랜치는 `field/real-final-6-20261202`이며 `real-final-6` 정식 태그는 현장 검증 뒤로 보류한다.
-절차는 [RUNBOOK.md](RUNBOOK.md), 구조·측정값·한계·결정 기록은 [NOTES.md](NOTES.md) 에 있다.
+AgileX LIMO 실차 자율주행 스택 (ROS 2 Humble). 배포 브랜치는 `main`, 태그는 `real-final-6`다.
+실제 라이다 수신·매핑 품질·실차 주행 검증은 현장에서 남아 있다.
 
-## 실습실 규칙
-
-- 실습은 **로봇 화면에서 직접** 한다 (실습실 Wi-Fi 는 노트북–로봇 통신을 막아 ssh 가 안 된다).
-- 코드는 **`~/Documents` 안에만**. 매번 GitHub clone + Docker Hub pull.
-- 의존성 설치는 **도커 안에서만**. 끝나면 컨테이너·이미지·코드를 지운다.
-- 카메라는 쓰지 않는다.
-
-## 기종은 스스로 판별한다
-
-| | LIMO1 (연습) | LIMO PRO (시험) |
-|---|---|---|
-| 보드 | Jetson Nano | Jetson Orin Nano |
-| 중계 노드 | **없음** — 드라이버가 `/cmd_vel` Twist 를 직접 받는다 | **있음** — `/cmd_vel` → `/limo/ack_cmd` |
-| 설정 | `real/config/default_LIMO1.yaml` | `real/config/robot.yaml` |
-| 조향 한계(곡률) | 2.164 1/m | 2.233 1/m |
-| 라이다 | 188빔 ±90° 8 Hz 0.1~12 m | 249빔 ±110° 10 Hz 0.01~64 m |
-| bringup 이 도는 곳 | 조교 이미지 컨테이너 안 | 호스트 |
-
-보드를 읽어 정하고, 못 읽으면 추측하지 않고 이유와 다음 행동을 찍고 거부한다.
-그때만 `--model PRO`(또는 `LIMO1`) 혹은 `-e LIMO_MODEL=PRO` 를 준다.
-
-## 실습 당일 (PRO) — 단계마다 한 줄
+로봇 화면에서 이미지 받기와 bringup을 실행하고, 같은 폰 핫스팟에 연결한 노트북 SSH에서
+우리 Docker·매핑·주행을 실행한다. 전체 명령은 [RUNBOOK.md](RUNBOOK.md)를 따른다.
+기종별 드라이버 워크스페이스는 컨테이너 안에서도 직접 source한다.
 
 ```bash
-sudo docker pull wj7777/limo_race:real-v3.6
-cd ~/Documents && git clone --single-branch --branch field/real-final-6-20261202 https://github.com/wjchoi777/limo-roboracer-final.git
-source /opt/ros/humble/setup.bash && source ~/wego_ws/install/setup.bash && ros2 launch ~/Documents/limo-roboracer-final/real/launch/bringup.launch.py
-sudo docker run -it --rm --name limo_race --network host --privileged -v "$HOME:$HOME" -w "$HOME/Documents/limo-roboracer-final" wj7777/limo_race:real-v3.6 bash
-source /opt/ros/humble/setup.bash && source real/race/tools/overlay.sh
+cd ~/Documents && git clone --single-branch --branch main https://github.com/wjchoi777/limo-roboracer-final.git
 ```
 
-매핑부터는 [RUNBOOK.md](RUNBOOK.md)의 **PRO 6~7번**을 따른다.
-새 map_name → 새 맵·궤적 → 새 경로 → PASS 검사 → 같은 이름으로 주행 준비 순서다.
+매핑은 `ros2 launch real/launch/mapping.launch.py`, 주행은
+`ros2 launch real/launch/race.launch.py`다. 기본 맵은 `track`, PRO 속도 상한은 1.0 m/s다.
+이번 매핑의 맵과 궤적으로 새 경로를 생성해 PASS일 때만 출발할 수 있다.
+새 매핑이나 경로 생성이 실패하면 이전 파일로 출발하지 않는다.
 
-LIMO1 은 3번 bringup 줄만 다르다 — [RUNBOOK.md](RUNBOOK.md) 의 LIMO1 쪽을 쓴다.
-주행 터미널에 `go` / `stop` / `clear` / `pose` 를 치고 Enter 한다. 종료는 Ctrl+C 한 번.
+구조·측정값·한계·결정 기록은 [NOTES.md](NOTES.md)에 있다.
 
 ## 폴더 구조
 
