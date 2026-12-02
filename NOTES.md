@@ -116,7 +116,7 @@ Orin Nano 코어는 x86 대비 3~5배 느리다. 위 scan 38~41 ms 는 Orin 환�
 | 계정 `wego`, 로그인 환경 메뉴 1(Global), `ROS_DOMAIN_ID` 미설정(=0), 도커는 `sudo` 필요 | 런북 0-A |
 | `teleop_launch.py` 의 `limo_base` 는 **Ackermann 모드에서 `/odom` 을 내지 않고** `/cmd_vel` 로도 안 움직인다 | bringup 을 우리 것으로 만든 이유 |
 | `limo_ackerman_base`(`limo_base_ackerman.launch.py`, namespace `/limo`)가 `/odom` 50 Hz, 명령은 `/limo/ack_cmd`(`AckermannDrive`) | 중계 노드 `real/race/ack_bridge.py` |
-| 두 드라이버가 같은 시리얼(`/dev/ttylimo`) → **동시 실행 불가** | `bringup_switch.sh` 가 PID 하나만 끄고 바꿔치기 |
+| 두 드라이버가 같은 시리얼(`/dev/ttylimo`) → **동시 실행 불가** | 수업 bringup 을 끄고 우리 bringup 하나만 띄운다(`bringup_switch.sh` 는 11절에서 지웠다) |
 | 조향 `steering_angle` **양수 = 왼쪽**, 드라이버 상수 휠베이스 0.2 m, 조향 한계 0.42 rad | 변환식과 PRO 의 `vehicle.max_central_steer_rad` |
 | 리모컨이 켜져 있으면 `control_mode 3` → 명령 무시. 꺼야 `control_mode 1` | 런북, 주행 노드 자가 점검 |
 | EKF 출력은 `/odometry/filtered`(30 Hz), `odom -> base_link` TF 도 EKF 가 낸다 | `topics.odom_filtered` |
@@ -137,8 +137,8 @@ Orin Nano 코어는 x86 대비 3~5배 느리다. 위 scan 38~41 ms 는 Orin 환�
   중계는 50 Hz 로 마지막 명령을 다시 보내므로 드라이버가 명령 없이 멈추는 구간이 없다.
   종료할 때 0.6 s 동안 0 을 반복한다 — 중계가 죽었을 때 드라이버가 마지막 명령을 들고 있는지는 **미확인**이라
   `kill -9` 를 쓰지 않는다.
-- **부하 기록**: 주행·매핑 launch 가 `load_sampler.py` 를 함께 띄워 CPU·토픽 주기·`plan_age`·`scan_ms` 를
-  `logs/run_*/load.csv` 에 적고 끝에 요약한다. 카메라 OOM(`component_container`)과 EKF 의
+- **부하 기록**: 1118 당시 `load_sampler.py` 가 주행·매핑 launch 와 함께 떠 `logs/run_*/load.csv` 를 적었다.
+  그 도구는 11절의 정리에서 지웠고, 지금은 부하를 따로 기록하지 않는다. 카메라 OOM(`component_container`)과 EKF 의
   `Failed to meet update rate! Took 0.109s` 가 방 바닥에서 나왔지만 **트랙에서도 그런지 모르므로**
   코드로 손댄 것은 bringup 에서 카메라를 빼는 것과 이 기록뿐이다. C++ 정렬 기본값과 경량화 단계는 그대로다.
 
