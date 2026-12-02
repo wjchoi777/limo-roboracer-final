@@ -555,3 +555,70 @@ ROS 컨테이너에서도 일반 매핑·path_only·주행 구성 4개 테스트
 길이 14.4625 m, 최대 곡률 0.83273 m⁻¹, 최소 차체 여유 0.38079 m, 생성 9.06 s, PASS/ready다.
 이 검증은 ROS 노드·로봇·주행 시뮬을 실행하지 않았다. 전체 주행 시뮬은 반복하지 않았다.
 기존 미추적 15개 파일의 해시는 유지하며 배포 커밋에 포함하지 않는다.
+
+## 14. real-final-6 PRO 경로 점검 (2026-12-03)
+
+실차는 아직 이 코드로 돌리지 않았다. 아래는 코드 추적·검사 스위트·시뮬 회귀만으로 확인한 것이다.
+
+### 14-1. 기종 판별은 보드 문자열만 본다
+
+`bringup.launch.py` → `limo_ops.detect_model` → `diaglib.detect_model`. 순서는 `--model` 인자,
+`LIMO_MODEL`, 그 다음 `/proc/device-tree/model` → `/sys/firmware/devicetree/base/model` →
+`/etc/nv_tegra_release` 이다. 계정 이름(`wego`)·`~/wego_ws` 존재·호스트 ROS 설치는 **판별에 쓰이지 않는다**.
+`orin` 검사가 `nano` 검사보다 앞이라 "Jetson Orin Nano"·"Orin NX" 는 PRO, "Jetson Nano" 는 LIMO1 이다.
+분기를 직접 실행해 확인했다. PRO → `robot.yaml`(`bridge.enable: true`), LIMO1 → `default_LIMO1.yaml`(false).
+
+오판했을 때: SIM 으로 떨어지면 `model_refusal` 이 주행 전에 거부하고(AMCL 까지 뜬 뒤 주행 노드만 종료),
+LIMO1 로 오판하면 중계가 뜨지 않고 드라이버도 `limo_base.launch.py` 라서 `/odom` 이 없고 `/cmd_vel` 을
+무시하므로 자기점검이 `nothing subscribes to /cmd_vel` 로 거부한다. 둘 다 조용히 잘못 주행하지는 않는다.
+
+**미확인 (현장)**: 우리 컨테이너 안에서 보드 파일이 읽히는지. `docker run --privileged` 에서 호스트
+`/sys/firmware` 가 그대로 보이는 것은 확인했지만, 이 x86 호스트에는 device-tree 가 없어 Jetson 케이스를
+찍을 수 없다. 그래서 RUNBOOK 3 절에 확인 한 줄과 실패 시 `export LIMO_MODEL=PRO` 만 넣었고
+`docker run` 명령에는 옵션을 더하지 않았다.
+
+### 14-2. PRO bringup 이 띄우는 것
+
+PRO 레이아웃을 흉내 낸 share 경로로 해석기를 돌려 확인한 결과:
+
+| 구성 | 고른 파일 |
+|---|---|
+| driver | `limo_base/launch/limo_base_ackerman.launch.py` |
+| lidar | `ydlidar_ros2_driver/launch/ydlidar_launch.py` |
+| ekf | `robot_localization/params/limo_ekf.yaml` (1순위, 노드 이름 `ekf_filter_node_odom`) |
+| urdf | `limo_description/urdf/limo_ackerman.xacro` (+ robot_state_publisher) |
+
+중계는 `bridge.enable: true` 이므로 `ack_bridge.py` 가 함께 뜬다 — `/cmd_vel` → `/limo/ack_cmd`, 50 Hz,
+입력 0.3 s 끊기면 0. 변환 측정값: `v=1.0,w=1.0 → 0.19740`, `v=0.5,w=1.0 → 0.38051`,
+`v=0.5,w=2.0 → 0.42000`(clamp), `w=0` 은 전부 0, 후진은 부호 반전, NaN·0 입력은 0.
+세 launch 파일 모두 `ros2 launch -s` 로 파싱된다. EKF yaml 의 노드 이름은 LIMO1 쪽 공용 소스에서 읽은
+값이고 PRO 호스트에서 직접 확인하지는 않았다.
+
+### 14-3. 거부된 실행이 멀쩡한 맵의 허가를 지우던 문제 (고쳤다)
+
+`mapping_real` 은 `begin_mapping`(이전 산출물을 `previous/` 로 옮기고 허가 무효화)을, `precompute_real` 은
+`request_build` 를 `diaglib.Session` **앞에서** 호출했다. 기종 판별 실패·설정 파일 오류로 거부될 실행이
+아무 일도 하기 전에 PASS 를 날렸다. 둘 다 Session 생성 뒤로 옮겼다.
+재현 검사 2 개(`test_map_session`)는 ready 상태 맵에 없는 설정 파일을 주고 스크립트를 돌려
+경로 파일·세션 상태·`require_ready` 가 살아 있어야 통과하며, 수정 전에는 실패했다.
+
+**그대로 둔 것**: `mapping.launch.py` 는 지금도 launch 시작 시점에 허가를 무효화한다(파일은 옮기지 않는다).
+주행 노드가 거부되면 맵은 남지만 다시 매핑해야 한다. RUNBOOK 에 적힌 동작이라 바꾸지 않았다.
+
+### 14-4. 시뮬 회귀 (PRO 설정 + 249 빔 프로필, `run_sim.sh` 만 사용)
+
+| 항목 | 직전 기록(df61b1b) | 이번(수정 포함) | 재측정 |
+|---|---|---|---|
+| Q1 3 랩 | 129.40 s (43.42/43.01/42.96) | 131.89 s (46.04/42.93/42.92) | **128.96 s (43.05/42.92/42.99)** |
+| Q1 최대 정지 | 0.121 s | 0.841 s | 0.180 s |
+| 정적 003 2 랩 | 45.26/44.46 | 45.53/44.72 | — |
+| 정적 003 장애물 여유 | 0.308 / 0.551 m | **0.350 / 0.574 m** | — |
+
+네 실행 모두 `pass_run` true, 전 링크 물리 접촉 0, 랩 수 참값 검증 통과.
+첫 Q1 의 lap 1 46.04 s 와 0.841 s 정지는 재측정에서 사라졌고 같은 실행의 `scan_ms_max` 120.7 ms
+(직전 80.2, 재측정 198.9)·`plan_age_max` 0.275~0.415 s 와 함께 **호스트 부하 쪽 값**으로 본다.
+`rtf_min` 은 0.973~0.979 이고 TF 시간 역행은 없었다 — 환경이 깨진 실행은 없다.
+비교 기준인 직전 Q1·정적 003 은 real-final-6 이 아니라 그 앞 커밋에서 돈 것이다
+(두 실행의 `source_manifest.json` 해시가 7 개 파일에서 다르다). 이번이 real-final-6 코드의 첫 회귀다.
+증거: `logs/tmp/v6fix_pro_q1`, `logs/tmp/v6fix_pro_q1b`, `logs/tmp/v6fix_static003`,
+설정 사본 `logs/tmp/v6fix_cfg/robot_PRO.yaml`, 검사 로그 `logs/tmp/checks_v6_fix1`.
