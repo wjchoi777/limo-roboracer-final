@@ -1,12 +1,18 @@
 import os
 
-DRIVER_LAUNCH = (
+DRIVER_LAUNCH_PRO = (
     ('limo_base', ('launch/limo_base_ackerman.launch.py',
                    'launch/limo_base_ackermann.launch.py')),
     ('limo_bringup', ('launch/limo_base_ackerman.launch.py',
                       'launch/limo_base_ackermann.launch.py')),
     ('wego', ('launch/limo_base_ackerman.launch.py',)),
 )
+DRIVER_LAUNCH_LIMO1 = (
+    ('limo_base', ('launch/limo_base.launch.py',)),
+    ('limo_bringup', ('launch/limo_base.launch.py',)),
+    ('wego', ('launch/limo_base.launch.py',)),
+)
+DRIVER_LAUNCH = {'PRO': DRIVER_LAUNCH_PRO, 'LIMO1': DRIVER_LAUNCH_LIMO1}
 LIDAR_LAUNCH = (
     ('limo_bringup', ('launch/limo_lidar.launch.py', 'launch/open_ydlidar_launch.py',
                       'launch/ydlidar.launch.py')),
@@ -15,7 +21,9 @@ LIDAR_LAUNCH = (
     ('wego', ('launch/ydlidar_launch.py', 'launch/lidar_launch.py')),
 )
 EKF_PARAMS = (
-    ('wego', ('param/ekf.yaml', 'config/ekf.yaml', 'params/ekf.yaml')),
+    ('robot_localization', ('params/limo_ekf.yaml', 'params/ekf.yaml', 'config/ekf.yaml')),
+    ('wego', ('param/ekf.yaml', 'config/ekf.yaml', 'params/ekf.yaml',
+              'params/limo_ekf.yaml')),
     ('limo_bringup', ('param/ekf.yaml', 'config/ekf.yaml', 'param/ekf_params.yaml')),
     ('limo_base', ('param/ekf.yaml', 'config/ekf.yaml')),
 )
@@ -58,11 +66,20 @@ def next_step(found):
     kind, env_key = found['kind'], ENV_KEYS[found['kind']]
     where = {'driver': 'ros2 pkg prefix limo_base',
              'lidar': 'ros2 pkg list | grep -i ydlidar',
-             'ekf': 'find / -name "ekf*.yaml" 2>/dev/null | head',
+             'ekf': 'ros2 pkg prefix robot_localization '
+                    '(the class file is share/robot_localization/params/limo_ekf.yaml)',
              'urdf': 'ros2 pkg prefix limo_description'}[kind]
     return ('%s: not found. next step: locate the class file (%s) and start this launch '
             'with %s=<full path>, or use real/launch/bringup_switch.sh instead'
             % (kind, where, env_key))
+
+
+def driver_candidates(model):
+    return DRIVER_LAUNCH.get(model, DRIVER_LAUNCH_PRO)
+
+
+def needs_relay(cfg):
+    return bool(((cfg or {}).get('bridge') or {}).get('enable', True))
 
 
 def static_tf_args(cfg, parent='base_link', child='laser_link'):

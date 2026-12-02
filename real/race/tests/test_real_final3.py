@@ -44,7 +44,7 @@ def t_1_bringup_finds_the_class_files():
             raise RuntimeError('not installed')
         return shares[pkg]
 
-    found = bp.resolve('driver', bp.DRIVER_LAUNCH, lookup, env={},
+    found = bp.resolve('driver', bp.driver_candidates('PRO'), lookup, env={},
                        exists=lambda p: p in present)
     check('driver launch is the class ackermann launch file', found['path'],
           '/opt/ros/humble/share/limo_base/launch/limo_base_ackerman.launch.py')
@@ -115,25 +115,28 @@ def t_4_handover_check_reads_the_car_state():
     want = {'scan': topics['scan'], 'odom': topics['odom'], 'imu': topics['imu'],
             'filtered': diaglib.filtered_odom_names(topics),
             'cmd_vel': topics['cmd_vel'], 'ack_cmd': topics['ack_cmd'],
-            'limo_status': topics['limo_status']}
+            'limo_status': topics['limo_status'], 'lidar': cfg['lidar'],
+            'relay': True, 'config_name': 'robot.yaml'}
+    scan = {'beams': 249, 'angle_min': -1.9199, 'angle_max': 1.9083,
+            'angle_increment': 0.015438, 'range_min': 0.01, 'range_max': 64.0}
     env = {'user': 'wego', 'home': '/home/wego', 'domain': ''}
     good = {'/scan': 10.0, '/odom': 50.0, '/imu': 100.0, '/odometry/filtered': 30.0}
     seen = list(good) + ['/limo/ack_cmd', '/limo_status']
     status = {'motion_mode': 1, 'control_mode': 1, 'battery_voltage': 11.8}
-    rows = {r[0]: r[1] for r in hc.verdict_rows(env, seen, good, status, want, 10.0)}
+    rows = {r[0]: r[1] for r in hc.verdict_rows(env, seen, good, status, want, 10.0, 'PRO', scan, 1)}
     check('a healthy car has no FAIL', [k for k, v in rows.items() if v == 'FAIL'], [])
     check('ackermann motion mode passes', rows['motion_mode (Ackermann)'], 'PASS')
     check('command control mode passes', rows['control_mode (명령 모드)'], 'PASS')
 
     rows = {r[0]: (r[1], r[3]) for r in hc.verdict_rows(
-        env, seen, {'/scan': 10.0, '/imu': 100.0}, status, want, 10.0)}
+        env, seen, {'/scan': 10.0, '/imu': 100.0}, status, want, 10.0, 'PRO', scan, 1)}
     check('no /odom is a FAIL', rows['/odom 수신'][0], 'FAIL')
     check('and it names the ackermann driver',
           'limo_ackerman_base' in rows['/odom 수신'][1], True)
 
     rows = {r[0]: (r[1], r[3]) for r in hc.verdict_rows(
         env, seen, good, {'motion_mode': 1, 'control_mode': 3, 'battery_voltage': 11.8},
-        want, 10.0)}
+        want, 10.0, 'PRO', scan, 1)}
     check('remote control on (control_mode 3) is a FAIL',
           rows['control_mode (명령 모드)'][0], 'FAIL')
     check('and it says to turn the remote off',
@@ -141,21 +144,21 @@ def t_4_handover_check_reads_the_car_state():
 
     rows = {r[0]: r[1] for r in hc.verdict_rows(
         env, seen, good, {'motion_mode': 0, 'control_mode': 1, 'battery_voltage': 11.8},
-        want, 10.0)}
+        want, 10.0, 'PRO', scan, 1)}
     check('four-wheel-diff mode is a FAIL', rows['motion_mode (Ackermann)'], 'FAIL')
 
-    rows = {r[0]: r[1] for r in hc.verdict_rows(env, seen, good, None, want, 10.0)}
+    rows = {r[0]: r[1] for r in hc.verdict_rows(env, seen, good, None, want, 10.0, 'PRO', scan, 1)}
     check('no /limo_status is a FAIL', rows['/limo_status'], 'FAIL')
 
     rows = {r[0]: r[1] for r in hc.verdict_rows(
         {'user': 'wego', 'home': '/home/wego', 'domain': '7'}, seen, good, status,
-        want, 10.0)}
+        want, 10.0, 'PRO', scan, 1)}
     check('a non-zero ROS_DOMAIN_ID is a WARN, not a silent pass',
           rows['ROS_DOMAIN_ID'], 'WARN')
 
     rows = {r[0]: r[1] for r in hc.verdict_rows(
-        env, ['/scan', '/odom'], good, status, want, 10.0)}
-    check('a missing relay topic is a WARN', rows['중계 토픽 존재'], 'WARN')
+        env, ['/scan', '/odom'], good, status, want, 10.0, 'PRO', scan, 1)}
+    check('a missing relay topic is a FAIL', rows['중계 토픽 존재'], 'FAIL')
 
 
 def t_5_load_sampler_summarises_what_the_next_session_needs():

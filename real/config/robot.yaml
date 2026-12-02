@@ -7,7 +7,8 @@ body:
   sim_width_m: 0.31
   half_width_measured_m: 0.11
   half_width_plan_m: 0.155
-  lidar_x_m: 0.124
+  lidar_x_m: 0.103
+  lidar_z_m: -0.034
 light_stage: 2
 vehicle:
   wheelbase_m: 0.2
@@ -16,6 +17,7 @@ vehicle:
   max_central_steer_rad: 0.42
   kappa_max_theoretical: 2.2329
 bridge:
+  enable: true
   rate_hz: 50.0
   input_timeout_s: 0.3
   exit_zero_s: 0.6
@@ -49,6 +51,14 @@ limo_status:
     0: four_wheel_diff
     1: ackermann
     2: mecanum
+lidar:
+  model: 'PRO stock 2D lidar (measured 2026-11-18)'
+  beams: 249
+  angle_min_rad: -1.9199
+  angle_increment_rad: 0.015438
+  range_min_m: 0.01
+  range_max_m: 64.0
+  rate_hz: 10.0
 topics:
   scan: /scan
   imu: /imu

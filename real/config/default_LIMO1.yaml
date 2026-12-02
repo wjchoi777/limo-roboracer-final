@@ -1,12 +1,23 @@
 model: LIMO1
-description: LIMO1 (Jetson Nano), practice vehicle
+description: LIMO1 (Jetson Nano), practice vehicle, same unified settings as PRO
+body:
+  length_m: 0.322
+  width_m: 0.22
+  sim_length_m: 0.37
+  sim_width_m: 0.31
+  half_width_measured_m: 0.11
+  half_width_plan_m: 0.155
+  lidar_x_m: 0.103
+  lidar_z_m: -0.034
+light_stage: 2
 vehicle:
   wheelbase_m: 0.2
   track_m: 0.172
-  max_inner_steer_rad: 0.50554
-  max_central_steer_rad: 0.42
-  kappa_max_theoretical: 2.2329
+  max_inner_steer_rad: 0.48869
+  max_central_steer_rad: 0.40843
+  kappa_max_theoretical: 2.1638
 bridge:
+  enable: false
   rate_hz: 50.0
   input_timeout_s: 0.3
   exit_zero_s: 0.6
@@ -40,6 +51,14 @@ limo_status:
     0: four_wheel_diff
     1: ackermann
     2: mecanum
+lidar:
+  model: 'YDLidar single channel, ydlidar.yaml of minho0/limo_basic (from source, unmeasured)'
+  beams: 188
+  angle_min_rad: -1.570796
+  angle_increment_rad: 0.0167552
+  range_min_m: 0.1
+  range_max_m: 12.0
+  rate_hz: 8.0
 topics:
   scan: /scan
   imu: /imu
@@ -49,16 +68,6 @@ topics:
   cmd_vel: /cmd_vel
   ack_cmd: /limo/ack_cmd
   limo_status: /limo_status
-body:
-  length_m: 0.322
-  width_m: 0.22
-  # Whole vehicle envelope, including wheels at any steering angle.
-  # wheelbase .24 + 2*hypot(wheel radius .045, wheel length .045) = .3673 m.
-  sim_length_m: 0.37
-  sim_width_m: 0.31
-  half_width_measured_m: 0.11
-  half_width_plan_m: 0.155
-  lidar_x_m: 0.124
 race:
   map:
     resolution: 0.05
@@ -113,6 +122,7 @@ race:
     rate_hz: 30.0
     lookahead_base: 0.2
     lookahead_gain: 0.3
+    cmd_latency_s: 0.0
     lookahead_min_m: 0.12
     lookahead_floor_enable: false
     lookahead_floor_m: 0.45
@@ -128,6 +138,11 @@ race:
     stop_after_s: 0.5
     slow_factor: 0.4
   modes:
+    unified:
+      planner: frenet
+      speed_max: 1.0
+      a_lat_max: 1.4
+      allow_reverse: false
     q1:
       planner: offset
       speed_max: 1.0
@@ -150,10 +165,10 @@ race:
       allow_reverse: false
   obstacles:
     enable: true
-    range_m: 4.0
+    range_m: 3.0
     wall_ignore_m: 0.25
     use_ray_shortfall: false
-    max_cells: 120
+    max_cells: 90
     untrusted_speed: 0.35
     shortfall_m: 0.25
     ray_step_m: 0.025
@@ -164,7 +179,7 @@ race:
     detect_pad_m: 0.25
     memory_s: 1.0
     min_hits: 2
-    cell_m: 0.05
+    cell_m: 0.07
     lat_window_m: 0.35
     ramp_in_m: 2.5
     ramp_out_m: 1.5
@@ -221,11 +236,12 @@ race:
       pass_reserve_s: 0.8
     align:
       enable: true
+      cpp: 0
       trans_range_m: 0.15
       rot_range_rad: 0.0873
-      coarse_trans_m: 0.05
-      coarse_rot_rad: 0.0291
-      fine_steps: 3
+      coarse_trans_m: 0.07
+      coarse_rot_rad: 0.0436
+      fine_steps: 2
       wall_band_m: 0.3
       min_points: 40
       max_points: 200
@@ -239,11 +255,11 @@ race:
       entry_m: 2.0
       pad_m: 0.6
       min_m: 1.5
-      max_m: 4.0
+      max_m: 3.0
     confirm_frames: 3
     confirm_window_s: 0.8
     cluster_link_cells: 1
-    cluster_min_points: 3
+    cluster_min_points: 4
     track:
       gate_m: 0.5
       vehicle_hold_s: 0.0
@@ -367,6 +383,8 @@ race:
   selfcheck:
     scan_min_hz: 5.0
     odom_min_hz: 10.0
+    match_max_m: 0.14
+    match_wait_s: 180.0
     tf_max_age_s: 0.3
     cov_xy_max: 0.25
     cov_yaw_max: 0.2
@@ -406,5 +424,14 @@ race:
       initial_cov_xx: 0.05
       initial_cov_yy: 0.05
       initial_cov_aa: 0.03
+    search:
+      enable: true
+      beams: 240
+      cap_m: 0.5
+      trim: 0.8
+      step_m: 0.25
+      cost_max_m: 0.14
+      margin_min_m: 0.05
+      separate_m: 4.0
     carto:
       pbstream: ''

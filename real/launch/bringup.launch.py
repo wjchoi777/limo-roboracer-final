@@ -16,10 +16,12 @@ from launch_ros.actions import Node
 
 def setup(context, *a, **k):
     repo = lo.find_repo()
-    cfg_path = lo.config_path(repo)
+    model, model_raw = lo.detect_model(repo)
+    cfg_path = lo.config_path(repo, model)
     import yaml
     with open(cfg_path) as fh:
         cfg = yaml.safe_load(fh) or {}
+    relay = bp.needs_relay(cfg)
     with_lidar = lo.truthy(LaunchConfiguration('lidar').perform(context))
     with_ekf = lo.truthy(LaunchConfiguration('ekf').perform(context))
     with_urdf = lo.truthy(LaunchConfiguration('urdf').perform(context))
@@ -27,7 +29,7 @@ def setup(context, *a, **k):
 
     wanted = []
     if with_driver:
-        wanted.append(('driver', bp.DRIVER_LAUNCH))
+        wanted.append(('driver', bp.driver_candidates(model)))
     if with_lidar:
         wanted.append(('lidar', bp.LIDAR_LAUNCH))
     if with_ekf:
@@ -37,11 +39,14 @@ def setup(context, *a, **k):
     found = [bp.resolve(kind, cands, get_package_share_directory) for kind, cands in wanted]
     missing = [f for f in found if not f['path']]
 
+    cmd_vel = (cfg.get('topics') or {}).get('cmd_vel', '/cmd_vel')
+    ack_cmd = (cfg.get('topics') or {}).get('ack_cmd', '/limo/ack_cmd')
     actions = [LogInfo(msg=lo.banner(
-        ['우리 bringup — Ackermann 드라이버 + 라이다 + EKF + URDF/TF, 카메라 없음',
+        ['우리 bringup — 드라이버 + 라이다 + EKF + URDF/TF, 카메라 없음',
+         '기종: %s (device-tree "%s")' % (model, model_raw),
          '설정: %s' % cfg_path,
-         '중계: %s -> %s' % ((cfg.get('topics') or {}).get('cmd_vel', '/cmd_vel'),
-                             (cfg.get('topics') or {}).get('ack_cmd', '/limo/ack_cmd')),
+         ('중계: %s -> %s' % (cmd_vel, ack_cmd)) if relay
+         else '중계 없음 — 드라이버가 %s Twist 를 직접 받는다' % cmd_vel,
          '리모컨은 꺼져 있어야 control_mode 1 로 명령을 받는다.'] + bp.summary(found)))]
     if missing:
         actions.append(LogInfo(msg=lo.banner(
@@ -71,10 +76,11 @@ def setup(context, *a, **k):
         actions.append(Node(package='robot_localization', executable='ekf_node',
                             name='ekf_filter_node_odom', output='screen',
                             parameters=[by_kind['ekf']['path']]))
-    actions.append(ExecuteProcess(
-        cmd=[sys.executable, '-u', lo.script(repo, 'real', 'race', 'ack_bridge.py'),
-             '--config', cfg_path],
-        cwd=repo, output='screen', name='twist_to_ack'))
+    if relay:
+        actions.append(ExecuteProcess(
+            cmd=[sys.executable, '-u', lo.script(repo, 'real', 'race', 'ack_bridge.py'),
+                 '--config', cfg_path],
+            cwd=repo, output='screen', name='twist_to_ack'))
     actions.append(LogInfo(msg=lo.banner([
         '다음 행동: 다른 셸에서 점검을 한다 —',
         '  python3 real/diag/handover_check.py',
@@ -98,7 +104,8 @@ def generate_launch_description():
         SetLaunchConfiguration('sigterm_timeout', '20'),
         SetLaunchConfiguration('sigkill_timeout', '40'),
         DeclareLaunchArgument('driver', default_value='true',
-                              description='limo_ackerman_base through the class launch file'),
+                              description='PRO: limo_ackerman_base + relay, '
+                                          'LIMO1: limo_base (Twist /cmd_vel directly)'),
         DeclareLaunchArgument('lidar', default_value='true'),
         DeclareLaunchArgument('ekf', default_value='true'),
         DeclareLaunchArgument('urdf', default_value='true',

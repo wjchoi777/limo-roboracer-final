@@ -31,11 +31,26 @@ def find_repo():
         'again, or export LIMO_REPO=<clone directory>')
 
 
-def config_path(repo):
-    path = os.path.join(repo, 'real', 'config', 'robot.yaml')
+CONFIG_BY_MODEL = {'PRO': 'robot.yaml', 'LIMO1': 'default_LIMO1.yaml'}
+
+
+def detect_model(repo=None):
+    repo = repo or find_repo()
+    diag = os.path.join(repo, 'real', 'diag')
+    if diag not in sys.path:
+        sys.path.insert(0, diag)
+    import diaglib
+    return diaglib.detect_model()
+
+
+def config_path(repo, model=None):
+    if model is None:
+        model = detect_model(repo)[0]
+    name = CONFIG_BY_MODEL.get(model, CONFIG_BY_MODEL['PRO'])
+    path = os.path.join(repo, 'real', 'config', name)
     if not os.path.isfile(path):
         raise RuntimeError('missing %s\n  next step: re-clone the repository; this file is '
-                           'the only configuration the launch files read' % path)
+                           'the configuration the launch files read for %s' % (path, model))
     return path
 
 
