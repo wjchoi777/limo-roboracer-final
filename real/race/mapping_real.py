@@ -167,12 +167,12 @@ def main():
     ap.add_argument('--resolution', type=float, default=None, help='occupancy grid resolution')
     args = ap.parse_args()
     map_dir = os.path.join(MAPS_DIR, args.map_name)
-    mapping_generation = None
-    if not args.sim:
-        mapping_generation = map_session.begin_mapping(map_dir)['generation']
     if args.timeout is None:
         args.timeout = 1800.0
     session = diaglib.Session(args, 'mapping_real')
+    mapping_generation = None
+    if not session.sim:
+        mapping_generation = map_session.begin_mapping(map_dir)['generation']
 
     cfg = session.cfg
     topics = cfg.get('topics', {})

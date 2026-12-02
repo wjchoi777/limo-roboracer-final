@@ -128,11 +128,11 @@ def main():
     ap.add_argument('--seed-mode', choices=['traj', 'ridge', 'radial'], default=None)
     ap.add_argument('--points', type=int, default=None, help='path points override')
     args = ap.parse_args()
-    if not args.sim:
-        map_session.request_build(os.path.join(MAPS_DIR, args.map_name))
     if args.timeout is None:
         args.timeout = 1800.0
     session = diaglib.Session(args, 'precompute_real%s' % (' --fast' if args.fast else ''))
+    if not session.sim:
+        map_session.request_build(os.path.join(MAPS_DIR, args.map_name))
 
     cfg = session.cfg
     map_dir = os.path.join(MAPS_DIR, args.map_name)

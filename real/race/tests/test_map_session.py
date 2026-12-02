@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Fresh temporary artifacts only; no ROS nodes, existing maps or driving."""
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -119,6 +121,31 @@ class MapSessionTests(unittest.TestCase):
         score = dict(maxk=1.41, minclr=.2, pathclr=.3)
         self.assertTrue(any('path limit' in f for f in rl.candidate_fails(
             score, dict(path_kappa_cap=1.4, kappa_steer_cap=2.054))))
+
+    def _refused(self, module):
+        ready(self.directory)
+        before = ms.read(self.directory)
+        path = (self.directory / 'global_path.npz').read_bytes()
+        code = ('import sys\n'
+                "sys.path[:0] = ['real/race', 'real/diag']\n"
+                'import %s as target\n'
+                'target.MAPS_DIR = %r\n'
+                "sys.argv = ['%s', '--map-name', 'track', '--config', %r]\n"
+                'sys.exit(target.main())\n'
+                % (module, str(self.directory.parent), module,
+                   str(self.directory / 'no_such_config.yaml')))
+        out = subprocess.run([sys.executable, '-c', code], cwd=str(RACE.parents[1]),
+                             capture_output=True, text=True, timeout=300)
+        self.assertNotEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertEqual((self.directory / 'global_path.npz').read_bytes(), path)
+        self.assertEqual(ms.read(self.directory), before)
+        ms.require_ready(self.directory)
+
+    def test_refused_mapping_keeps_the_previous_authorization(self):
+        self._refused('mapping_real')
+
+    def test_refused_path_build_keeps_the_previous_authorization(self):
+        self._refused('precompute_real')
 
     def test_launch_log_directories_are_unique(self):
         with patch.dict('os.environ', {}, clear=True):
