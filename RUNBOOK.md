@@ -134,15 +134,12 @@ ros2 launch real/launch/race.launch.py
 
 1. 같은 창에서 `stop`을 쳐 비상정지를 건다. 바퀴가 선 것을 보고 다음으로 넘어간다.
 2. 차를 손으로 트랙 통로 가운데, **진행 방향**으로 놓는다.
-3. 노트북에서 RViz를 띄운다.
+3. 노트북에서 RViz를 띄운다. 이 설정은 Fixed Frame이 `map`이고 맵·`/scan`·TF·전역 경로·
+   주행 경로·차 위치·장애물을 함께 보여주며, 2D Pose Estimate는 `/initialpose`로 나간다.
 
    ```bash
-   rviz2 -d src/limo_ros2/limo_car/rviz/race.rviz
+   rviz2 -d real/launch/real.rviz
    ```
-
-   이 설정은 Fixed Frame이 `odom`이고 맵 표시가 없다. **Fixed Frame을 `map`으로 바꾸고
-   Add로 Map(`/map`)을 추가한다.** 2D Pose Estimate는 Fixed Frame 기준으로 나가므로
-   `map`이 아니면 위치가 엉뚱하게 들어간다.
 4. **2D Pose Estimate**로 차가 있는 자리를 찍고 차가 보는 방향으로 끌어 놓는다.
 5. `/scan` 점들이 맵의 벽 위에 겹치는지 본다. 겹치지 않으면 겹칠 때까지 4번을 다시 한다.
    주행 노드가 출력하는 지도 일치 값이 0.14 m 이하여야 출발을 허가한다.
