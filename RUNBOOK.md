@@ -77,6 +77,15 @@ source /home/agilex/Documents/limo_basic_ws/install/setup.bash
 
 두 번째 source는 `/limo_status` 메시지를 읽는 데 필요하다. `overlay.sh` 대신 실제 경로를 직접 source한다.
 
+컨테이너 안에서 기종이 보이는지 한 줄로 확인한다. PRO는 `Orin`, LIMO1은 `Nano`가 나와야 한다.
+
+```bash
+cat /proc/device-tree/model || cat /sys/firmware/devicetree/base/model
+```
+
+아무것도 안 나오면 이 창에서 `export LIMO_MODEL=PRO`(LIMO1은 `export LIMO_MODEL=LIMO1`)를
+실행한 뒤 매핑·주행 launch를 띄운다. `docker run` 명령에는 아무 옵션도 더하지 않는다.
+
 다른 SSH 창에서 같은 컨테이너에 들어가는 명령:
 
 ```bash
