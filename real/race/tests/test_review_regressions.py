@@ -19,6 +19,7 @@ import yaml
 
 RACE = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(RACE), str(RACE.parent / 'diag'), str(RACE / 'tests')]
+import diaglib
 import race_node_real as rn
 import racelib as rl
 import obstacles as ob
@@ -509,7 +510,7 @@ class ReviewRegressions(unittest.TestCase):
             else:msg.pose.pose.orientation.w=0.
             at.Rig._odom(rig,msg)
             with self.assertRaises(at.Abort):at.Rig.publish(rig,.2,0.)
-            self.assertEqual(rig.pub.sent[-1],(0.,0.))
+            self.assertEqual(rig.pub.sent[-1],(diaglib.STOP_SPEED_MPS,0.))
 
     def test_zero_planner_budget_fails_closed_with_complete_metadata(self):
         path=circle_path()

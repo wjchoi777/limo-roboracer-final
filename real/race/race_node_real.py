@@ -1014,9 +1014,7 @@ class RaceNodeReal(Node):
             self.kappa_prev = 0.
             self.lat_i = 0.
             self.last_ctl = None
-            out = Twist()
-            self.cmd_pub.publish(out)
-            self.last_cmd = (0.0, 0.0)
+            self._publish_twist(0.0, 0.0)
         self.log('estop %s from %s; clear 로 해제한 뒤 go 를 다시 친다'
                  % ('ENGAGED' if want else 'released', source))
 
@@ -1491,12 +1489,16 @@ class RaceNodeReal(Node):
                 if time.time() - getattr(self, '_nf_log', 0.0) > 1.0:
                     self._nf_log = time.time()
                     self.log('non-finite command blocked, publishing zero')
-            out = Twist()
-            out.linear.x = v
-            out.angular.z = omega
-            self.cmd_pub.publish(out)
-            self.last_cmd = (v, omega)
+            self._publish_twist(v, omega)
             return v
+
+    def _publish_twist(self, v, omega):
+        wire_v, wire_omega = diaglib.stop_safe_cmd(v, omega)
+        out = Twist()
+        out.linear.x = wire_v
+        out.angular.z = wire_omega
+        self.cmd_pub.publish(out)
+        self.last_cmd = (float(v), float(omega))
 
     def request_stop(self, reason):
         with self.out_lock:
@@ -1507,9 +1509,7 @@ class RaceNodeReal(Node):
     def halt(self, n=1):
         for _ in range(n):
             with self.out_lock:
-                out = Twist()
-                self.cmd_pub.publish(out)
-                self.last_cmd = (0.0, 0.0)
+                self._publish_twist(0.0, 0.0)
 
     def scan_hz(self):
         if self.scan_t0 is None or self.scan_count < 2:

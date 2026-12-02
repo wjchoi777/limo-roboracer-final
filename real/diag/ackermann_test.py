@@ -135,9 +135,10 @@ class Rig(Node):
             reason='odometry missing or stale during diagnostic motion'
         if self.stopping or reason:
             v=w=0.
+        wire_v, wire_w = diaglib.stop_safe_cmd(v, w)
         msg = Twist()
-        msg.linear.x = float(v)
-        msg.angular.z = float(w)
+        msg.linear.x = wire_v
+        msg.angular.z = wire_w
         self.pub.publish(msg)
         if reason:
             raise Abort(reason)

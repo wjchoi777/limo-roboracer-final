@@ -18,6 +18,14 @@ LOG_ROOT = os.path.join(REPO_DIR, 'logs')
 
 KNOWN_MODELS = ('PRO', 'LIMO1', 'SIM')
 
+STOP_SPEED_MPS = 1e-6
+
+
+def stop_safe_cmd(v, omega):
+    if abs(float(v)) <= STOP_SPEED_MPS and float(omega) == 0.0:
+        return STOP_SPEED_MPS, 0.0
+    return float(v), float(omega)
+
 
 def validate_safety_keys(cfg):
     if not isinstance(cfg,dict):

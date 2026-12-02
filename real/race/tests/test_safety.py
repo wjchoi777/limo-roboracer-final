@@ -392,6 +392,7 @@ class FakePub(object):
 
 class FakeNode(object):
     publish_cmd = rn.RaceNodeReal.publish_cmd
+    _publish_twist = rn.RaceNodeReal._publish_twist
     request_stop = rn.RaceNodeReal.request_stop
     request_go = rn.RaceNodeReal.request_go
     halt = rn.RaceNodeReal.halt
@@ -422,8 +423,10 @@ def t_2_the_last_command_after_a_stop_request_is_zero():
     check('a stop request publishes zero', n.last_cmd[0], 0.0)
     n.publish_cmd(0.5, 0.3)
     check('a later control callback cannot resume driving', n.last_cmd[0], 0.0)
-    check('nothing positive follows the stop',
-          max(v for v, w in n.cmd_pub.sent[1:]), 0.0)
+    check('nothing that moves the car follows the stop',
+          max(v for v, w in n.cmd_pub.sent[1:]) <= rn.diaglib.STOP_SPEED_MPS, True)
+    check('and the stop on the wire never takes the driver through 0/0',
+          sum(1 for v, w in n.cmd_pub.sent if v == 0.0 and w == 0.0), 0)
 
 
 def t_3_estop_blocks_output_and_needs_a_restart():

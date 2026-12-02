@@ -474,7 +474,8 @@ class RemoteGoAndState(unittest.TestCase):
             n.on_estop(S(data=True))
             self.assertTrue(n.estop)
             self.assertFalse(n.started)
-            self.assertEqual(n.cmd_pub.sent[-1], (0., 0.))
+            self.assertEqual(n.cmd_pub.sent[-1],
+                             (rn.diaglib.STOP_SPEED_MPS, 0.))
             n.on_go(S(data=True))
             self.assertFalse(n.started)
             n.on_estop(S(data=False))
@@ -576,7 +577,8 @@ class KillSwitchToggle(unittest.TestCase):
             n.publish_cmd(.5, .1)
             self.assertEqual(n.last_cmd, (.5, .05))
             n.on_estop(S(data=True))
-            self.assertEqual(n.cmd_pub.sent[-1], (0., 0.))
+            self.assertEqual(n.cmd_pub.sent[-1],
+                             (rn.diaglib.STOP_SPEED_MPS, 0.))
             self.assertTrue(n.estop and not n.started)
             n.on_estop(S(data=True))
             self.assertTrue(n.estop and not n.started)

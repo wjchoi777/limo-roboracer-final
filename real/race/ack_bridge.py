@@ -31,7 +31,7 @@ def convert(speed, yaw_rate, wheelbase=DEFAULTS['wheelbase_m'],
             and math.isfinite(max_speed) and max_speed > 0.0):
         return 0.0, 0.0
     speed = max(-max_speed, min(max_speed, float(speed)))
-    if abs(speed) < SPEED_EPS:
+    if abs(speed) <= SPEED_EPS:
         return 0.0, 0.0
     angle = math.atan(wheelbase * yaw_rate / abs(speed))
     angle = max(-max_steer, min(max_steer, angle))
@@ -66,7 +66,7 @@ class BridgeCore(object):
         out = convert(speed, yaw_rate, self.wheelbase, self.max_steer, self.max_speed)
         want = math.atan(self.wheelbase * yaw_rate / abs(speed)) \
             if (math.isfinite(speed) and math.isfinite(yaw_rate)
-                and abs(speed) >= SPEED_EPS) else 0.0
+                and abs(speed) > SPEED_EPS) else 0.0
         if math.isfinite(want) and abs(want) > self.max_steer + 1e-9:
             self.n_clamped += 1
         self.last_out = out
