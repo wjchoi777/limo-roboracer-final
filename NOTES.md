@@ -64,6 +64,11 @@ Orin Nano 코어는 x86 대비 3~5배 느리다. 위 scan 38~41 ms 는 Orin 환�
 - frenet 의 계획이 offset 보다 2~4배 늦다(`plan_age`). x86 정상 속도에서도 1.3~1.8 s 까지 간 이력이 있다.
 - 상대차가 우리보다 빠르면 후방 추돌을 막을 수 없다(규칙상 들어온 쪽 경고).
 - 재시드·creep·복귀 포기는 **시뮬만 검증**했다. 실차 1회차에 세 계측값(`reseed_events`·`wall_creep_events`·`rejoin_giveups`)을 본다.
+- **LIMO1 은 실차에서 아무것도 재지 않았다.** 조향 한계·라이다 형상·`/odom` 주기·중계 없는 동작은
+  모두 공용 소스에서 읽은 값이다(8절). 1회차에 `handover_check.py` 의 `라이다 형상` 줄과
+  `/cmd_vel 수신자` 줄로 먼저 대조한다.
+- **LIMO1 라이다 조건의 시뮬 짝비교를 아직 돌리지 않았다.** 프로필만 넣었다(런북 8-A 의 한 줄).
+  ±90° 시야각이 위치 찾기와 벽 정렬에 주는 영향은 미지다.
 - 노드 랩 카운터는 참고값이다(독립 판정보다 몇 cm 일찍 센다). 랩·랩타임은 외부 기록을 기준으로 쓴다.
 - AMCL 기동 창에서 `rclpy` 의 `take_message` 가 26회 중 1회 `RuntimeError` 를 냈다. 자식 정리 후 비정상 종료로
   끝나므로(안전 방향) 같은 명령을 다시 실행하면 된다. 재현되면 settle 루프의 `spin_once` 를 재시도로 감싼다.
@@ -79,7 +84,9 @@ Orin Nano 코어는 x86 대비 3~5배 느리다. 위 scan 38~41 ms 는 Orin 환�
 | 복귀 후보 점수화(stuck 수정) | 직렬 정적 20종 A/B 에서 기준본을 이기지 못했다 |
 | 곡률 게이트·전방주시 하한 | 정적은 20종 중 1 world 차이(변이 범위), 동적 cross 는 3랩 → 0랩으로 퇴행. 둘 다 off |
 | Hybrid A*/lattice 로컬 플래너 | Frenet 샘플링이 같은 문제(회전반경을 아는 회피)를 풀었다. 착수하지 않는다 |
-| 공용 드라이버 (0,0) 정지 패치 적용 | 수업 공용 드라이버다. 패치와 검사 코드는 `archive/*` 태그에만 두고, 실차에서는 바퀴 띄우고 0 명령 정지만 확인한다 |
+| 공용 드라이버 (0,0) 정지 패치 적용 | 수업 공용 드라이버다. 고치는 대신 **우리 출력에서 (0,0) 을 내보내지 않는다**(8-2). 패치와 검사 코드는 `archive/*` 태그에만 두고, 실차에서는 바퀴 띄우고 0 명령 정지만 확인한다 |
+| PRO 의 조향 한계를 LIMO1 소스 값으로 바꾸기 | LIMO1 소스의 clamp 는 안쪽 바퀴 0.48869 rad 이고, PRO 는 1일차에 그 차에서 0.42 를 확인했다. 기종마다 그 차의 근거를 쓴다(8-1) |
+| LIMO1 에 중계 노드 띄우기 | `limo_base` 가 `/cmd_vel` Twist 를 직접 받는다. 중계를 띄우면 `/cmd_vel` 을 두 번 소비할 뿐이다(8-1) |
 | 경량화 3단계 기본화 | Q1 랩타임 +1.7 s. CPU 부족이 측정됐을 때만 |
 | `speed_cap` 상시 사용 | 기록을 직접 깎는다. 규칙 하한 배치에서 반복해 끼일 때만 |
 | 모드 분리(q1/q2/q3/race) | 예선은 끊기지 않으므로 노드 재실행이 곧 조작이다. 통합 설정 하나로 달린다 |
@@ -107,7 +114,7 @@ Orin Nano 코어는 x86 대비 3~5배 느리다. 위 scan 38~41 ms 는 Orin 환�
 | `teleop_launch.py` 의 `limo_base` 는 **Ackermann 모드에서 `/odom` 을 내지 않고** `/cmd_vel` 로도 안 움직인다 | bringup 을 우리 것으로 만든 이유 |
 | `limo_ackerman_base`(`limo_base_ackerman.launch.py`, namespace `/limo`)가 `/odom` 50 Hz, 명령은 `/limo/ack_cmd`(`AckermannDrive`) | 중계 노드 `real/race/ack_bridge.py` |
 | 두 드라이버가 같은 시리얼(`/dev/ttylimo`) → **동시 실행 불가** | `bringup_switch.sh` 가 PID 하나만 끄고 바꿔치기 |
-| 조향 `steering_angle` **양수 = 왼쪽**, 드라이버 상수 휠베이스 0.2 m, 조향 한계 0.42 rad | 변환식과 `vehicle.max_central_steer_rad` |
+| 조향 `steering_angle` **양수 = 왼쪽**, 드라이버 상수 휠베이스 0.2 m, 조향 한계 0.42 rad | 변환식과 PRO 의 `vehicle.max_central_steer_rad` |
 | 리모컨이 켜져 있으면 `control_mode 3` → 명령 무시. 꺼야 `control_mode 1` | 런북 0 단계, `handover_check.py` |
 | EKF 출력은 `/odometry/filtered`(30 Hz), `odom -> base_link` TF 도 EKF 가 낸다 | `topics.odom_filtered` |
 | 실차 최고속도 1 m/s(조교 공지) | `limits.speed_max_mps` 그대로 |
@@ -115,7 +122,8 @@ Orin Nano 코어는 x86 대비 3~5배 느리다. 위 scan 38~41 ms 는 Orin 환�
 
 ### 6-2. 결정과 이유
 
-- **조향 한계**: 드라이버 clamp 가 0.42 rad 이므로 `kappa_max_theoretical` 을 2.16 → **tan(0.42)/0.2 = 2.2329** 로 고쳤다.
+- **조향 한계** (PRO 만. LIMO1 은 8-1 을 본다 — 공용 소스의 clamp 위치가 달라 2.1638 이다):
+  드라이버 clamp 가 0.42 rad 이므로 `kappa_max_theoretical` 을 2.16 → **tan(0.42)/0.2 = 2.2329** 로 고쳤다.
   경로 생성의 거부 기준이 2.16×0.92 = 1.99 에서 **2.054** 로 올라간다.
   **명령 클램프 `race.control.kappa_max` 는 2.0 으로 그대로 둔다** — 시뮬 플러그인은 휠베이스 0.24 m·조향 0.42 rad 이라
   시뮬 차의 실제 한계가 1.865 이고, 올리면 시뮬 검증이 낙관적으로 치우친다. 2.0 < 2.2329 이므로 실차 한계 안이다.
@@ -217,3 +225,141 @@ Orin Nano 코어는 x86 대비 3~5배 느리다. 위 scan 38~41 ms 는 Orin 환�
 **장애물이 뭉쳐 커져서** 정적 015 의 장애물 여유가 0.438 → **0.227 m**, 1랩이 52.7 → **64.4 s**,
 동적 lead03 의 상대차 여유도 0.443 → 0.416 m 로 나빠졌다. 기본값 1 을 유지한다.
 트랙 쪼개짐 자체는 접촉·랩타임·여유에 영향이 없었다(위 표) — 양쪽 조각 모두 피하므로 보수적인 쪽이다.
+
+## 8. LIMO1 지원 — 공용 소스에서 확인한 것 (real-final-5, 2026-12-02)
+
+읽은 것은 `github.com/minho0/limo_basic` 뿐이다(읽기 전용 clone, 수정·빌드 없음).
+**실차 LIMO1 에서 재어 확인한 값은 아직 하나도 없다** — 아래는 전부 소스 근거이고, 1회차에
+`handover_check.py` 가 기대값과 대조한다.
+
+### 8-1. 드라이버 (`limo_ros2/limo_base`)
+
+| 사실 | 근거 | 쓴 곳 |
+|---|---|---|
+| `limo_base` 가 **`/cmd_vel` Twist 를 직접 구독하고** Ackermann 변환을 자기가 한다 | `limo_driver.cpp` `twistCmdCallback`, `case MODE_ACKERMANN` | **LIMO1 에는 중계가 없다**(`bridge.enable: false`) |
+| launch 에 `namespace='limo'` 가 있어도 토픽은 절대경로다(`/odom`·`/imu`·`/limo_status`·`/cmd_vel`) | `limo_driver.cpp` 의 `create_publisher("/odom", ...)` 등 | 토픽 이름은 PRO 와 같다 |
+| **Ackermann 모드에서도 `/odom` 을 낸다** | `publishOdometry` 의 `MODE_ACKERMANN` 분기 | PRO 의 `teleop_launch` 문제가 LIMO1 에는 없다 |
+| `pub_odom_tf` 기본 false → `odom -> base_link` TF 는 EKF 가 낸다 | `limo_base.launch.py` | bringup 에서 EKF 를 반드시 켠다 |
+| 휠베이스 0.2 m, 트랙 0.172 m, **조향 clamp 는 안쪽 바퀴 0.48869 rad(28°)**, 스케일 2.47 | `limo_driver.h` 의 `static constexpr` | `vehicle` 블록 |
+| 변환식 `r = linear.x / angular.z` → `central = atan(wheelbase/r)` → inner 환산 → clamp | `twistCmdCallback` | 우리 Twist 의 `angular.z = kappa·v` 가 그대로 맞는다 |
+
+**조향 한계를 고쳤다.** 드라이버 clamp 는 **안쪽 바퀴** 0.48869 rad 이고, 이것을 중심 조향으로
+환산하면 `atan(0.2 / (0.2/tan(0.48869) + 0.086)) = 0.40843 rad`, 곡률 `tan(0.40843)/0.2 = 2.1638 1/m` 이다.
+6-2 에서 PRO 에 쓴 "clamp 0.42 rad" 는 중심 조향을 직접 자른다고 읽은 값이고, 소스의 clamp 위치와 다르다.
+**LIMO1 은 소스대로 2.1638 로 넣었다**(경로 거부 기준이 2.054 → **1.991 로 엄격해진다**).
+PRO 는 1일차에 그 차의 드라이버에서 확인한 0.42/2.2329 를 그대로 둔다 — LIMO1 소스로 PRO 값을
+바꾸지 않는다. 두 기종 모두 명령 상한 `race.control.kappa_max` 2.0 과 플래너의 완화 단계 2.1 이
+드라이버 한계 안쪽이다(`test_limo1.py` 가 확인한다).
+
+### 8-2. 정지 명령이 드라이버에서 NaN 이 되는 것 (고쳤다)
+
+`twistCmdCallback` 의 첫 줄이 `double r = msg->linear.x / msg->angular.z` 다.
+**`(0, 0)` Twist 면 `0.0/0.0 = NaN`** → `fabs(NaN) < track/2` 는 false → `atan(0.2/NaN) = NaN` →
+clamp 비교 두 개도 false → `steering_angle = NaN` → `int16_t(NaN*1000)` 은 C++ 에서 **정의되지 않은 동작**이다.
+속도는 0 이라 차는 서지만, 조향 명령으로 무엇이 내려가는지 보장이 없다.
+
+공용 드라이버는 고치지 않는다. **우리 출력에서 그 경로를 타지 않게 했다** —
+`diaglib.stop_safe_cmd()` 가 "속도 0 + 각속도 정확히 0" 을 **`linear.x = 1e-6`, `angular.z = 0.0`** 으로 바꿔 보낸다.
+그러면 드라이버에서 `r = 1e-6/0.0 = +inf` → `atan(0.2/inf) = 0` → **조향 0**, 속도는 `int16(1e-6·1000) = 0` 이다.
+`1e-6` 을 고른 이유는 시리얼 프레임이 `값×1000` 을 `int16` 으로 자르므로 **0.0005 m/s 아래면 선로에서 0** 이기 때문이다.
+
+통과하는 지점은 네 곳 전부다 — 정지(`publish_cmd` 의 0), 비상정지(`set_estop`), 종료·강제정지(`halt`),
+진단 도구(`ackermann_test.Rig.publish`, `first_checkup` 이 같이 쓴다). 주행 노드의 `last_cmd` 와 로그는
+**논리값 `(0, 0)` 을 그대로 적는다**(기록이 바뀌지 않는다). PRO 의 중계는 `1e-6` 을 **정확히 `(0, 0)`** 으로
+변환하므로 PRO 쪽 동작은 전과 같다.
+
+손대지 않은 것: `linear.x = 0` 에 `angular.z != 0` 인 명령(제자리 선회 요청)은 드라이버가 의도적으로
+조향을 끝까지 꺾는 경로이고 NaN 이 아니다. 우리 주행 노드는 `angular.z = kappa·v` 라서 이 조합을 만들지 않는다.
+
+### 8-3. 라이다 (`ydlidar_ros2_driver`)
+
+`params/ydlidar.yaml` 이 `isSingleChannel: true`, `sample_rate: 3`(kHz), `frequency: 8.0`,
+`angle_min/max: ∓90°`, `range 0.1~12.0 m`, `invalid_range_is_inf: false` 다.
+회전당 점 수는 `3000/8 = 375`, 각 분해능 `2π/375 = 0.0167552 rad (0.96°)`,
+발행 빔 수는 노드가 `size = (max_angle-min_angle)/angle_increment + 1` 로 잡으므로 **188** 이다.
+`ranges` 를 0 으로 초기화한 뒤 들어온 점만 채우므로 **무반사·결손 빔은 `0.0` 으로 온다**(PRO 와 같다).
+
+| | LIMO1 (소스) | PRO (1일차 실측) |
+|---|---|---|
+| 빔 / 시야각 / 분해능 | 188 / ±90° / 0.96° | 249 / ±110° / 0.885° |
+| 주기 / 거리 | 8 Hz / 0.1~12 m | 10 Hz / 0.01~64 m |
+
+시야각이 20° 좁고 분해능이 8 % 거칠다. 게이트에 걸리는 값은 없다(`scan_min_hz` 5.0 < 8,
+AMCL `laser_min_range` 0.2 > 0.1, `laser_max_range` 8.0 < 12). **좁은 시야각이 위치 찾기와 벽 정렬에
+어떤 영향을 주는지는 아직 모른다** — 7절의 짝비교를 LIMO1 프로필로 한 번 더 돌려서 본다(런북 8-A).
+
+시뮬 재현 프로필을 `scan_real_like.py` 에 추가만 했다(`--profile LIMO1`). **아직 돌리지 않았다.**
+결손율 14 % 와 섀시 가림 3 빔은 PRO 실측값을 가져다 쓴 것이다 — 섀시는 같은 차체이므로 같은
+각도 창(-57°~-55°)을 LIMO1 인덱스로 옮겼고(34~36번), **LIMO1 에서 재서 확인한 값이 아니다.**
+
+### 8-4. EKF 와 라이다 장착
+
+- 수업 `teleop_launch.py` 가 include 하는 `robot_localization/launch/limo_ekf_launch.py` 는
+  `params/limo_ekf.yaml` 을 읽고 노드 이름이 `ekf_filter_node_odom`, `world_frame: odom` 이다.
+  robot_localization 의 규칙상 출력 토픽은 **`/odometry/filtered`** 다 — 조교가 공지한 `/odom/filtered` 는 오기이고,
+  PRO 실습에서 본 것이 맞다. 두 기종이 **같은 파일**을 쓰므로 LIMO1 도 `/odometry/filtered` 다.
+  코드는 두 이름을 모두 받아들인다(`diaglib.filtered_odom_names`).
+- bringup 이 EKF 설정을 못 찾던 원인: 후보 목록에 `robot_localization` 패키지가 없었다.
+  `('robot_localization', ('params/limo_ekf.yaml', ...))` 를 **첫 후보로** 넣었다.
+- `limo_description/urdf/limo_ackerman.xacro` 의 라이다 장착은 `base_link -> laser 0.103, 0, -0.034` 이고,
+  PRO 1일차 실측(6-3)과 같다. 설정의 대체값을 `0.124` → **`0.103`** 으로 고치고 `lidar_z_m` 을 더했다.
+  TF 가 있으면 TF 를 쓰므로 주행에는 영향이 없다(대체값은 `urdf:=false` 로 띄울 때만 쓰인다).
+
+### 8-5. bringup 구성을 넷으로 줄였다
+
+`teleop_launch.py` = load_urdf + camera_tilt + limo_base + astra_camera + ydlidar + limo_ekf.
+우리 bringup 은 **카메라 둘을 빼고 넷**만 켠다(URDF, 드라이버, ydlidar, EKF). 기종에 따라
+드라이버만 갈린다 — LIMO1 `limo_base/launch/limo_base.launch.py`, PRO `limo_base_ackerman.launch.py`.
+공용 launch 파일과 공용 드라이버는 고치지 않는다. 의존성은 전부 컨테이너 안에 있는 것을 쓴다
+(LIMO1 은 조교 이미지, PRO 는 호스트의 수업 워크스페이스).
+
+## 9. 경로 생성 WARN 과 blocked — 1125 데이터 없이 내린 판단
+
+**1125 실습의 맵과 로그는 이 노트북에 없다**(`~/limo-maps/track-1125`·`~/limo-logs-1125` 둘 다 없고,
+11/25 날짜의 클론에도 코드만 있다). 그래서 그 실행을 재현하지 못했다. 아래는 11/18 보고서와
+코드만으로 말할 수 있는 것이고, **경로 코드는 고치지 않았다.**
+
+### 9-1. 곡률 튐은 코드의 수치 문제가 아니다
+
+의심한 것은 "랩 14.4 m 에 점 800 개면 간격 1.8 cm 이고, 곡률을 `dtheta/ds` 로 재므로 잡음이 `1/ds²` 로
+증폭된다" 였다. **합성 재현으로 기각했다** — 폭 0.76 m 짜리 닫힌 링 통로(중심선 14.37 m, 폐합 0.29 m,
+odom 잡음 1.2 cm)에 같은 설정·같은 800 점으로 `precompute_real.py` 를 돌리면 **PASS** 다
+(길이 13.99 m, max |kappa| 1.40, 차체 여유 0.180 m, 벽 여유 0.269 m). 점 밀도와 수치 미분은 원인이 아니다.
+
+### 9-2. 원인은 공간이 통로가 아니라는 것으로 본다
+
+11/18 보고서(`~/limo-logs/run_20261118_195759`)에 같은 현상이 더 심하게 남아 있다 —
+랩 13.89 m 에 후보 길이가 **15.5~24.7 m**, **차체 여유가 모든 후보에서 정확히 `0.0000` m**,
+벽 여유도 전부 `0.000` m, max |kappa| 63~150. 모든 후보가 똑같이 0 이 되는 것은 통로가 좁아서가 아니라
+**경로가 자유 공간 바깥을 지난다**는 뜻이다. 같은 실행의 매핑 보고서가 그 이유를 말해 준다:
+점유 셀이 **837 → 98 개**로 줄고 떨어진 덩어리 **131 개**가 지워졌다. 방 바닥에서는 벽이
+라이다에 끊겨 찍혀 **실제 벽이 "떨어진 덩어리"로 분류돼 지워졌고**, 남은 자유 공간은 경계가 거의 없는
+열린 영역이다. 열린 영역의 중심축은 닫힌 고리가 아니므로, 재중심화(`track_bounds` + `optimize_smooth`)가
+경로를 방 가운데로 끌고 다닌다 — 그래서 길이가 랩의 1.3~1.8 배로 부풀고 국소 꺾임이 생긴다.
+
+1125 는 여유가 괜찮았으므로(차체 0.206 m, 벽 0.335 m) 11/18 보다 맵이 좋았지만, 길이가 랩의
+1.3~1.4 배(19~20 m)로 부푼 것은 같은 기전이다. **고치지 않는다.** 고칠 곳은 경로 생성이 아니라
+매핑 입력이다 — 트랙(실제 벽이 있는 곳)에서 매핑하면 사라질 문제이고, 실습실 바닥의 곡률·여유 수치를
+트랙 판단에 쓰지 않는다는 6-3 의 원칙이 그대로 적용된다. 곡률 한계·여유 기준·WARN 게이트는 손대지 않았다.
+
+### 9-3. blocked 2.16 m 정적 트랙 — 가장 그럴듯한 설명과, 확인에 필요한 것
+
+로그 세 줄이 서로 맞는다. `stop reasons: blocked` 는 `plan_cap <= 1e-6`, 즉 **플래너가 후보를 하나도
+못 찾았다**는 뜻이고(`race_node_real.py` 의 속도 결정), `best forward arc 0.510 m` 는 앞으로 0.51 m 는
+비어 있다는 뜻이다(`forward_escape_clear`). 즉 **안전 가드가 멈춘 것이 아니라 횡방향 여유가 없어서**
+멈췄다. 숫자로 맞는다: 장애물을 비켜 가려면 장애물 반지름(원 모델, 0.3 m 상자면 0.21 m) + 장애물 여유
+0.20 m + 차체 반폭 0.11 m = **0.52 m**, 반대쪽 벽에 0.11 + 0.05 = **0.16 m** 가 필요해 통로가
+0.68 m 는 돼야 한다. 사다리 끝(장애물 여유 0.06 m)까지 풀어도 0.54 m 다. 방 바닥 통로에는 없는 폭이다.
+
+**2.16 m 의 그 트랙이 무엇이었는지는 단정할 수 없다.** 다만 9-2 와 이어지는 설명이 하나 있다 —
+장애물 층은 **맵의 벽에서 `wall_ignore_m` 0.25 m 안쪽에 있는 점을 지워서** 벽을 걸러낸다.
+9-2 처럼 매핑이 실제 벽을 지워 버렸으면 **그 벽이 맵에 없으므로 걸러지지 않고 정적 장애물로 올라온다.**
+방 바닥에서 2.16 m 앞의 정적 트랙 하나는 이 설명과 잘 맞는다. 확인에는 그 실행의
+`logs/run_*/race_node_real.json`·`race_raw.csv` 와 그때의 `map.pgm` 이 필요하고, 그것이 이 노트북에 없다.
+**장애물 판정은 완화하지 않았다.** 다음 실습에서 볼 것은 두 가지다 — 매핑 보고서의
+`occupied_cells_before/after`(실제 벽이 지워지고 있는지)와, 빈 트랙에서 `tracks_seen` 이 0 인지.
+
+### 9-4. 이번에 바꾸지 않은 것
+
+경로 생성(`precompute_real.py`·`racelib.py`), 플래너, 장애물 층, 게이트, 안전 여유는 **한 줄도 바꾸지 않았다.**
+그래서 태그는 `real-final-5` 이고 경로 회귀 확인이 필요하지 않다.

@@ -1,14 +1,36 @@
-# 실차 런북 — LIMO PRO, Roboracer 기말
+# 실차 런북 — LIMO1 과 LIMO PRO, Roboracer 기말
 
-**기준: 이 저장소의 `main`**(태그 `real-final-4`, 이미지 `wj7777/limo_race:real-v3.6`).
+**기준: 이 저장소의 `main`**(태그 `real-final-5`, 이미지 `wj7777/limo_race:real-v3.6`).
 구조·측정값·한계·결정 기록은 `NOTES.md` 에 있다. 절차가 다르면 **이 문서를 따른다**.
 
-**실행 위치: 노트북에서 ssh 로 로봇에 들어가고, 우리 코드는 도커 컨테이너에서 돈다.**
-`bringup` 만 호스트 셸에서 돌린다(시리얼 장치를 쓴다). 도커 명령은 **전부 `sudo`** 다 —
-로봇 계정은 docker 그룹이 아니다. 아래 `<계정>@<로봇IP>` 는 받은 차의 계정과 IP 로 바꾼다
-(실습 1회차는 `wego`, 로그인하면 환경 메뉴에서 **1(Global)** 을 고른다).
+## 실습실 규칙 — 모든 명령이 여기서 나온다
 
-**조작은 주행 launch 를 띄운 그 터미널에 단어를 치고 Enter 하는 것뿐이다.**
+1. **실습은 로봇 화면에서 직접 한다.** 실습실 Wi-Fi 는 인터넷만 되고 노트북–로봇 통신이 막혀 **ssh 가 안 된다.**
+2. **코드는 `~/Documents` 안에만 둔다.** 매 실습마다 GitHub clone + Docker Hub pull 로 받아서 시작한다.
+3. **의존성 설치는 도커 컨테이너 안에서만.** 호스트에 아무것도 설치하지 않는다.
+4. **회차가 끝나면 컨테이너·이미지·코드를 지운다.**
+5. 카메라는 쓰지 않는다. bringup 에서 뺀다.
+
+로봇 화면에서 하므로 창은 터미널 탭(또는 `tmux`)으로 나눈다. 셸은 세 개다 —
+**셸 1 bringup**, **셸 2 점검**, **셸 3 우리 컨테이너(조작도 여기)**.
+
+## 기종에 따라 갈리는 것
+
+| | LIMO1 (연습) | LIMO PRO (시험) |
+|---|---|---|
+| 보드 / 계정 | Jetson Nano / `agilex` | Jetson Orin Nano / `wego` |
+| 드라이버 | `limo_base` — **`/cmd_vel` Twist 를 직접 받는다** | `limo_ackerman_base` — `/limo/ack_cmd` |
+| 중계 노드 | **없음** | **있음** (`real/race/ack_bridge.py`) |
+| bringup 이 읽는 설정 | `real/config/default_LIMO1.yaml` | `real/config/robot.yaml` |
+| 조향 한계 (곡률) | 2.164 1/m | 2.233 1/m |
+| 라이다 | 188빔 ±90° 8 Hz 0.1~12 m | 249빔 ±110° 10 Hz 0.01~64 m |
+| bringup 이 도는 곳 | 조교 이미지 컨테이너 안 | 호스트 |
+
+기종은 `--model` → `LIMO_MODEL` → `/proc/device-tree/model` 순서로 정한다
+(`real/diag/diaglib.py`). **도커 안에서는 `-e LIMO_MODEL=` 을 반드시 준다** — 컨테이너에서
+device-tree 를 못 읽으면 `SIM` 으로 떨어지고, 그때는 추측해서 달리는 대신 **출발을 거부한다.**
+
+## 조작은 주행 터미널에 단어를 치는 것뿐이다
 
 | 하고 싶은 것 | 치는 단어 |
 |---|---|
@@ -19,7 +41,7 @@
 
 `출발 준비 완료` 가 찍히기 전에 친 `go` 는 기억해 두고 준비되면 출발한다. 모르는 입력은 무시하고 한 줄로 알려 준다.
 종료는 **Ctrl+C** 한 번이다(정지 명령을 보낸 뒤 끝난다). `/race/go`·`/race/estop`·`/race/repose` 토픽도
-그대로 받으므로 노트북 ssh 는 **예비 경로**로 남아 있다.
+그대로 받는다.
 
 출발 위치 안전장치: 기동할 때 레이저로 차가 어디 있는지 먼저 찾고, 확실하지 않으면 추측하지 않고 저장된 출발 위치로 심는다.
 **스캔이 지도와 맞지 않으면 `출발 준비 완료` 가 뜨지 않고 최대 180 s 기다린다** — 그 사이에 RViz 로 차가 있는 자리를
@@ -27,187 +49,195 @@
 
 **기본으로 꺼진 두 개의 스위치.** 꺼진 상태의 주행이 기준이고, 실차 측정값이 아래 조건을 넘었을 때만 켠다 — 2-A절과 11절.
 
-| 스위치 | `robot.yaml` 키 | 기본값 | 켜는 조건 |
+| 스위치 | 설정 키 | 기본값 | 켜는 조건 |
 |---|---|---|---|
 | 명령 지연 보상 | `race.control.cmd_latency_s` | `0.0` (꺼짐) | 측정된 명령 지연이 **0.15 s 초과** |
 | C++ 정렬 | `race.obs2.align.cpp` | `0` (파이썬) | Orin 에서 `plan_age_max` **0.8 s 초과** 또는 `scan_ms_max` 가 큼 |
 
-
-사람이 치는 명령은 bringup 한 줄, 세 가지 launch, 네 개의 단어뿐이다. alias 는 쓰지 않는다.
-
-- **셸 1 (호스트)**: 우리 bringup. 라이다·EKF·URDF/TF·Ackermann 드라이버·중계 노드. **tmux 안에서 띄운다.**
-- **셸 2 (컨테이너)**: 점검 → 매핑 → 주행 launch. 조작(`go`·`stop`·`clear`·`pose`)도 이 터미널에 친다.
-- 둘 다 노트북 ssh 로 들어간 같은 로봇의 셸이다. Wi-Fi 가 끊겨도 **tmux 세션 안에서는 그대로 살아 있다.**
-
 ---
 
-## 0-A. 처음 차를 받았을 때 치는 명령
+## 0-A. 매 회차 처음에 치는 명령
 
-**순서: 리모컨 끄기 → bringup(호스트, tmux) → 점검 → 컨테이너 → 매핑 → 주행.**
+**순서: 리모컨 끄기 → 받아오기 → bringup → 점검 → 컨테이너 → 매핑 → 주행 → 지우기.**
+각 단계는 명령 한 줄이다.
 
 ### 0. 리모컨을 끈다 (먼저)
 
 리모컨이 켜져 있으면 드라이버가 `control_mode 3` 으로 올라가 **우리 명령을 전부 무시한다**(실차 확인).
-리모컨을 끈 뒤에 Ackermann 드라이버를 켠다. 매핑은 리모컨으로 밀어야 하므로, 매핑할 때만 다시 켜고
-매핑이 끝나면 **다시 끈다**(5절의 백업 절차도 같다).
+매핑은 리모컨으로 밀어야 하므로 **매핑할 때만 켜고 끝나면 다시 끈다**.
 
-### 1. 노트북에서 ssh, tmux 로 들어간다
-
-```bash
-ssh <계정>@<로봇IP>            # 로그인 환경 메뉴가 나오면 1 (Global)
-tmux new -s limo               # 이미 있으면  tmux attach -t limo
-```
-
-tmux 를 쓰는 이유는 Wi-Fi 가 끊겨도 bringup 과 주행이 죽지 않기 때문이다.
-
-| 하고 싶은 것 | 키 |
-|---|---|
-| 창 나누기(세로) | `Ctrl+b` `"` |
-| 창 옮기기 | `Ctrl+b` `o` |
-| 세션에서 빠져나오기(프로세스는 계속 돈다) | `Ctrl+b` `d` |
-| 다시 붙기 | `tmux attach -t limo` |
-| 창 목록 | `Ctrl+b` `w` |
-
-### 2. 클론 (처음 한 번만, 호스트 셸)
+### 1. 우리 코드를 받는다 (셸 1, 호스트)
 
 ```bash
-cd ~/Documents
-git clone --branch main https://github.com/wjchoi777/limo-roboracer-final.git
-cd limo-roboracer-final
+cd ~/Documents && git clone --branch main https://github.com/wjchoi777/limo-roboracer-final.git
 ```
 
-`clone` 은 **사용자 이름과 비밀번호를 물어본다**: 사용자 이름은 `wjchoi777`, **비밀번호 칸에 토큰(PAT)을 붙여 넣는다.**
-입력은 화면에 보이지 않고 어디에도 저장되지 않는다(자격 증명 도우미를 쓰지 않는다).
+사용자 이름은 `wjchoi777`, **비밀번호 칸에 토큰(PAT)을 붙여 넣는다.** 입력은 화면에 보이지 않고
+어디에도 저장되지 않는다(자격 증명 도우미를 쓰지 않는다).
 
-### 3. 우리 bringup (호스트 셸, tmux 창 1)
-
-수업 공용 `teleop_launch.py` 는 **고치지 않는다.** 우리 쪽 구성은 같은 센서·EKF·TF 에
-`limo_base` 대신 **`limo_ackerman_base`** 와 **중계 노드**를 쓰고 **카메라는 뺀다**.
-두 방식이 있다. **A 를 먼저 해 보고, 파일을 못 찾으면 B 를 쓴다.**
-
-**A. 우리 launch 하나로 (권장)**
-
-```bash
-source /opt/ros/humble/setup.bash
-# 수업 워크스페이스 overlay 도 함께 — 경로는 차마다 다를 수 있다
-source ~/agilex_ws/install/setup.bash 2>/dev/null || source ~/limo_ws/install/setup.bash
-ros2 launch real/launch/bringup.launch.py
-```
-
-맨 위에 **무엇을 찾았는지** 한 블록으로 찍힌다(드라이버 launch, 라이다 launch, EKF 설정, URDF).
-못 찾은 것이 있으면 **아무것도 켜지 않고** 찾는 방법과 지정 방법을 알려 준다. 그때는 경로를 직접 준다:
-
-```bash
-LIMO_DRIVER_LAUNCH=$(ros2 pkg prefix limo_base)/share/limo_base/launch/limo_base_ackerman.launch.py \
-LIMO_LIDAR_LAUNCH=<라이다 launch 경로> \
-LIMO_EKF_PARAMS=<ekf.yaml 경로> \
-LIMO_URDF=<urdf 또는 xacro 경로> \
-ros2 launch real/launch/bringup.launch.py
-```
-
-인자로 일부만 끌 수도 있다: `urdf:=false`(이때는 `base_link -> laser_link` static TF 만 발행),
-`ekf:=false`, `lidar:=false`, `driver:=false`.
-
-**B. 수업 bringup 을 띄우고 드라이버만 바꿔치기 (확실한 쪽)**
-
-```bash
-bash real/launch/bringup_switch.sh
-```
-
-하는 일은 순서대로 이것뿐이다 — `ros2 launch wego teleop_launch.py` 를 띄우고 `/scan` 을 기다린 뒤,
-**찾은 `limo_base` PID 를 화면에 보여 주고**(패턴 kill 은 하지 않는다) 확인을 받아 그 PID 만 끄고,
-`ros2 launch limo_base limo_base_ackerman.launch.py` 를 띄워 `/odom` 을 기다리고, 중계 노드를 켠다.
-카메라 프로세스도 같은 방식으로 물어본 뒤 끈다(`--keep-camera` 면 남긴다). `--yes` 를 주면 묻지 않는다.
-**이 창을 그대로 둔다.** Ctrl+C 한 번이면 중계 → 드라이버 → teleop launch 순서로 정리된다.
-
-두 방식 모두 결과는 같다: `/scan`, `/odom`(50 Hz), `/imu`, `/odometry/filtered`(EKF, 30 Hz),
-`/limo_status`, `odom -> base_link` TF, 그리고 **`/cmd_vel` → `/limo/ack_cmd` 중계**.
-
-### 4. 차 상태 점검 (한 줄, 차는 움직이지 않는다)
-
-```bash
-python3 real/diag/handover_check.py
-```
-
-계정·`ROS_DOMAIN_ID`·`/scan`·`/odom` 주기·EKF 출력·중계 토픽·`motion_mode`·`control_mode`·배터리를
-한 번에 보고 **PASS/FAIL 과 다음 행동**을 찍는다. `control_mode 3` 이면 리모컨이 켜져 있다는 뜻이다.
-`motion_mode` 가 1 이 아니면 Ackermann 모드가 아니다 — 소프트웨어로는 못 바꾼다.
-
-### 5. 컨테이너 (도커 명령은 전부 sudo)
+### 2. 우리 이미지를 받는다 (셸 1)
 
 ```bash
 sudo docker pull wj7777/limo_race:real-v3.6
-sudo docker run -d --name limo_race --network host --privileged \
-  -v "$HOME:$HOME" -w "$HOME/Documents/limo-roboracer-final" \
-  -e LIMO_MODEL=PRO -e ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-0}" \
-  wj7777/limo_race:real-v3.6 sleep infinity
-sudo docker exec -it limo_race bash
 ```
 
-`-e LIMO_MODEL=PRO` 는 **빼지 않는다**: 코드가 기종을 `--model` → `LIMO_MODEL` → `/proc/device-tree/model`
-순서로 정하고(`real/diag/diaglib.py`), 컨테이너에서 device-tree 를 못 읽으면 `SIM` 으로 떨어지는 대신
-**출발을 거부한다.** `ROS_DOMAIN_ID` 는 호스트와 **같아야** 토픽이 보인다(bringup 기본값은 0 = 미설정).
+도커 명령은 **전부 `sudo`** 다 — 로봇 계정은 docker 그룹이 아니다.
 
-### 6. 컨테이너 셸 — 들어가면 매번 이 두 줄부터
+### 3. bringup (셸 1) — 기종에 따라 한 가지만
+
+우리 bringup 은 수업 `teleop_launch.py` 의 여섯 구성 중 **카메라 둘(`astra_camera`, `camera_tilt`)을 빼고
+넷(URDF, 드라이버, ydlidar, EKF)만** 켠다. 공용 launch 와 공용 드라이버는 **고치지 않는다.**
+
+**LIMO1 — 조교 이미지 안에서 (의존성이 거기 있다)**
+
+```bash
+sudo docker pull yspark98/limo1_humble:latest
+```
+
+```bash
+sudo docker run -it --rm --name limo_humble --network host --privileged --device=/dev/ttyTHS1:/dev/ttyTHS1 --device=/dev/ttyUSB0:/dev/ttyUSB0 -v /dev/bus/usb:/dev/bus/usb -v "$HOME/Documents:/work" -e LIMO_MODEL=LIMO1 yspark98/limo1_humble:latest bash
+```
+
+`~/Documents` 를 컨테이너의 `/work` 로 올린다(계정 이름에 기대지 않는다). 컨테이너 안에서
+수업 워크스페이스를 overlay 하고 우리 bringup 을 띄운다 — 두 줄이다:
+
+```bash
+source /work/limo_basic_ws/install/setup.bash
+```
+
+```bash
+ros2 launch /work/limo-roboracer-final/real/launch/bringup.launch.py
+```
+
+수업 워크스페이스 이름이 다르면 `ls /work` 로 보고 그 이름을 쓴다. `install/setup.bash` 가 없으면
+아직 빌드되지 않은 것이고, 빌드는 **이 컨테이너 안에서** 하는 수업 단계다(호스트에 설치하지 않는다).
+
+**PRO — 호스트에서**
+
+```bash
+source /opt/ros/humble/setup.bash && source ~/agilex_ws/install/setup.bash 2>/dev/null || source ~/limo_ws/install/setup.bash
+```
+
+```bash
+ros2 launch ~/Documents/limo-roboracer-final/real/launch/bringup.launch.py
+```
+
+**두 기종 공통.** 맨 위에 **기종과 무엇을 찾았는지** 한 블록으로 찍힌다(드라이버 launch, 라이다 launch,
+EKF 설정, URDF). 못 찾은 것이 있으면 **아무것도 켜지 않고** 찾는 방법과 지정 방법을 알려 준다.
+그때는 경로를 직접 준다:
+
+```bash
+LIMO_DRIVER_LAUNCH=<드라이버 launch> LIMO_LIDAR_LAUNCH=<라이다 launch> LIMO_EKF_PARAMS=<ekf yaml> LIMO_URDF=<xacro> ros2 launch real/launch/bringup.launch.py
+```
+
+EKF 설정은 수업에서 `share/robot_localization/params/limo_ekf.yaml` 에 있고 bringup 이 거기를 먼저 본다.
+인자로 일부만 끌 수도 있다: `urdf:=false`(이때는 `base_link -> laser_link` static TF 만 발행),
+`ekf:=false`, `lidar:=false`, `driver:=false`.
+
+**PRO 가 A 로 안 될 때의 백업**: `bash real/launch/bringup_switch.sh` — 수업 `teleop_launch.py` 를 띄우고
+**찾은 `limo_base` PID 를 보여 준 뒤**(패턴 kill 은 하지 않는다) 그 PID 만 끄고 `limo_ackerman_base` 와
+중계 노드를 켠다. LIMO1 에는 쓰지 않는다(바꿔치기할 드라이버가 없다).
+
+결과는 두 기종 모두 `/scan`, `/odom`, `/imu`, `/odometry/filtered`(EKF, 30 Hz), `/limo_status`,
+`odom -> base_link` TF 이고, **PRO 에만 `/cmd_vel` → `/limo/ack_cmd` 중계**가 더 붙는다.
+
+### 4. 차 상태 점검 (셸 2, 차는 움직이지 않는다)
+
+```bash
+python3 ~/Documents/limo-roboracer-final/real/diag/handover_check.py
+```
+
+기종을 스스로 판별해 그 기종의 기대값으로 본다 — 계정·`ROS_DOMAIN_ID`·`/scan`·`/odom` 주기·EKF 출력·
+**라이다 형상(빔 수·시야각·주기)**·`/cmd_vel` 수신자·`motion_mode`·`control_mode`·배터리, 그리고
+PRO 에서만 중계 토픽. 각 줄에 **PASS/FAIL 과 다음 행동**이 찍힌다.
+기종을 강제하려면 `--model LIMO1` 또는 `--model PRO` 를 준다.
+
+`control_mode 3` 이면 리모컨이 켜져 있다는 뜻이다. `motion_mode` 가 1 이 아니면 Ackermann 모드가
+아니다 — 소프트웨어로는 못 바꾼다.
+
+### 5. 우리 컨테이너 (셸 3)
+
+```bash
+sudo docker run -it --rm --name limo_race --network host --privileged -v "$HOME:$HOME" -w "$HOME/Documents/limo-roboracer-final" -e LIMO_MODEL=LIMO1 -e ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-0}" wj7777/limo_race:real-v3.6 bash
+```
+
+PRO 는 `-e LIMO_MODEL=PRO` 로 바꾼다. `ROS_DOMAIN_ID` 는 호스트와 **같아야** 토픽이 보인다.
+들어가면 매번 이 한 줄부터:
 
 ```bash
 source /opt/ros/humble/setup.bash && source real/race/tools/overlay.sh
-ros2 topic list
 ```
 
-`/scan`, `/odom`, `/odometry/filtered`, `/limo_status`, `/limo/ack_cmd` 가 보여야 한다.
+`ros2 topic list` 에 `/scan`, `/odom`, `/odometry/filtered`, `/limo_status` 가 보여야 한다
+(PRO 는 `/limo/ack_cmd` 도).
 
-### 7. 순서대로
+### 6. 순서대로 (셸 3)
 
 ```bash
-ros2 launch real/launch/checkup.launch.py            # 바퀴를 띄워 놓고. PASS/FAIL 요약이 나온다
-ros2 launch real/launch/mapping.launch.py            # 리모컨으로 한 바퀴 → Ctrl+C 한 번
-ros2 launch real/launch/race.launch.py               # 주행. 이 터미널은 그대로 둔다
+ros2 launch real/launch/checkup.launch.py
 ```
 
-매핑할 때만 리모컨을 켜고, **끝나면 다시 끈다**(리모컨이 켜져 있으면 주행 명령이 무시된다).
-주행 launch 에 `출발 준비 완료` 가 찍히면 **`go` 를 치고 Enter** 한다.
-
-### 8. 회차가 끝나면 정리한다
-
 ```bash
-exit                                   # 컨테이너 셸에서 나온다
-sudo docker rm -f limo_race            # 컨테이너 삭제 (이미지는 남긴다)
-cd ~ && sudo rm -rf ~/Documents/limo-roboracer-final
-tmux kill-session -t limo              # bringup 창까지 정리
+ros2 launch real/launch/mapping.launch.py
 ```
 
-로그를 가져갈 것이 있으면 **지우기 전에** 노트북으로 복사한다:
-
 ```bash
-scp -r <계정>@<로봇IP>:~/Documents/limo-roboracer-final/logs ./limo-logs-$(date +%m%d)
-```
-
----
-
-## 0-B. 시험 당일 사람이 치는 명령
-
-### 최소 형태 (노트북에서, 리모컨은 끈 상태)
-
-```bash
-ssh <계정>@<로봇IP>                                    # 환경 메뉴에서 1 (Global)
-tmux new -s limo
-cd ~/Documents/limo-roboracer-final
-source /opt/ros/humble/setup.bash
-ros2 launch real/launch/bringup.launch.py              # 안 되면 bash real/launch/bringup_switch.sh
-# Ctrl+b " 로 창을 나눈 뒤 두 번째 창에서:
-cd ~/Documents/limo-roboracer-final
-python3 real/diag/handover_check.py                    # PASS 확인
-sudo docker exec -it limo_race bash
-source /opt/ros/humble/setup.bash && source real/race/tools/overlay.sh
 ros2 launch real/launch/race.launch.py
 ```
 
-그 다음은 **이 터미널에서** `출발 준비 완료` 를 보고 `go` 를 치면 된다.
-컨테이너가 아직 없으면 0-A 의 5번(`sudo docker run ...`)을 한 번 한다.
+점검은 **바퀴를 띄워 놓고** 1회차에만, 매핑은 **트랙이 바뀌었을 때만**(리모컨으로 한 바퀴 →
+Ctrl+C 한 번), 주행 터미널은 **그대로 둔다**. `출발 준비 완료` 가 찍히면 `go` 를 치고 Enter 한다.
 
-맵이 전날 것이고 트랙이 같다면 매핑은 다시 하지 않는다. 트랙이 바뀌었으면 `race` 대신
-`mapping.launch.py` 를 먼저 한 번 돌린다(0-A 와 같다 — 매핑 동안만 리모컨을 켠다).
+### 7. 회차가 끝나면 지운다 (셸 3 → 셸 1)
+
+로그를 가져갈 것이 있으면 **지우기 전에** USB 로 복사한다(Wi-Fi 로는 못 가져간다).
+
+```bash
+cp -r ~/Documents/limo-roboracer-final/logs /media/$USER/<USB>/limo-logs-$(date +%m%d)
+```
+
+```bash
+exit
+```
+
+```bash
+sudo docker rm -f limo_race limo_humble 2>/dev/null; sudo docker rmi wj7777/limo_race:real-v3.6
+```
+
+```bash
+rm -rf ~/Documents/limo-roboracer-final
+```
+
+조교 이미지(`yspark98/limo1_humble`)와 수업 워크스페이스는 조교 것이다 — **우리가 지우지 않는다.**
+
+---
+
+## 0-B. 시험 당일 (PRO) 최소 형태
+
+리모컨은 끈 상태. 로봇 화면에서, 터미널 탭 세 개.
+
+```bash
+cd ~/Documents && git clone --branch main https://github.com/wjchoi777/limo-roboracer-final.git && sudo docker pull wj7777/limo_race:real-v3.6
+```
+
+```bash
+source /opt/ros/humble/setup.bash && source ~/agilex_ws/install/setup.bash 2>/dev/null; ros2 launch ~/Documents/limo-roboracer-final/real/launch/bringup.launch.py
+```
+
+```bash
+python3 ~/Documents/limo-roboracer-final/real/diag/handover_check.py
+```
+
+```bash
+sudo docker run -it --rm --name limo_race --network host --privileged -v "$HOME:$HOME" -w "$HOME/Documents/limo-roboracer-final" -e LIMO_MODEL=PRO wj7777/limo_race:real-v3.6 bash
+```
+
+```bash
+source /opt/ros/humble/setup.bash && source real/race/tools/overlay.sh && ros2 launch real/launch/race.launch.py
+```
+
+그 다음은 **이 터미널에서** `출발 준비 완료` 를 보고 `go` 를 치면 된다.
+트랙이 바뀌었으면 `race` 대신 `mapping.launch.py` 를 먼저 한 번 돌린다(매핑 동안만 리모컨을 켠다).
 
 ### 같은 터미널에서 조작 (단어 하나 + Enter)
 
@@ -230,26 +260,13 @@ pose      위치 재설정 (차를 들어 옮긴 뒤, 저장된 출발 위치로
 - `pose` 는 **저장된 출발 표시 위치**로 다시 심는다. 다른 자리에 놓았으면 부록 C 의
   `set_initialpose.py --pose x,y,yaw` 를 쓴다.
 - 비상정지는 **터미널에 `estop ENGAGED` 와 `비상정지 1` 이 찍히는지 눈으로 확인한다.**
-- 종료는 **Ctrl+C 한 번**이다. 정지 명령(0, 0)을 보낸 뒤 세 노드가 차례로 끝난다.
-- 조작 입력이 어떤 이유로 죽어도 **주행과 안전 정지는 그대로다.** 그때는 한 줄로 알려 주고,
-  아래 ssh 예비 경로를 쓴다.
-
-### 노트북 ssh — 예비 경로 (평소에는 쓰지 않는다)
-
-로봇 화면을 쓸 수 없을 때만. 토픽은 그대로 살아 있다.
+- 종료는 **Ctrl+C 한 번**이다. 정지 명령을 보낸 뒤 세 노드가 차례로 끝난다.
+- 조작 입력이 어떤 이유로 죽어도 **주행과 안전 정지는 그대로다.** 그때는 한 줄로 알려 준다.
+  같은 로봇 화면의 다른 탭에서 토픽으로도 보낼 수 있다:
 
 ```bash
-ssh <계정>@<로봇IP>
-sudo docker exec -it limo_race bash
-source /opt/ros/humble/setup.bash && source real/race/tools/overlay.sh
-ros2 topic pub --once /race/go std_msgs/msg/Bool "{data: true}"      # 출발
-ros2 topic pub --once /race/estop std_msgs/msg/Bool "{data: true}"   # 비상정지
-ros2 topic pub --once /race/estop std_msgs/msg/Bool "{data: false}"  # 해제
-ros2 topic pub --once /race/repose std_msgs/msg/Bool "{data: true}"  # 위치 재설정
+ros2 topic pub --once /race/go std_msgs/msg/Bool "{data: true}"
 ```
-
-반응이 없으면 같은 줄을 한 번 더 보낸다. 그래도 없으면 `ros2 topic list` 로 `/race/go` 가 보이는지,
-`ROS_DOMAIN_ID` 가 같은지 본다.
 
 ---
 
@@ -289,7 +306,7 @@ ros2 topic pub --once /race/repose std_msgs/msg/Bool "{data: true}"  # 위치 �
 | `timeout:=<초>` | 전체 상한 | 기본 5400 s 로 충분하다 |
 
 끝낼 때는 그 터미널에서 **Ctrl+C 한 번**. 주행 노드가 0 을 발행하고 AMCL 까지 같이 내려간다.
-조작 입력은 이 launch 과정 안에서 돌고, **죽어도 주행 노드와 안전 정지에는 영향이 없다**(그때는 ssh 예비 경로를 쓴다).
+조작 입력은 이 launch 과정 안에서 돌고, **죽어도 주행 노드와 안전 정지에는 영향이 없다**(그때는 다른 탭에서 토픽으로 보낸다).
 
 ---
 
@@ -534,16 +551,18 @@ ros2 launch real/launch/mapping.launch.py
 | `map_traj_odom.npy` | 위 궤적의 odom 좌표 사본 | 진단용 |
 | `map.pbstream` | cartographer 상태(약 5 MB). AMCL 주행에는 쓰지 않는다 | 아니다 |
 
-### 옮기는 명령 (노트북에서 한 줄)
+### 옮기는 명령 (USB 로 두 줄)
+
+실습실 Wi-Fi 로는 로봇끼리 통신이 안 되므로 `scp` 는 쓸 수 없다. USB 를 쓴다 — 보내는 로봇에서:
 
 ```bash
-scp -r real/race/maps/track <계정>@<받는 로봇 IP>:~/Documents/limo-roboracer-final/real/race/maps/
+cp -r ~/Documents/limo-roboracer-final/real/race/maps/track /media/$USER/<USB>/track
 ```
 
-로봇끼리 직접 보낼 때도 같다(보내는 로봇에서 실행):
+받는 로봇에서:
 
 ```bash
-scp -r ~/Documents/limo-roboracer-final/real/race/maps/track <계정>@<받는 로봇 IP>:~/Documents/limo-roboracer-final/real/race/maps/
+cp -r /media/$USER/<USB>/track ~/Documents/limo-roboracer-final/real/race/maps/
 ```
 
 - **폴더째로 옮긴다.** `global_path.npz` 에 지도 이미지의 SHA256 이 들어 있어서, 지도만 바꾸거나 경로만 바꾸면
@@ -556,7 +575,16 @@ scp -r ~/Documents/limo-roboracer-final/real/race/maps/track <계정>@<받는 �
 
 ---
 
-## 4. 설정 파일은 하나다 — `real/config/robot.yaml`
+## 4. 설정 파일은 기종마다 하나다
+
+| 기종 | 파일 | 누가 읽나 |
+|---|---|---|
+| PRO | `real/config/robot.yaml` | launch 전부, `handover_check`, 중계 노드 |
+| LIMO1 | `real/config/default_LIMO1.yaml` | 같다 (기종 판별로 자동) |
+
+두 파일은 **다음 여섯 값만 다르고 나머지는 글자까지 같다** — `model`, `description`,
+`vehicle.max_inner_steer_rad`, `vehicle.max_central_steer_rad`, `vehicle.kappa_max_theoretical`,
+`bridge.enable`. 라이다 기대값(`lidar:` 블록)도 기종마다 다르다. 한쪽을 고치면 **다른 쪽도 같이 고친다.**
 
 맨 위 두 블록만 고친다. 나머지는 손대지 않는다.
 
@@ -565,16 +593,22 @@ body:
   length_m: 0.322      # 줄자로 잰 차체 길이(앞바퀴 최대 조향 포함 외곽)
   width_m: 0.22        # 폭
   ...
-  lidar_x_m: 0.124     # base_link 원점에서 라이다 중심까지 전방 거리
+  lidar_x_m: 0.103     # base_link 원점에서 라이다 중심까지 전방 거리 (URDF 값)
+  lidar_z_m: -0.034    # 높이. TF 가 있으면 TF 를 쓰고 이 값은 대체값이다
 light_stage: 2         # 계산량 단계. 2 = 기본, 3 = CPU 가 모자랄 때만
 ```
+
+`vehicle` 블록은 **공용 드라이버 소스에서 나온 값이므로 손대지 않는다.** 드라이버는 안쪽 바퀴
+조향을 0.48869 rad(28°)에서 자른다 — 그것을 중심 조향으로 환산한 값이 `max_central_steer_rad`,
+거기서 나온 곡률이 `kappa_max_theoretical` 이다(`NOTES.md` 8절).
 
 - `body` 의 숫자는 1회차에 줄자로 재서 고친다. 고치면 경로를 다시 만든다(3절).
 - `light_stage` 는 **2 가 기본**이다. 1·2단계는 이미 이 파일에 들어 있고 랩타임 손실이 없다(`NOTES.md`).
   3 으로 올리면 주행 launch 가 3단계 사본을 만들어 쓴다 — **Q1 랩타임이 약 1.7 s 늘어난다.** CPU 부족이 확인됐을 때만.
-- `real-v3.1` 의 `real/config/default_PRO.yaml` 과 값이 **완전히 같다**(`light_stage`·`cmd_latency_s`·`align.cpp`
-  세 키만 추가, 확인 절차는 `NOTES.md`, 자동 확인은 `real/race/tests/test_simple_ops.py`).
-  `default_PRO.yaml`·`default_LIMO1.yaml` 은 지우지 않았고 비교용으로만 남아 있다.
+- `real/config/default_PRO.yaml` 과 값이 **완전히 같다**(`light_stage`·`cmd_latency_s`·`align.cpp`·
+  `match_max_m`·`match_wait_s`·`localization.search` 만 추가, 자동 확인은
+  `real/race/tests/test_simple_ops.py`). 기종별 값이 서로 맞는지는
+  `real/race/tests/test_limo1.py` 가 공용 드라이버 상수와 대조해 확인한다.
 - 나머지 두 개의 **스위치는 기본으로 꺼져 있고, 꺼진 주행은 `real-v3.2` 와 같다.** 측정값이 조건을 넘었을 때만 켠다 — 11절.
 
 | 키 | 기본값 | 꺼짐의 뜻 | 켜는 조건 |
@@ -593,7 +627,7 @@ light_stage: 2         # 계산량 단계. 2 = 기본, 3 = CPU 가 모자랄 때
 1. **LIMO 리모컨으로 수동(원격 조종) 모드로 전환한다.** 리모컨은 ROS 를 거치지 않고 차 펌웨어가 직접 처리하므로
    Wi-Fi 와 무관하게 듣는다. 전환하면 드라이버가 `/cmd_vel` 을 무시하고 차가 선다.
 2. 차를 세운 뒤 로봇 화면 터미널에서 Ctrl+C 로 주행 launch 를 끝낸다.
-3. Wi-Fi 가 돌아오면 다시 ssh → `tmux attach -t limo` → 같은 컨테이너(`sudo docker exec -it limo_race bash`) → 상태를 보고 필요하면 다시 띄운다.
+3. 로봇 화면으로 돌아와 같은 터미널 탭(또는 `tmux attach`)에서 상태를 보고 필요하면 다시 띄운다.
 4. 리모컨으로 Ackermann 모드로 되돌린 뒤에는 **처음 점검(2절)을 다시 한다**(모드가 바뀐 상태로 주행하지 않는다).
 
 **실차에서 확인할 것(처음 점검 때 함께):**
@@ -628,8 +662,10 @@ light_stage: 2         # 계산량 단계. 2 = 기본, 3 = CPU 가 모자랄 때
 | 주행 | 벽 쪽에 붙어 멈춰 있다 | 2 s 뒤 기어 나오려 하고 3 s 뒤 경로 추종으로 되돌린다. 그래도 안 움직이면 비상정지 → 손으로 빼내 제 자리에 놓고 위치 재설정 → 해제 → 출발 |
 | 주행 | 랩이 이상하게 센다 | 노드 랩 수는 참고값이다. 외부 기록(심판·영상)을 쓴다 |
 | 주행 | CPU 가 모자란다(`plan_stale` 반복, `plan_age_max` > 1.2 s) | 8절 순서대로 |
-| 노트북 | 명령을 보냈는데 반응이 없다 | 같은 줄을 한 번 더. `ros2 topic list` 에 `/race/go` 가 보이는지, `ROS_DOMAIN_ID` 가 같은지 |
-| 노트북 | ssh 가 끊겼다 | 5절. 노드는 계속 돈다 |
+| 조작 | 단어를 쳤는데 반응이 없다 | 다른 탭에서 `ros2 topic list` 에 `/race/go` 가 보이는지, `ROS_DOMAIN_ID` 가 호스트와 같은지 |
+| bringup | `bringup 을 시작하지 않는다 — 찾지 못한 구성` | 찍힌 `LIMO_*` 환경변수로 경로를 직접 준다(0-A 3절). EKF 는 `share/robot_localization/params/limo_ekf.yaml` 이다 |
+| LIMO1 | `/limo/ack_cmd` 가 없다 | 정상이다. LIMO1 은 중계가 없고 드라이버가 `/cmd_vel` 을 직접 받는다(9절) |
+| 점검 | `라이다 형상` 이 WARN | 받은 차의 라이다가 기대값과 다르다. 기종을 `--model` 로 확인하고, 정말 다르면 `NOTES.md` 에 적는다 |
 
 ---
 
@@ -678,7 +714,7 @@ x86 에서 주행 노드는 코어 하나를 꽉 채우고, Orin 코어는 3~5�
 | 0.8~1.2 s | **`align.cpp: 1`**(11절 2항) 먼저, 그 다음 카메라 없는 bringup 과 `exam_log:=true` |
 | > 1.2 s 또는 `plan_stale` 반복 | 위를 하고도 남으면 `light_stage: 3`, 그래도 모자라면 `speed_cap` |
 
-### 8-A. 실차 라이다 조건으로 시뮬을 돌려 볼 때 (노트북, 시뮬 전용)
+### 8-A. 실차 라이다 조건으로 시뮬을 돌려 볼 때 (개발 노트북, 시뮬 전용)
 
 실차 라이다는 **249 빔 / ±110° / 0.885°/빔**이고 무반사 빔이 **0** 으로 오며 섀시가 3 빔을 가린다(`NOTES.md` 6-3).
 시뮬을 그 조건으로 묶어 돌리려면 중계 노드를 켜고 스캔 토픽만 바꾼 설정 사본을 쓴다 — **실차 설정은 건드리지 않는다.**
@@ -694,18 +730,42 @@ SCAN_FILTER=/scan_real_like LOC_ARGS="--config $PWD/logs/tmp/robot_real_lidar.ya
 
 결과 요약과 720 빔 대비 비교는 `NOTES.md` 7절에 있다(접촉 0, 랩타임 동일, 0.20 m 상자만 0.4 m 늦게 잡힌다).
 
+**LIMO1 라이다 조건으로 돌릴 때(아직 안 돌렸다).** 같은 중계 노드에 프로필만 바꿔 준다 —
+188 빔 / ±90° / 0.96°/빔 / 8 Hz / 0.1~12 m, 무반사 0. 나중에 돌릴 명령은 이 한 줄이다:
+
+```bash
+SCAN_FILTER=/scan_real_like SCAN_FILTER_ARGS="--profile LIMO1" LOC_ARGS="--config $PWD/logs/tmp/robot_real_lidar.yaml" bash real/race/tools/sim_lock.sh bash real/race/tools/run_sim.sh limo1_lidar --mode q1 --laps 3 --config "$PWD/logs/tmp/robot_real_lidar.yaml" --path-npz real/race/maps/sim_track/global_path.npz
+```
+
+PRO 조건(249 빔)과 짝지어 비교한다. 보는 것은 접촉·랩·유효 빔 비율·장애물 감지 거리다.
+LIMO1 의 시야각이 ±90° 로 좁아 **위치 찾기와 벽 정렬이 PRO 보다 나쁠 수 있다** — 그것이 이 비교의 목적이다.
+
 ---
 
 ## 9. LIMO1(Jetson Nano)로 연습할 때
 
-드라이버와 차체는 PRO 와 같고 라이다 차이는 코드가 `/scan` 에서 자동으로 맞춘다. **설정도 PRO 것(`robot.yaml`)을 그대로 쓴다.**
-다른 점은 계산 여유뿐이므로:
+차체·휠베이스·조향 기구는 PRO 와 같다. 다른 것은 네 가지다.
 
-1. bringup 은 **수업 컨테이너로 따로** 띄운다(우리 컨테이너는 장치를 매핑하지 않고 토픽만 공유한다).
-2. `robot.yaml` 의 `light_stage` 를 **3** 으로 올려 시작한다.
-3. 주행은 **낮은 속도 상한**으로 시작한다: `ros2 launch real/launch/race.launch.py speed_cap:=0.5`.
-4. 명령은 PRO 와 **똑같다**. `--model` 같은 기종 인자는 어디에도 없다.
-5. 랩타임은 PRO 와 비교하지 않는다(코어 속도가 다르다). 보는 것은 접촉·정지·이탈뿐이다.
+1. **중계가 없다.** `limo_base` 드라이버가 `/cmd_vel` Twist 를 직접 받아 자기가 Ackermann 으로
+   바꾼다(`twistCmdCallback`, 공용 소스 확인). bringup 이 기종을 보고 중계 노드를 **띄우지 않는다.**
+   `/limo/ack_cmd` 는 LIMO1 에 없는 것이 정상이고 `handover_check` 도 그렇게 본다.
+2. **조향 한계가 조금 작다.** 곡률 2.164 1/m (PRO 2.233). 경로 생성의 거부 기준이 1.991 로
+   PRO(2.054)보다 **엄격해진다**. 명령 상한 `race.control.kappa_max` 는 2.0 으로 두 기종 모두 같다 —
+   둘 다 드라이버 한계 안쪽이다.
+3. **라이다가 다르다.** 188 빔 / ±90° / 8 Hz / 0.1~12 m. 시야각이 PRO(±110°)보다 좁다.
+   `handover_check` 의 `라이다 형상` 줄이 기대값과 맞는지 본다.
+4. **계산 여유가 없다.** Jetson Nano 는 Orin 보다 느리다.
+
+그래서 LIMO1 에서는:
+
+```bash
+ros2 launch real/launch/race.launch.py speed_cap:=0.5
+```
+
+로 낮은 속도 상한부터 시작하고, CPU 가 모자라면 `default_LIMO1.yaml` 의 `light_stage` 를 **3** 으로
+올린다(8절). bringup 은 0-A 3절의 LIMO1 쪽을 쓴다 — **조교 이미지 안**에서 돈다.
+우리 컨테이너는 장치를 매핑하지 않고 토픽만 공유한다.
+랩타임은 PRO 와 비교하지 않는다(코어 속도가 다르다). 보는 것은 접촉·정지·이탈뿐이다.
 
 ---
 
@@ -932,7 +992,7 @@ ros2 launch limo_race checkup.launch.py
 | `real/launch/race.launch.py`, `real/launch/limo_ops.py` | 실행 조립, 실패 안내, `light_stage` 처리 |
 | `real/launch/console.py` | 터미널 조작: 단어를 읽어 `/race/go`·`/race/estop`·`/race/repose` 로 보낸다 |
 | `real/race/relocalize.py` | 스캔을 지도와 맞춰 차 위치를 찾고, 출발 전 자세 점검에 쓰는 일치도를 잰다(12절) |
-| `real/config/robot.yaml` | 설정(이 하나만 읽는다) |
+| `real/config/robot.yaml` 또는 `real/config/default_LIMO1.yaml` | 설정(기종에 맞는 하나만 읽는다) |
 | `real/race/localization/launch_amcl.py` | `map_server` + `amcl` + `lifecycle_manager`, 출발 위치 자동 시드 |
 | `real/race/race_node_real.py` | 주행 노드(`--mode unified`) |
 | `real/diag/diaglib.py` | 설정·모델·로그 디렉터리 |
@@ -949,7 +1009,10 @@ ros2 launch limo_race checkup.launch.py
 매 주행의 `logs/run_*/race_node_real.json` 에 `planner`(frenet)와 `allow_reverse`(false)가 기록되므로
 그 자리에서 확인할 수 있다.
 
-## 부록 C. 개별 진단 도구와 원격 실행 (필요할 때만)
+## 부록 C. 개별 진단 도구와 직접 실행 (필요할 때만)
+
+LIMO1 에서는 `--config real/config/robot.yaml` 을 `--config real/config/default_LIMO1.yaml` 로
+바꾼다(생략하면 `--model`/`LIMO_MODEL`/device-tree 로 정한 기종의 파일을 쓴다).
 
 ```bash
 python3 real/diag/topic_probe.py --config real/config/robot.yaml --window 10      # 토픽·TF·Hz
@@ -964,7 +1027,7 @@ python3 real/diag/make_light_config.py --stage 3 real/config/robot.yaml ~/light3
 python3 real/race/tools/replay_plan.py <plan_debug.npz>                           # 집에서 재생
 ```
 
-원격에서 노드를 직접 띄워야 할 때(Wi-Fi 가 불안하거나 launch 터미널을 쓸 수 없을 때)는 기존 세션 스크립트가 그대로 있다:
+launch 터미널을 쓸 수 없을 때 노드를 직접 띄우는 세션 스크립트가 그대로 있다:
 
 ```bash
 bash real/race/tools/session.sh race --config real/config/robot.yaml --map-name track \
@@ -986,18 +1049,19 @@ bash real/race/tools/push_robot_logs.sh --map track --logs 'logs/run_*' --logs r
 unset GITHUB_PAT && history -c && history -w
 ```
 
-`origin` 의 `robot-logs` 브랜치에 쌓인다. 코드 브랜치는 깨끗해야 한다. 끝나면 수업 규칙대로
-`sudo docker rm -f limo_race`, `sudo rm -rf ~/Documents/limo-roboracer-final`, `tmux kill-session -t limo`, 집에서 PAT 폐기.
+`origin` 의 `robot-logs` 브랜치에 쌓인다. 코드 브랜치는 깨끗해야 한다. 실습실 Wi-Fi 는 인터넷이
+되므로 이 경로는 쓸 수 있다. 끝나면 0-A 7절대로 컨테이너·이미지·코드를 지우고, 집에서 PAT 를 폐기한다.
 
 ## 부록 E. 되돌리기
 
 ```bash
 git fetch --tags origin
+git checkout real-final-4  # LIMO1 지원 전(PRO 전용, 중계 상시, 정지 명령이 (0,0))
 git checkout real-final    # main 의 정리본(= real-v3.6 의 코드)
 git checkout real-v3.6     # 정리 전 트리(중간시험 코드와 옛 보고서가 함께 있다)
 git checkout real-v3.5     # RViz 로 고칠 수 없던 판(자세가 틀리면 2 s 뒤 바로 끝난다)
 git checkout real-v3.4     # 출발 위치 안전장치 전(공분산만 보고 출발 준비를 띄운다)
-git checkout real-v3.3     # 터미널 조작 전(출발·정지를 ssh 의 ros2 topic pub 으로 보낸다)
+git checkout real-v3.3     # 터미널 조작 전(출발·정지를 ros2 topic pub 으로 보낸다)
 git checkout real-v3.2     # 두 스위치가 없던 판(주행은 real-v3.3 꺼짐과 같다)
 git checkout real-v3.1     # 실행 방식 단순화 전(세션 스크립트 방식)
 git describe --tags
