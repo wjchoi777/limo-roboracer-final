@@ -31,23 +31,24 @@ def find_repo():
         'again, or export LIMO_REPO=<clone directory>')
 
 
-CONFIG_BY_MODEL = {'PRO': 'robot.yaml', 'LIMO1': 'default_LIMO1.yaml'}
-
-
-def detect_model(repo=None):
-    repo = repo or find_repo()
-    diag = os.path.join(repo, 'real', 'diag')
+def _diaglib(repo=None):
+    diag = os.path.join(repo or find_repo(), 'real', 'diag')
     if diag not in sys.path:
         sys.path.insert(0, diag)
     import diaglib
-    return diaglib.detect_model()
+    return diaglib
+
+
+def detect_model(repo=None):
+    return _diaglib(repo).detect_model()
 
 
 def config_path(repo, model=None):
+    dl = _diaglib(repo)
     if model is None:
-        model = detect_model(repo)[0]
-    name = CONFIG_BY_MODEL.get(model, CONFIG_BY_MODEL['PRO'])
-    path = os.path.join(repo, 'real', 'config', name)
+        model = dl.detect_model()[0]
+    path = os.path.join(repo, 'real', 'config',
+                        dl.CONFIG_BY_MODEL.get(model, 'robot.yaml'))
     if not os.path.isfile(path):
         raise RuntimeError('missing %s\n  next step: re-clone the repository; this file is '
                            'the configuration the launch files read for %s' % (path, model))
@@ -75,33 +76,6 @@ def logdir(repo):
 
 def truthy(value):
     return str(value).strip().lower() in ('1', 'true', 'yes', 'on')
-
-
-def light_stage(cfg_path):
-    import yaml
-    with open(cfg_path) as fh:
-        cfg = yaml.safe_load(fh) or {}
-    try:
-        return int(cfg.get('light_stage', 2))
-    except (TypeError, ValueError):
-        raise RuntimeError('light_stage in %s must be 1, 2 or 3' % cfg_path)
-
-
-def staged_config(repo, cfg_path, stage):
-    if stage <= 2:
-        return cfg_path
-    import subprocess
-    out_dir = os.path.join(repo, 'logs', 'tmp')
-    os.makedirs(out_dir, exist_ok=True)
-    out = os.path.join(out_dir, 'robot_light%d.yaml' % stage)
-    cmd = [sys.executable, script(repo, 'real', 'diag', 'make_light_config.py'),
-           '--stage', str(stage), cfg_path, out]
-    res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
-    if res.returncode != 0 or not os.path.isfile(out):
-        raise RuntimeError('light_stage %d copy failed: %s\n  next step: set light_stage back '
-                           'to 2 in %s' % (stage, res.stderr.strip(), cfg_path))
-    print('light_stage %d: driving on %s' % (stage, out))
-    return out
 
 
 def common_args(cfg_path, map_name, sim):
@@ -133,24 +107,6 @@ def path_verdict(logdir):
     if isinstance(warnings, str):
         warnings = [w.strip() for w in warnings.split('|') if w.strip()]
     return verdict, [str(w) for w in warnings]
-
-
-def sampler_cmd(repo, logdir, cfg_path, interval=5.0, race_csv='race_raw.csv'):
-    import yaml
-    topics = []
-    try:
-        with open(cfg_path) as fh:
-            cfg = yaml.safe_load(fh) or {}
-        t = cfg.get('topics') or {}
-        topics = [t.get('scan', '/scan'), t.get('odom', '/odom'),
-                  t.get('odom_filtered', '/odometry/filtered'),
-                  t.get('cmd_vel', '/cmd_vel')]
-    except (OSError, ValueError):
-        topics = ['/scan', '/odom', '/odometry/filtered', '/cmd_vel']
-    return [sys.executable, '-u', script(repo, 'real', 'diag', 'load_sampler.py'),
-            '--logdir', logdir, '--interval', '%.1f' % interval,
-            '--topics', ','.join(t for t in topics if t),
-            '--race-csv', race_csv]
 
 
 def verdict_lines(verdict, warnings, mdir, logdir):

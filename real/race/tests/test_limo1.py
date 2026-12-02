@@ -16,8 +16,8 @@ sys.path.insert(0, os.path.join(REAL, 'launch'))
 import ack_bridge as ab
 import bringup_parts as bp
 import diaglib
-import handover_check as hc
 import limo_ops as lo
+import race_node_real as rn
 import scan_real_like as srl
 
 FAILS = []
@@ -132,12 +132,18 @@ def t_5_the_launches_and_checks_pick_the_config_by_model():
           os.path.basename(lo.config_path(REPO, 'PRO')), 'robot.yaml')
     check('LIMO1 launches read default_LIMO1.yaml',
           os.path.basename(lo.config_path(REPO, 'LIMO1')), 'default_LIMO1.yaml')
-    check('the handover check uses the same files',
-          (os.path.basename(hc.config_for('PRO')),
-           os.path.basename(hc.config_for('LIMO1'))),
+    check('the diagnostics library picks the same files',
+          (os.path.basename(diaglib.config_for('PRO')),
+           os.path.basename(diaglib.config_for('LIMO1'))),
           ('robot.yaml', 'default_LIMO1.yaml'))
     check('an unknown model falls back to the PRO config',
-          os.path.basename(hc.config_for('nonsense')), 'robot.yaml')
+          os.path.basename(diaglib.config_for('nonsense')), 'robot.yaml')
+    check('a model that cannot be detected refuses to drive',
+          diaglib.model_refusal('SIM', '', False) is not None, True)
+    check('and says what to pass instead',
+          '--model PRO' in (diaglib.model_refusal('SIM', '', False) or ''), True)
+    check('a --sim run is not refused',
+          diaglib.model_refusal('SIM', '', True), None)
 
 
 def t_6_bringup_picks_the_driver_launch_by_model():
@@ -206,46 +212,34 @@ def t_8_the_limo1_profile_degrades_a_gazebo_scan():
           sorted(set(far)), [0.0])
 
 
-def t_9_the_handover_check_knows_what_each_car_should_look_like():
-    def want_for(name, relay):
+def t_9_the_race_node_checks_the_car_itself():
+    for model, name in (('PRO', 'robot.yaml'), ('LIMO1', 'default_LIMO1.yaml')):
         cfg = yaml.safe_load(open(os.path.join(REAL, 'config', name)))
-        t = cfg['topics']
-        return {'scan': t['scan'], 'odom': t['odom'], 'imu': t['imu'],
-                'filtered': diaglib.filtered_odom_names(t), 'cmd_vel': t['cmd_vel'],
-                'ack_cmd': t['ack_cmd'], 'limo_status': t['limo_status'],
-                'lidar': cfg['lidar'], 'relay': relay, 'config_name': name}
-
-    env = {'user': 'robot', 'home': '/home/robot', 'domain': ''}
-    status = {'motion_mode': 1, 'control_mode': 1, 'battery_voltage': 11.8}
-    one = want_for('default_LIMO1.yaml', False)
-    rates = {'/scan': 8.0, '/odom': 50.0, '/imu': 100.0, '/odometry/filtered': 30.0}
-    seen = list(rates) + ['/limo_status']
-    scan = {'beams': 188, 'angle_min': -1.5708, 'angle_max': 1.5624,
-            'angle_increment': 0.0167552, 'range_min': 0.1, 'range_max': 12.0}
-    rows = {r[0]: r[1] for r in hc.verdict_rows(env, seen, rates, status, one, 10.0,
-                                                'LIMO1', scan, 1)}
-    check('a healthy LIMO1 has no FAIL', [k for k, v in rows.items() if v == 'FAIL'], [])
-    check('LIMO1 does not ask for the relay topic', '중계 토픽 존재' in rows, False)
-    check('LIMO1 reports that no relay is needed', rows['중계'], 'PASS')
-    check('the LIMO1 lidar shape passes against its own profile',
-          rows['라이다 형상 (LIMO1)'], 'PASS')
-
-    rows = {r[0]: r[1] for r in hc.verdict_rows(env, seen, rates, status, one, 10.0,
-                                                'LIMO1', scan, 0)}
-    check('nobody subscribing to /cmd_vel is a FAIL', rows['/cmd_vel 수신자'], 'FAIL')
-
-    pro_scan = {'beams': 249, 'angle_min': -1.9199, 'angle_max': 1.9083,
-                'angle_increment': 0.015438, 'range_min': 0.01, 'range_max': 64.0}
-    rows = {r[0]: r[1] for r in hc.verdict_rows(env, seen, rates, status, one, 10.0,
-                                                'LIMO1', pro_scan, 1)}
-    check('a PRO lidar on a LIMO1 is a WARN, not a silent pass',
-          rows['라이다 형상 (LIMO1)'], 'WARN')
-
-    pro = want_for('robot.yaml', True)
-    rows = {r[0]: r[1] for r in hc.verdict_rows(
-        env, ['/scan', '/odom'], {'/scan': 10.0, '/odom': 50.0, '/imu': 100.0},
-        status, pro, 10.0, 'PRO', pro_scan, 1)}
-    check('a missing relay topic on PRO is a FAIL', rows['중계 토픽 존재'], 'FAIL')
+        exp = cfg['lidar']
+        hz = float(exp['rate_hz'])
+        check('%s own lidar passes its own profile' % model,
+              rn.lidar_mismatch(exp['beams'], exp['angle_min_rad'], hz, exp), [])
+        check('%s a different beam count is reported' % model,
+              len(rn.lidar_mismatch(exp['beams'] + 60, exp['angle_min_rad'], hz, exp)), 1)
+        check('%s a different field of view is reported' % model,
+              len(rn.lidar_mismatch(exp['beams'], exp['angle_min_rad'] + 0.35, hz, exp)), 1)
+        check('%s a slow scan is reported' % model,
+              len(rn.lidar_mismatch(exp['beams'], exp['angle_min_rad'], hz * 0.5, exp)), 1)
+        check('%s two beams of jitter are tolerated' % model,
+              rn.lidar_mismatch(exp['beams'] + 2, exp['angle_min_rad'], hz, exp), [])
+        check('%s expects control_mode 1' % model,
+              cfg['limo_status']['command_control_mode'], 1)
+        check('%s expects Ackermann motion_mode 1' % model,
+              cfg['limo_status']['ackermann_motion_mode'], 1)
+    pro = yaml.safe_load(open(os.path.join(REAL, 'config', 'robot.yaml')))['lidar']
+    one = yaml.safe_load(open(os.path.join(REAL, 'config',
+                                           'default_LIMO1.yaml')))['lidar']
+    check('a PRO lidar on a LIMO1 does not pass silently',
+          len(rn.lidar_mismatch(pro['beams'], pro['angle_min_rad'],
+                                pro['rate_hz'], one)) >= 2, True)
+    check('and a LIMO1 lidar on a PRO does not either',
+          len(rn.lidar_mismatch(one['beams'], one['angle_min_rad'],
+                                one['rate_hz'], pro)) >= 2, True)
 
 
 def main():
@@ -257,7 +251,7 @@ def main():
                t_6_bringup_picks_the_driver_launch_by_model,
                t_7_the_sim_lidar_profile_matches_the_config,
                t_8_the_limo1_profile_degrades_a_gazebo_scan,
-               t_9_the_handover_check_knows_what_each_car_should_look_like):
+               t_9_the_race_node_checks_the_car_itself):
         print('')
         print('--- %s ---' % fn.__name__)
         fn()

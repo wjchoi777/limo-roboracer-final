@@ -54,7 +54,7 @@ CSV_COLS = ['t', 'lap', 'mode', 'state', 'map_x', 'map_y', 'map_yaw', 'tf_age',
             'gt_x', 'gt_y', 'gt_yaw', 'loc_err_m', 'loc_err_yaw',
             'align_dx', 'align_dy', 'align_dyaw', 'align_q', 'yaw_sigma',
             'detect_range', 'n_tracks', 'n_static', 'n_dynamic', 'obs_clear',
-            'wall_clear', 'dyn_action', 'dyn_clear', 'stuck_state', 'progress_m',
+            'wall_clear', 'dyn_action', 'dyn_clear', 'progress_m',
             'scan_ms', 'plan_ms', 'loop_dt', 'idx_jump',
             'plan_age', 'rtf', 'amcl_ms', 'scan_valid_frac', 'scan_below_min',
             'scan_near_m', 'body_wall_clr', 'relax_stage', 'stop_reasons']
@@ -152,58 +152,20 @@ def scan_to_map(lx, ly, lyaw, angles, ranges):
     return lx + ranges * np.cos(a), ly + ranges * np.sin(a)
 
 
-def reverse_steer(obstacle_side, rev_kappa):
-    kappa = rev_kappa if obstacle_side > 0.0 else -rev_kappa
-    curv = 'left' if kappa > 0.0 else 'right'
-    yaw = 'right' if kappa > 0.0 else 'left'
-    return kappa, curv, yaw
-
-
-LATENCY_GATE_S = 0.15
-LATENCY_LOOKAHEAD_GAIN = 0.55
-LATENCY_VERIFIED_MAX_S = 0.25
-
-
-def latency_lookahead_gain(gain, latency_s):
-    if latency_s is None or latency_s <= LATENCY_GATE_S:
-        return gain
-    return max(gain, LATENCY_LOOKAHEAD_GAIN)
-
-
-def control_config(ctl, latency_s):
-    out = dict(ctl)
-    out['lookahead_gain'] = latency_lookahead_gain(
-        float(out.get('lookahead_gain', 0.30)), latency_s)
+def lidar_mismatch(beams, angle_min, hz, exp):
+    out = []
+    if not exp:
+        return out
+    want_beams = int(exp.get('beams', 0))
+    if want_beams and abs(int(beams) - want_beams) > 2:
+        out.append('beams %d (expected %d)' % (int(beams), want_beams))
+    want_min = exp.get('angle_min_rad')
+    if want_min is not None and abs(float(angle_min) - float(want_min)) > 0.05:
+        out.append('angle_min %.4f (expected %.4f)' % (float(angle_min), float(want_min)))
+    want_hz = float(exp.get('rate_hz', 0.0))
+    if want_hz > 0.0 and hz and abs(float(hz) - want_hz) > 0.25 * want_hz:
+        out.append('%.1f Hz (expected %.1f Hz)' % (float(hz), want_hz))
     return out
-
-
-def reverse_allowed(mode, cli_flag):
-    if not cli_flag:
-        return False
-    return mode in ('q1', 'q2', 'q3')
-
-
-def reverse_gate(forward_exhausted, escape_impossible, standstill_s, threshold_s,
-                 used_m, budget_m):
-    why = []
-    if not forward_exhausted:
-        why.append('forward recovery not exhausted')
-    if not escape_impossible:
-        why.append('a forward escape still looks possible')
-    if standstill_s < threshold_s:
-        why.append('standstill %.1f s is under the %.1f s threshold'
-                   % (standstill_s, threshold_s))
-    if used_m >= budget_m:
-        why.append('reverse budget %.2f m is spent' % budget_m)
-    return (not why), '; '.join(why)
-
-
-def reverse_distance(rear_clear, stop_dist, step_cap, used_m, budget_m):
-    usable = rear_clear - stop_dist
-    if usable <= 0.0:
-        return 0.0
-    left = max(0.0, budget_m - used_m)
-    return max(0.0, min(usable, step_cap, left))
 
 
 def integrate_arc(x, y, yaw, distance, kappa):
@@ -506,15 +468,10 @@ class RaceNodeReal(Node):
         topics = cfg.get('topics', {})
         rc = cfg.get('race', {})
         ctl = rc.get('control', {})
-        self.cmd_latency_s = max(0.0, float(ctl.get('cmd_latency_s', 0.0)))
-        self.ld_gain_config = float(ctl.get('lookahead_gain', 0.30))
-        ctl = control_config(ctl, self.cmd_latency_s)
         tfc = rc.get('tf', {})
         self.ocfg = rc.get('obstacles', {})
         self.sck = rc.get('selfcheck', {})
         mode = rc.get('modes', {}).get(args.mode, {})
-        self.allow_reverse = reverse_allowed(args.mode,
-                                            bool(getattr(args, 'allow_reverse', False)))
 
         self.body_half = float(cfg.get('body', {}).get('half_width_plan_m', 0.155))
         self.speed_cap = getattr(args, 'speed_cap', None)
@@ -523,16 +480,6 @@ class RaceNodeReal(Node):
         self.rate_hz = float(ctl.get('rate_hz', 30.0))
         self.ld_base = float(ctl.get('lookahead_base', 0.20))
         self.ld_gain = float(ctl.get('lookahead_gain', 0.30))
-        if self.ld_gain > self.ld_gain_config:
-            print('command latency %.3f s is set: lookahead gain %.2f -> %.2f '
-                  '(lookahead %.2f m at %.2f m/s)'
-                  % (self.cmd_latency_s, self.ld_gain_config, self.ld_gain,
-                     self.ld_base + self.ld_gain * self.speed_max, self.speed_max),
-                  flush=True)
-            if self.cmd_latency_s > LATENCY_VERIFIED_MAX_S:
-                print('WARNING: %.3f s is past the verified %.2f s; lower '
-                      'limits.speed_max_mps as well'
-                      % (self.cmd_latency_s, LATENCY_VERIFIED_MAX_S), flush=True)
         self.kappa_max = float(ctl.get('kappa_max', 2.0))
         self.kappa_rate = float(ctl.get('kappa_rate_limit', 5.0))
         self.lat_i_gain = float(ctl.get('lat_i_gain', 0.08))
@@ -631,22 +578,14 @@ class RaceNodeReal(Node):
         self.vehicle_hold_range_m = float(_tr.get('vehicle_hold_range_m', 1.5))
         self.vehicle_hold_events = 0
         self._veh_hold_log = 0.0
-        self.planner_kind = str(getattr(args, 'planner', None)
-                                or mode.get('planner')
-                                or o2.get('planner', 'offset'))
+        self.planner_kind = 'frenet'
         body_shape = {'length': self.body_len, 'width': self.body_wid}
-        if self.planner_kind == 'offset':
-            self.planner = ob.AvoidPlanner(self.field, bundle, o2.get('plan', {}), body_shape)
-        elif self.planner_kind == 'frenet':
-            fcfg = dict(o2.get('frenet', {}))
-            fcfg.setdefault('kappa_max', ctl.get('kappa_max', 2.0))
-            fcfg.setdefault('a_lat_max', self.a_lat_mode)
-            fcfg.setdefault('a_long_max', cfg.get('limits', {}).get('a_long_max', 0.6))
-            self.planner = fp.FrenetPlanner(self.field, bundle, fcfg, body_shape,
-                                            plan_cfg=o2.get('plan', {}))
-        else:
-            raise SystemExit('race.obs2.planner must be offset or frenet, not %r'
-                             % self.planner_kind)
+        fcfg = dict(o2.get('frenet', {}))
+        fcfg.setdefault('kappa_max', ctl.get('kappa_max', 2.0))
+        fcfg.setdefault('a_lat_max', self.a_lat_mode)
+        fcfg.setdefault('a_long_max', cfg.get('limits', {}).get('a_long_max', 0.6))
+        self.planner = fp.FrenetPlanner(self.field, bundle, fcfg, body_shape,
+                                        plan_cfg=o2.get('plan', {}))
         rcfg = o2.get('rollout', {})
         self.rollout_enable = bool(rcfg.get('enable', True))
         ctl_roll = dict(ctl)
@@ -700,10 +639,8 @@ class RaceNodeReal(Node):
         self.last_trusted_pose = None
         self.rejoin_block_s = float(rj.get('block_handover_s', 1.5))
         self.rejoin_handovers = 0
-        self.force_stuck = False
         self.rejoin_events = []
         self.rejoin_target = None
-        self.reverse_events = []
         self.detect_first = []
         self.detect_confirm = []
         self.detect_pairs = []
@@ -802,42 +739,7 @@ class RaceNodeReal(Node):
         self.n_static = 0
         self.n_dynamic = 0
 
-        st = o2.get('stuck', {})
-        self.stuck_enable = bool(st.get('enable', True))
-        self.stuck_eps = float(st.get('progress_eps_m', 0.05))
-        self.stuck_trigger = float(st.get('trigger_s', 3.0))
-        self.stuck_rev_m = float(st.get('reverse_m', 0.4))
-        self.stuck_rev_v = float(st.get('reverse_speed_mps', 0.25))
-        self.stuck_rev_k = float(st.get('reverse_kappa', 1.2))
-        self.stuck_rear_min = float(st.get('rear_clear_min_m', 0.35))
-        self.stuck_max = int(st.get('max_attempts', 3))
-        self.reverse_budget_m = float(st.get('reverse_budget_m', 0.6))
-        self.reverse_step_cap_m = float(st.get('reverse_step_cap_m', 0.3))
-        self.reverse_standstill_s = float(st.get('reverse_standstill_s', 2.5))
-        self.reverse_stop_dist_m = float(st.get('reverse_stop_dist_m', 0.10))
-        self.escape_probe_m = float(st.get('escape_probe_m', 0.8))
-        self.escape_margin_m = float(st.get('escape_margin_m', 0.02))
-        self.escape_samples = int(st.get('escape_samples', 9))
-        self.reverse_target_m = 0.0
-        self.reverse_aborts = 0
-        self.no_escape_events = 0
-        self.reverse_used_m = 0.0
-        self.cycle_count = 0
-        self.stuck_hard_limit = float(st.get('hard_stop_limit_s', 4.5))
-        self.stuck_state = 'idle'
-        self.pose_hist = []
-        self.trail = []
-        self.trail_step = float(st.get('trail_step_m', 0.05))
-        self.trail_max = int(st.get('trail_points', 120))
-        self.stuck_attempts = 0
-        self.forward_blocked_since = None
-        self.stuck_since = None
-        self.stuck_from = None
-        self.stuck_dir = 1.0
-        self.stuck_kappa_cmd = 0.0
-        self.stuck_steer_label = 'right'
-        self.stuck_yaw_label = 'left'
-        self.stuck_events = []
+        self.standstill_log_s = float(self.sck.get('standstill_log_s', 4.5))
         self.path_progress_m = 0.0
         self.last_prog_idx = None
         self.last_prog_t = None
@@ -1578,6 +1480,14 @@ class RaceNodeReal(Node):
                 notes.append('WARNING motion_mode=%s not checked (--manual-mode-confirmed)' % mm)
             else:
                 fails.append('motion_mode=%s, Ackermann is %s' % (mm, want_mode))
+            cm = getattr(self.status, 'control_mode', None)
+            want_cm = int(self.cfg.get('limo_status', {}).get('command_control_mode', 1))
+            if cm == want_cm:
+                notes.append('control_mode=%s (commands accepted)' % cm)
+            else:
+                fails.append('control_mode=%s, not %s: the driver ignores our commands. '
+                             '다음 행동: 리모컨을 끄고 bringup 을 다시 띄운다'
+                             % (cm, want_cm))
             bv = getattr(self.status, 'battery_voltage', None)
             bmin = float(self.sck.get('battery_min_v', 10.0))
             if bv is not None:
@@ -1588,6 +1498,31 @@ class RaceNodeReal(Node):
             ec = getattr(self.status, 'error_code', None)
             if ec:
                 fails.append('limo_status error_code=%s' % ec)
+        cmd_topic = self.cfg.get('topics', {}).get('cmd_vel', '/cmd_vel')
+        try:
+            n_sub = int(self.count_subscribers(cmd_topic))
+        except Exception:
+            n_sub = -1
+        if self.session.sim:
+            notes.append('sim: %s listener count not checked' % cmd_topic)
+        elif n_sub >= 1:
+            notes.append('%s has %d listener(s)' % (cmd_topic, n_sub))
+        else:
+            relay = bool((self.cfg.get('bridge') or {}).get('enable', True))
+            fails.append('nothing subscribes to %s, so no command reaches the wheels. '
+                         '다음 행동: bringup 이 떠 있는지 본다(%s)'
+                         % (cmd_topic, '중계 노드 twist_to_ack' if relay
+                            else 'limo_base 드라이버'))
+        exp = self.cfg.get('lidar') or {}
+        if self.scan is not None and exp:
+            bad = lidar_mismatch(len(self.scan.ranges), self.scan.angle_min, hz, exp)
+            if bad:
+                notes.append('WARNING the lidar does not match the %s profile: %s. '
+                             '다음 행동: 받은 차의 기종이 맞는지 보고 NOTES 에 적는다'
+                             % (self.session.model, ', '.join(bad)))
+            else:
+                notes.append('lidar matches the %s profile in the config'
+                             % self.session.model)
         cov = self.localization_cov()
         if cov is not None:
             cxy = float(self.sck.get('cov_xy_max', 0.25))
@@ -2021,11 +1956,6 @@ class RaceNodeReal(Node):
                     self.halt()
                     return
 
-        if not self.trail or math.hypot(pose[0] - self.trail[-1][0],
-                                        pose[1] - self.trail[-1][1]) >= self.trail_step:
-            self.trail.append((pose[0], pose[1]))
-            if len(self.trail) > self.trail_max:
-                self.trail.pop(0)
         if self.last_prog_idx is not None:
             step = (idx - self.last_prog_idx) % self.n_path
             if step > self.n_path // 2:
@@ -2042,11 +1972,6 @@ class RaceNodeReal(Node):
                                      else max(0., now - snap.scan_t))
         self.plan_age_now = plan_age_of(snap, now)
         scan_age = None if self.last_scan_t is None else now - self.last_scan_t
-        if self.stuck_tick(now, pose, snap, scan_age):
-            self.lat_i = 0.0
-            self.record(pose, age, 0.0, 0.0, self.kappa_prev, self.stuck_v_cmd)
-            self.check_stall(now, self.stuck_v_cmd)
-            return
 
         nrm = self.path_normals[idx]
         lat_err = float((pose[0] - self.path_xy[idx, 0]) * nrm[0] +
@@ -2435,11 +2360,6 @@ class RaceNodeReal(Node):
             if (tgt is None and not nominal_blocked
                     and now - self.rejoin_blocked_since
                     > getattr(self, 'rejoin_handover_s', 3.0)):
-                # The plan is open at this very tick, so driving it beats both
-                # standing still and reversing. Measured: with --allow-reverse the
-                # reverse is withheld by its own gates ("a forward escape still
-                # looks possible", standstill under 2.5 s) and this hand-back never
-                # ran, so the car stood until the stall timer.
                 self.log('rejoin found no target for %.1f s while the plan is clear '
                          '(lateral error %.3f m): handing back to path following'
                          % (now - self.rejoin_blocked_since, lat_err))
@@ -2452,314 +2372,14 @@ class RaceNodeReal(Node):
                 self.rejoin_giveups = getattr(self, 'rejoin_giveups', 0) + 1
                 self.lat_i = 0.0
                 return None
-            if self.allow_reverse:
-                self.log('REJOIN: forward recovery blocked for %.1f s (%s), handing over '
-                         'to the reverse recovery'
-                         % (now - self.rejoin_blocked_since,
-                            'no reachable target' if tgt is None else 'no measured motion'))
-                self.rejoin_events.append({'t': self.run_time(),
-                                           'event': 'handover_to_reverse',
-                                           'lat_err': lat_err})
-                self.rejoin_blocked_since = None
-                self.rejoin_handovers += 1
-                self.force_stuck = True
-            elif now - getattr(self, '_norev_warn', 0.0) > 5.0:
+            if now - getattr(self, '_norev_warn', 0.0) > 5.0:
                 self._norev_warn = now
-                self.log('REJOIN: forward recovery blocked for %.1f s and allow_reverse is '
-                         'false for mode %s, holding'
-                         % (now - self.rejoin_blocked_since, self.args.mode))
+                self.log('REJOIN: forward recovery blocked for %.1f s, holding'
+                         % (now - self.rejoin_blocked_since))
         if tgt is None:
             return {'reachable': False}
         i, d, kn = tgt
         return {'reachable': True, 'idx': i, 'dist': d, 'kappa': kn}
-
-    def stuck_tick(self, now, pose, snap, scan_age):
-        self.stuck_v_cmd = 0.0
-        if not self.stuck_enable:
-            return False
-        if not self.allow_reverse:
-            if self.stop_run_start is None or now - self.stop_run_start < self.reverse_standstill_s:
-                return False
-            if now - getattr(self, '_norev_log', 0.0) > 5.0:
-                self._norev_log = now
-                esc = self.forward_escape_clear(pose, self.rejoin_obs_pts)
-                if esc is not None and esc < self.escape_margin_m:
-                    self.no_escape_events += 1
-                    self.log('no progress, reverse disabled for mode %s, and no forward '
-                             'arc clears %.3f m (best %.3f m): holding stopped'
-                             % (self.args.mode, self.escape_margin_m, esc))
-                else:
-                    self.log('no progress but reverse is disabled for mode %s, forward '
-                             'recovery only (best forward arc %s m)'
-                             % (self.args.mode,
-                                'unknown' if esc is None else '%.3f' % esc))
-            return False
-        if self.stuck_state == 'reversing':
-            moved = abs(self.path_progress_m - self.stuck_from[0])
-            back = math.hypot(pose[0] - self.stuck_from[1], pose[1] - self.stuck_from[2])
-            abort = None
-            left = max(0.0, self.reverse_target_m - back)
-            swept = self.rear_swept_clear(pose, left + self.reverse_stop_dist_m,
-                                          self.rejoin_obs_pts)
-            if swept is not None and swept < self.escape_margin_m:
-                abort = 'rear swept footprint down to %.3f m' % swept
-            if self.plan_age_now is None or self.plan_age_now > self.plan_stop_after:
-                abort = 'missing or stale plan'
-            if scan_age is None or scan_age > self.scan_stop_after:
-                abort = 'missing or stale scan'
-            if snap is not None and snap.dyn.get('action', 'none') == 'stop':
-                abort = 'dynamic obstacle requires a stop'
-            if abort is not None:
-                self.stuck_state = 'idle'
-                self.stuck_since = None
-                self.reverse_used_m += back
-                self.reverse_aborts += 1
-                self.halt()
-                self.log('REVERSE ABORTED after %.2f m: %s' % (back, abort))
-                self.stuck_events.append({'t': self.run_time(),
-                                          'event': 'reverse_abort',
-                                          'distance_m': back, 'reason': abort})
-                self.stuck_v_cmd = 0.0
-                self.stop_reasons = ['reverse_abort: ' + abort]
-                return True
-            if back >= self.reverse_target_m or now - self.stuck_since > 3.0:
-                self.stuck_state = 'idle'
-                self.stuck_since = None
-                self.last_prog_t = now
-                self.pose_hist = []
-                self.kappa_prev = 0.0
-                self.lat_i = 0.0
-                self.reverse_used_m += back
-                self.log('reverse finished after %.2f m, re-planning and restarting '
-                         '(%.2f m of the %.2f m budget used)'
-                         % (back, self.reverse_used_m, self.reverse_budget_m))
-                self.stuck_events.append({'t': self.run_time(), 'event': 'reverse_done',
-                                          'distance_m': back,
-                                          'attempt': self.stuck_attempts})
-                self.halt()
-                return True
-            self.publish_cmd(-self.stuck_rev_v, self.stuck_kappa_cmd)
-            self.state = 'recover'
-            self.stuck_v_cmd = -self.stuck_rev_v
-            return True
-        self.pose_hist.append((now, pose[0], pose[1]))
-        keep_from = now - self.stuck_trigger * 2.0
-        while len(self.pose_hist) > 2 and self.pose_hist[0][0] < keep_from:
-            self.pose_hist.pop(0)
-        oldest = None
-        for e in self.pose_hist:
-            if now - e[0] >= self.stuck_trigger:
-                oldest = e
-            else:
-                break
-        forced = self.force_stuck
-        if self.plan_age_now is None or self.plan_age_now > self.plan_stop_after or \
-                scan_age is None or scan_age > self.scan_stop_after:
-            return False
-        if oldest is None and not forced:
-            return False
-        held = self.stuck_trigger if oldest is None else (now - oldest[0])
-        pose_moved = (oldest is not None and
-                      math.hypot(pose[0] - oldest[1], pose[1] - oldest[2]) > self.stuck_eps)
-        odom_moving = abs(self.v_meas) > self.motion_speed_eps
-        if not forced and pose_moved and odom_moving:
-            self.forward_blocked_since = None
-            return False
-        if self.forward_blocked_since is None:
-            self.forward_blocked_since = now
-
-        self.force_stuck = False
-        if self.reverse_used_m >= self.reverse_budget_m:
-            if now - getattr(self, '_stuck_warn', 0.0) > 5.0:
-                self._stuck_warn = now
-                self.log('STUCK: no progress for %.1f s but the %.2f m reverse budget is '
-                         'spent (%.2f m used), forward recovery only'
-                         % (held, self.reverse_budget_m, self.reverse_used_m))
-            return False
-        if self.stuck_attempts >= self.stuck_max:
-            self.cycle_count += 1
-            self.stuck_attempts = 0
-            self.rejoin_armed = True
-            self.rejoin_state = 'off'
-            self.rejoin_blocked_since = None
-            self.log('STUCK: %d attempts used, starting recovery cycle %d (replan with '
-                     'relaxed margins, forward retry, then reverse; %.2f m of the %.2f m '
-                     'reverse budget used)'
-                     % (self.stuck_max, self.cycle_count, self.reverse_used_m,
-                        self.reverse_budget_m))
-        rear = self.rear_clearance(pose)
-        if rear < self.stuck_rear_min:
-            if now - getattr(self, '_stuck_warn', 0.0) > 5.0:
-                self._stuck_warn = now
-                self.log('STUCK: no progress for %.1f s but only %.2f m behind the car '
-                         '(from the %s), under the %.2f m needed to reverse'
-                         % (held, rear, getattr(self, 'rear_source', 'map'),
-                            self.stuck_rear_min))
-            return False
-        esc = self.forward_escape_clear(pose, self.rejoin_obs_pts)
-        escape_impossible = (esc is not None and esc < self.escape_margin_m)
-        stand_s = 0.0 if self.stop_run_start is None else (now - self.stop_run_start)
-        fire, why = reverse_gate(
-            forward_exhausted=(forced or now - self.forward_blocked_since >= self.rejoin_block_s),
-            escape_impossible=escape_impossible, standstill_s=stand_s,
-            threshold_s=self.reverse_standstill_s,
-            used_m=self.reverse_used_m, budget_m=self.reverse_budget_m)
-        if not fire:
-            if now - getattr(self, '_gate_log', 0.0) > 5.0:
-                self._gate_log = now
-                self.log('STUCK: reverse withheld (%s); best forward arc %s m'
-                         % (why, 'unknown' if esc is None else '%.3f' % esc))
-            return False
-        step = reverse_distance(rear, self.reverse_stop_dist_m,
-                                self.reverse_step_cap_m, self.reverse_used_m,
-                                self.reverse_budget_m)
-        if step <= 1e-3:
-            if now - getattr(self, '_gate_log', 0.0) > 5.0:
-                self._gate_log = now
-                self.log('STUCK: reverse withheld, %.2f m behind leaves nothing after '
-                         'the %.2f m stopping distance'
-                         % (rear, self.reverse_stop_dist_m))
-            return False
-        if self.rear_swept_clear(pose, step + self.reverse_stop_dist_m,
-                                 self.rejoin_obs_pts) < self.escape_margin_m:
-            return False
-        self.reverse_target_m = step
-        self.forward_blocked_since = None
-        self.stuck_attempts += 1
-        self.pose_hist = []
-        self.motion_hist = []
-        self.rejoin_state = 'off'
-        self.rejoin_blocked_since = None
-        _side = self.obstacle_side(pose)
-        self.stuck_kappa_cmd, self.stuck_steer_label, self.stuck_yaw_label = \
-            reverse_steer(_side, self.stuck_rev_k)
-        self.stuck_dir = -1.0 if _side > 0 else 1.0
-        self.stuck_state = 'reversing'
-        self.stuck_since = now
-        self.stuck_from = (self.path_progress_m, pose[0], pose[1])
-        self.log('REVERSE FIRED at %.1f s: standstill %.1f s, no forward arc clears '
-                 '%.3f m (best %s m), %.2f m clear behind from the %s, reversing %.2f m '
-                 'at %.2f m/s, commanded curvature %+.2f (%s by the curvature sign, '
-                 'nose swings %s while reversing) (attempt %d/%d, '
-                 '%.2f of %.2f m budget)'
-                 % (self.run_time(), stand_s, self.escape_margin_m,
-                    'unknown' if esc is None else '%.3f' % esc, rear,
-                    getattr(self, 'rear_source', 'map'), step, self.stuck_rev_v,
-                    self.stuck_kappa_cmd, self.stuck_steer_label,
-                    self.stuck_yaw_label, self.stuck_attempts,
-                    self.stuck_max, self.reverse_used_m, self.reverse_budget_m))
-        self.stuck_events.append({'t': self.run_time(), 'event': 'reverse_start',
-                                  'held_s': held, 'attempt': self.stuck_attempts,
-                                  'rear_clear_m': rear,
-                                  'source': getattr(self, 'rear_source', 'map')})
-        self.reverse_events.append({'t': self.run_time(), 'rear_clear_m': rear,
-                                    'standstill_s': stand_s,
-                                    'best_forward_arc_m': esc,
-                                    'target_m': step,
-                                    'source': getattr(self, 'rear_source', 'map'),
-                                    'obs_clear_at_start': None if not math.isfinite(
-                                        self.obs_clear_now) else self.obs_clear_now})
-        self.halt()
-        return True
-
-    def forward_escape_clear(self, pose, obs_pts):
-        if self.checker is None or pose is None:
-            return None
-        ks = np.linspace(-self.kappa_max, self.kappa_max,
-                         max(3, self.escape_samples))
-        best = -1.0
-        for k in ks:
-            traj = []
-            x, y, yaw = pose[0], pose[1], pose[2]
-            n = 12
-            ds = self.escape_probe_m / n
-            for j in range(n):
-                yaw = rl.wrap(yaw + float(k) * ds)
-                x += math.cos(yaw) * ds
-                y += math.sin(yaw) * ds
-                traj.append(((j + 1) * ds / self.rejoin_speed, x, y, yaw))
-            try:
-                oc, wc = trajectory_clearances(
-                    self.checker, traj, obs_pts, self.recovery_dynamic,
-                    max(self.plan_age_now or 0.0, 0.0))
-            except Exception:
-                return None
-            score = min(oc if math.isfinite(oc) else 9.9, wc)
-            if score > best:
-                best = score
-        return best
-
-    def rear_swept_clear(self, pose, dist, obs_pts):
-        if self.checker is None or pose is None:
-            return -1.0
-        traj = [(0.0, *pose)]
-        n = max(8, int(math.ceil(dist / 0.02)))
-        ds = max(dist, 1e-3) / n
-        x, y, yaw = pose
-        kappa = self.stuck_kappa_cmd
-        if self.stuck_state != 'reversing':
-            kappa = reverse_steer(self.obstacle_side(pose), self.stuck_rev_k)[0]
-        for j in range(n):
-            x, y, yaw = integrate_arc(x, y, yaw, -ds, kappa)
-            traj.append(((j + 1) * ds / self.stuck_rev_v, x, y, yaw))
-        try:
-            oc, wc = trajectory_clearances(
-                self.checker, traj, obs_pts, self.recovery_dynamic,
-                max(self.plan_age_now or 0.0, 0.0))
-        except Exception:
-            return -1.0
-        return min(oc, wc)
-
-    def rear_clearance(self, pose):
-        if self.scan is not None:
-            msg = self.scan
-            r = np.asarray(msg.ranges, dtype=np.float64)
-            ang = msg.angle_min + np.arange(len(r)) * msg.angle_increment
-            back = np.abs(np.abs(ang) - math.pi) < math.radians(35.0)
-            ok = back & np.isfinite(r) & (r > msg.range_min)
-            if np.any(ok):
-                self.rear_source = 'scan'
-                return float(r[ok].min()) - 0.5 * self.body_len
-        trail_d = self.trail_behind(pose)
-        c, sn = math.cos(pose[2]), math.sin(pose[2])
-        d = 0.0
-        while d < 1.2:
-            d += 0.05
-            if not self.field.is_free(pose[0] - c * d, pose[1] - sn * d):
-                break
-        map_d = max(d - 0.5 * self.body_len, 0.0)
-        if trail_d is not None and trail_d > map_d:
-            self.rear_source = 'trail'
-            return trail_d
-        self.rear_source = 'map'
-        return map_d
-
-    def trail_behind(self, pose):
-        if len(self.trail) < 3:
-            return None
-        c, sn = math.cos(pose[2]), math.sin(pose[2])
-        best = None
-        for (x, y) in reversed(self.trail):
-            dx, dy = x - pose[0], y - pose[1]
-            along = dx * c + dy * sn
-            lat = -dx * sn + dy * c
-            if along < -0.02 and abs(lat) < 0.5 * self.body_wid + 0.15:
-                best = -along
-            elif best is not None and along > 0.05:
-                break
-        return best
-
-    def obstacle_side(self, pose):
-        best = 0.0
-        bd = 1e9
-        for t in self.tracker.static_points(time.time()):
-            d = math.hypot(t.x[0] - pose[0], t.x[1] - pose[1])
-            if d < bd:
-                bd = d
-                nrm = self.path_normals[self.nearest_idx]
-                best = ((t.x[0] - self.path_xy[self.nearest_idx, 0]) * nrm[0] +
-                        (t.x[1] - self.path_xy[self.nearest_idx, 1]) * nrm[1])
-        return best
 
     def settle_pending(self, now):
         if not hasattr(self, '_settle_t0'):
@@ -2794,12 +2414,11 @@ class RaceNodeReal(Node):
             if self.stop_run_start is None:
                 self.stop_run_start = now
             self.max_stop_s = max(self.max_stop_s, now - self.stop_run_start)
-            if (now - self.stop_run_start) > self.stuck_hard_limit and \
-                    self.stuck_state != 'reversing' and \
+            if (now - self.stop_run_start) > self.standstill_log_s and \
                     now - getattr(self, '_hard_log', 0.0) > 5.0:
                 self._hard_log = now
                 self.log('standstill has lasted %.1f s, past the %.1f s supervisor limit'
-                         % (now - self.stop_run_start, self.stuck_hard_limit))
+                         % (now - self.stop_run_start, self.standstill_log_s))
         if moving:
             self.stopped_since = None
         elif self.stopped_since is None:
@@ -2870,7 +2489,6 @@ class RaceNodeReal(Node):
             'dyn_action': self.dyn.get('action', 'none'),
             'dyn_clear': None if not math.isfinite(self.dyn.get('min_clear', float('inf')))
             else round(float(self.dyn['min_clear']), 4),
-            'stuck_state': self.stuck_state,
             'progress_m': round(float(self.path_progress_m), 3),
             'plan_age': None if self.plan_age_now is None
             else round(float(self.plan_age_now), 4),
@@ -2981,10 +2599,7 @@ def load_bundle(session, args):
 
 def main():
     ap = diaglib.base_parser('race on the map with lidar localization, no world file')
-    ap.add_argument('--mode', choices=['unified', 'q1', 'q2', 'q3', 'race'],
-                    default='unified')
-    ap.add_argument('--planner', choices=['offset', 'frenet'], default=None,
-                    help='override race.modes.<mode>.planner and race.obs2.planner')
+    ap.add_argument('--mode', choices=['unified'], default='unified')
     ap.add_argument('--map-name', default='track_real')
     ap.add_argument('--map-yaml', default=None)
     ap.add_argument('--path-npz', default=None)
@@ -2998,9 +2613,6 @@ def main():
                          'the wheels-off-the-ground steering check when /limo_status is not '
                          'published. Every other self check and runtime watchdog stays on')
     ap.add_argument('--no-avoid', action='store_true', help='disable obstacle avoidance')
-    ap.add_argument('--allow-reverse', action='store_true',
-                    help='permit the reverse recovery as a last resort in q1-q3; '
-                         'refused in the unified and race modes')
     ap.add_argument('--speed-cap', type=float, default=None,
                     help='lower the mode speed limit to this value in m/s for a staged '
                          'real-car speed-up; a value above the mode limit is refused')
@@ -3018,9 +2630,6 @@ def main():
     ap.add_argument('--threads', type=int, default=4,
                     help='executor threads (control, sensors and planning run separately)')
     args = ap.parse_args()
-    if args.allow_reverse and not reverse_allowed(args.mode, True):
-        ap.error('--allow-reverse is only supported in the legacy q1, q2 and q3 modes; '
-                 'the unified mode never reverses')
     if args.timeout is None:
         args.timeout = 900.0
     session = diaglib.Session(args, 'race_node_real --mode %s' % args.mode, drives=True)
@@ -3172,9 +2781,6 @@ def summarize(session, args, node):
         'body_footprint': {'length': node.body_len, 'width': node.body_wid,
                            'source': 'simulator model' if session.sim else 'real vehicle'},
         'max_stop_s': node.max_stop_s,
-        'stuck_attempts': node.stuck_attempts,
-        'stuck_events': node.stuck_events,
-        'allow_reverse': node.allow_reverse,
         'detect_first_m': node.detect_first,
         'detect_confirm_m': node.detect_confirm,
         'detect_pairs': node.detect_pairs,
@@ -3182,23 +2788,9 @@ def summarize(session, args, node):
         'scan_map_match_max_m': node.match_max,
         'kappa_gate_rejects': getattr(node.planner, 'kappa_reject', 0),
         'kappa_gate_enabled': bool(getattr(node.planner, 'kappa_gate', False)),
-        'cmd_latency_s': node.cmd_latency_s,
-        'lookahead_gain_effective': node.ld_gain,
-        'lookahead_gain_config': node.ld_gain_config,
+        'lookahead_gain': node.ld_gain,
         'lookahead_floor_enabled': bool(node.ld_floor_enable),
         'lookahead_floor_m': node.ld_floor,
-        'reverse_count': len(node.reverse_events),
-        'reverse_used_m': node.reverse_used_m,
-        'reverse_aborts': node.reverse_aborts,
-        'reverse_step_cap_m': node.reverse_step_cap_m,
-        'no_forward_escape_events': node.no_escape_events,
-        'allow_reverse_requested': bool(getattr(node.args, 'allow_reverse', False)),
-        'reverse_budget_m': node.reverse_budget_m,
-        'recovery_cycles': node.cycle_count,
-        'reverse_events': node.reverse_events,
-        'reverse_min_obs_clear_m': min(
-            [e['obs_clear_at_start'] for e in node.reverse_events
-             if e.get('obs_clear_at_start') is not None], default=None),
         'rejoin_events': node.rejoin_events,
         'rejoin_rejected_targets': node.rejoin_rejects_total,
         'rejoin_count': sum(1 for e in node.rejoin_events
@@ -3365,17 +2957,11 @@ def write_md(session, r):
                 f(math.degrees(al.get('yaw_sigma_mean') or 0.0), 2)))
     L.append('- tracks created: %s; ghost-driven avoidance events: %s'
              % (r.get('tracks_seen'), r.get('ghost_avoid_events')))
-    L.append('- longest standstill %s s, stuck recovery attempts %s'
-             % (f(r.get('max_stop_s'), 2), r.get('stuck_attempts')))
-    L.append('- rejoin recoveries: %s triggered, %s cleared, %s handed over to reverse; '
+    L.append('- longest standstill %s s' % f(r.get('max_stop_s'), 2))
+    L.append('- rejoin recoveries: %s triggered, %s cleared; '
              'departures past 0.6 m: %s'
              % (r.get('rejoin_count'), r.get('rejoin_cleared'),
-                r.get('rejoin_handovers'), r.get('depart_over_0_6_m')))
-    L.append('- reverse: allowed %s, %s manoeuvres, %s m of the %s m budget used, '
-             '%s recovery cycles, nearest obstacle at a reverse start %s m'
-             % (r.get('allow_reverse'), r.get('reverse_count'),
-                f(r.get('reverse_used_m'), 2), f(r.get('reverse_budget_m'), 2),
-                r.get('recovery_cycles'), f(r.get('reverse_min_obs_clear_m'), 3)))
+                r.get('depart_over_0_6_m')))
     rs = r.get('relax_stats') or {}
     if rs:
         L.append('- margin relaxation used: %s'
@@ -3398,9 +2984,6 @@ def write_md(session, r):
              'scan callback overruns %s'
              % (f(r.get('rtf_min'), 3), f(r.get('amcl_interval_ms_max'), 0),
                 r.get('scan_cb_overruns')))
-    if r.get('stuck_events'):
-        for e in r['stuck_events']:
-            L.append('  - %7.2f s  %s' % (e['t'], e))
     L.append('- /scan %s Hz, %s messages' % (f(r['scan_hz'], 1), r['scan_count']))
     L.append('- `%s` %s messages' % (r['odom_topic'], r['odom_count']))
     L.append('- /limo_status %s messages' % r['limo_status_count'])

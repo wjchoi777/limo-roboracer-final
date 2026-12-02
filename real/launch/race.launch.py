@@ -30,8 +30,7 @@ def setup(context, *a, **k):
                 '%s 없다: %s\n  다음 행동: 로봇 화면에서 매핑을 먼저 한다 — '
                 'ros2 launch real/launch/mapping.launch.py' % (what, os.path.join(mdir, need)))
 
-    stage = lo.light_stage(cfg)
-    run_cfg = lo.staged_config(repo, cfg, stage)
+    run_cfg = cfg
     logdir = lo.logdir(repo)
     amcl_json = os.path.join(logdir, 'launch_amcl.json')
 
@@ -52,8 +51,6 @@ def setup(context, *a, **k):
     amcl = ExecuteProcess(cmd=amcl_cmd, cwd=repo, output='screen', name='localization')
     race = ExecuteProcess(cmd=race_cmd, cwd=repo, output='screen', name='race')
     ops = ExecuteProcess(cmd=ops_cmd, cwd=repo, output='screen', name='ops')
-    sampler = ExecuteProcess(cmd=lo.sampler_cmd(repo, logdir, run_cfg),
-                             cwd=repo, output='screen', name='load')
     state = {'started': False}
 
     def on_amcl_io(event):
@@ -82,11 +79,9 @@ def setup(context, *a, **k):
         return [LogInfo(msg=lo.banner([
             '위치추정 OK — 주행 노드와 상태 출력을 시작한다.',
             '로그: %s' % logdir,
-            '설정: %s (light_stage %d)%s' % (run_cfg, stage,
-                                             ', 시험용 로그' if exam_log else ''),
-            '속도 상한: %s' % (speed_cap + ' m/s' if speed_cap else '설정값 1.0 m/s'),
-            '부하 기록: %s/load.csv (끝날 때 요약이 나온다)' % logdir])),
-            race, ops, sampler]
+            '설정: %s%s' % (run_cfg, ', 시험용 로그' if exam_log else ''),
+            '속도 상한: %s' % (speed_cap + ' m/s' if speed_cap else '설정값 1.0 m/s')])),
+            race, ops]
 
     def on_amcl_exit(event, context):
         if state['started']:
@@ -116,8 +111,8 @@ def setup(context, *a, **k):
         rc.HELP,
         '준비 완료 전에 친 go 는 기억해 두고 준비되면 출발한다.',
         '비상정지를 걸었으면 clear 로 해제한 뒤 go 를 다시 친다.',
-        '노트북 ssh 예비: ros2 topic pub --once /race/go std_msgs/msg/Bool "{data: true}"',
-        '                (estop 은 /race/estop true·false, 위치 재설정은 /race/repose true)'])),
+        '다른 탭 예비: ros2 topic pub --once /race/go std_msgs/msg/Bool "{data: true}"',
+        '              (estop 은 /race/estop true·false, 위치 재설정은 /race/repose true)'])),
         amcl,
         RegisterEventHandler(OnProcessIO(target_action=amcl, on_stdout=on_amcl_io)),
         RegisterEventHandler(OnProcessExit(target_action=amcl, on_exit=on_amcl_exit)),

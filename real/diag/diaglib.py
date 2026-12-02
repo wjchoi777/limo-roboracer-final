@@ -87,6 +87,23 @@ def validate_safety_keys(cfg):
     return (not problems), problems
 
 
+BOARD_FILES = ('/proc/device-tree/model',
+               '/sys/firmware/devicetree/base/model',
+               '/etc/nv_tegra_release')
+
+
+def board_string():
+    for path in BOARD_FILES:
+        try:
+            with open(path, 'rb') as fh:
+                raw = fh.read().decode('utf-8', 'replace').replace('\x00', '').strip()
+        except OSError:
+            continue
+        if raw:
+            return raw, path
+    return '', 'none of %s could be read' % ', '.join(BOARD_FILES)
+
+
 def detect_model(override=None):
     if override:
         if override not in KNOWN_MODELS:
@@ -99,18 +116,28 @@ def detect_model(override=None):
             raise ValueError('LIMO_MODEL=%r is not one of %s'
                              % (env, ', '.join(KNOWN_MODELS)))
         return env, 'environment LIMO_MODEL'
-    raw = 'unknown'
-    try:
-        with open('/proc/device-tree/model', 'rb') as fh:
-            raw = fh.read().decode('utf-8', 'replace').replace('\x00', '').strip()
-    except OSError:
-        pass
+    raw, where = board_string()
     low = raw.lower()
     if 'orin' in low:
         return 'PRO', raw
-    if 'nano' in low or 'jetson' in low:
+    if 'nano' in low or 'tegra' in low or 'jetson' in low:
         return 'LIMO1', raw
-    return 'SIM', raw
+    return 'SIM', raw or where
+
+
+def model_refusal(model, raw, sim):
+    if sim or model != 'SIM':
+        return None
+    return ('\n'.join([
+        '=' * 72,
+        '  REFUSING TO START: 기종을 판별할 수 없다.',
+        '  읽어 본 곳: %s' % ', '.join(BOARD_FILES),
+        '  읽은 값: %r' % raw,
+        '  이 상태로는 어느 차의 설정을 써야 하는지 알 수 없어 추측하지 않는다.',
+        '  다음 행동: 같은 명령에 --model PRO 또는 --model LIMO1 을 붙이거나,',
+        '            도커 명령에 -e LIMO_MODEL=PRO (또는 LIMO1) 을 준다.',
+        '  시뮬이면 --sim 을 붙인다.',
+        '=' * 72]))
 
 
 def interrupt_on_signals(signums=(signal.SIGINT, signal.SIGTERM)):
@@ -128,11 +155,17 @@ def hostname():
         return 'unknown-host'
 
 
+CONFIG_BY_MODEL = {'PRO': 'robot.yaml', 'LIMO1': 'default_LIMO1.yaml',
+                   'SIM': 'robot.yaml'}
+
+
+def config_for(model):
+    return os.path.join(CONFIG_DIR, CONFIG_BY_MODEL.get(model, 'robot.yaml'))
+
+
 def load_config(model, path=None):
     if path is None:
-        path = os.path.join(CONFIG_DIR, 'default_%s.yaml' % model)
-        if not os.path.exists(path):
-            path = os.path.join(CONFIG_DIR, 'default_PRO.yaml')
+        path = config_for(model)
     with open(path) as fh:
         return yaml.safe_load(fh), path
 
@@ -168,12 +201,9 @@ class Session:
         self.host = hostname()
         self.cfg, self.cfg_path = load_config(self.model, args.config)
         self.sim = bool(args.sim)
-        if drives and not self.sim and self.model == 'SIM':
-            raise SystemExit(
-                'model detection returned SIM on what is not a --sim run: the '
-                'device-tree was unreadable ("%s"). Pass --model PRO or set '
-                'LIMO_MODEL rather than driving on a fallback config.'
-                % self.model_raw)
+        refusal = model_refusal(self.model, self.model_raw, self.sim)
+        if refusal is not None:
+            raise SystemExit(refusal)
         ok, problems = validate_safety_keys(self.cfg)
         if not ok and drives:
             print('config %s failed validation:' % self.cfg_path)

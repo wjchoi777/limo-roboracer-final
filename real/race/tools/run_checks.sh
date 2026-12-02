@@ -11,13 +11,13 @@ set -u
 export ROS_DOMAIN_ID=219 ROS_LOCALHOST_ONLY=1
 export PYTHONPYCACHEPREFIX="$TASK_CHECK_LOG/pycache"
 cd "$TASK_REPO"
-for suite in test_safety test_obstacles test_review_regressions test_tracking_collision test_preflight_tools test_real_v2 test_planner_v1 test_dyn_v1 test_simple_ops test_latency_opt test_cpp_align test_console_v34 test_relocalize_v35 test_ack_bridge test_real_final3 test_real_lidar_sim test_limo1; do
+for suite in test_safety test_obstacles test_review_regressions test_tracking_collision test_preflight_tools test_real_v2 test_planner_v1 test_dyn_v1 test_simple_ops test_cpp_align test_console_v34 test_relocalize_v35 test_ack_bridge test_real_final3 test_real_lidar_sim test_limo1 test_mapping_launch; do
   "$TASK_PYTHON" "real/race/tests/$suite.py" > "$TASK_CHECK_LOG/$suite.log" 2>&1 || {
     cat "$TASK_CHECK_LOG/$suite.log"; exit 1;
   }
   echo "$suite: PASS"
 done
 "$TASK_PYTHON" -m compileall -q real/race real/diag real/launch
-bash -n docker/run_robot.sh real/race/tools/run_sim.sh real/race/tools/simctl.sh real/race/tools/run_checks.sh real/race/tools/overlay.sh real/race/tools/session.sh real/race/tools/test_session_detach.sh real/race/tools/push_robot_logs.sh real/diag/jetson_load.sh real/diag/cam_check.sh
+bash -n docker/run_robot.sh real/race/tools/run_sim.sh real/race/tools/simctl.sh real/race/tools/run_checks.sh real/race/tools/overlay.sh real/race/tools/sim_lock.sh real/race/cpp/build.sh
 git diff --check
 echo "checks passed; logs $TASK_CHECK_LOG"

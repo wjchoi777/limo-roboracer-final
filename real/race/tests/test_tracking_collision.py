@@ -18,36 +18,6 @@ def cluster(x, y=0.):
 
 
 class TrackingCollisionTests(unittest.TestCase):
-    def test_captured_follow_scene_keeps_a_smaller_feasible_offset_candidate(self):
-        with np.load(Path(__file__).parent / 'fixtures/follow_offset_search.npz') as data:
-            cfg=json.loads(str(data['cfg']))
-            path={k:data[k] for k in ('path_xy','path_normals','path_heading',
-                                     'path_ds','path_kappa','left_b','right_b')}
-            field=rl.WallField(data['field_free'],float(data['resolution']),data['origin'])
-            control=dict(cfg['race']['control'])
-            control['lookahead_min']=control['lookahead_min_m']
-            control['avoid_control']=cfg['race']['obs2']['avoid_control']
-            shape={'length':.37,'width':.31}
-            checker=ob.TrajectoryChecker(path,field,control,shape,cfg['race']['obs2']['rollout'])
-            plan_cfg=dict(cfg['race']['obs2']['plan'])
-            # Assert route discovery, independent of test-host scheduling speed.
-            plan_cfg.update(budget_ms=300.,relax_budget_ms=300.)
-            planner=ob.AvoidPlanner(field,path,plan_cfg,shape)
-            planner.attach_checker(checker)
-            idxs,off,cap,info=planner.plan(int(data['start_idx']),int(data['n_ahead']),
-                5,data['plan_obs'],data['prev_offset'],float(data['speed_max']),
-                pose=data['pose'],v=float(data['v']),kappa0=float(data['kappa0']),
-                prev_cap=data['prev_cap'],static_obs=data['obs'],
-                dynamic_obstacles=data['dynamic_objects'],
-                initial_lat_i=float(data['initial_lat_i']))
-            self.assertTrue(info)
-            self.assertTrue(all(i['feasible'] and i['rollout'] for i in info))
-            self.assertTrue(all(i['relax_stage']==0 for i in info))
-            self.assertGreater(float(cap.min()),0.)
-            self.assertLess(max(abs(i['offset']) for i in info),.6)
-            self.assertGreaterEqual(min(i['obs_clear'] for i in info),.2)
-            self.assertGreaterEqual(min(i['wall_clear'] for i in info),.05)
-
     def tracker(self):
         t = ob.Tracker({'confirm_hits': 1})
         t.step([cluster(1.)], 0.)

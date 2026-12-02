@@ -149,9 +149,7 @@ def main():
     print('  조작은 launch 터미널에 단어를 치고 Enter 한다', flush=True)
     print('  출발 go / 비상정지 stop / 해제 clear / 위치 재설정 pose', flush=True)
     print('  비상정지를 걸었으면 clear 로 해제한 뒤 go 를 다시 친다.', flush=True)
-    print('  노트북 ssh 예비: ros2 topic pub --once /race/go std_msgs/msg/Bool "{data: true}"',
-          flush=True)
-    print('                  /race/estop true·false, /race/repose true 도 그대로 받는다.',
+    print('  다른 탭 예비: /race/go, /race/estop, /race/repose 토픽도 그대로 받는다.',
           flush=True)
     print(bar, flush=True)
     rclpy.init(signal_handler_options=rclpy.signals.SignalHandlerOptions.NO)

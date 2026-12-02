@@ -70,7 +70,7 @@ def next_step(found):
                     '(the class file is share/robot_localization/params/limo_ekf.yaml)',
              'urdf': 'ros2 pkg prefix limo_description'}[kind]
     return ('%s: not found. next step: locate the class file (%s) and start this launch '
-            'with %s=<full path>, or use real/launch/bringup_switch.sh instead'
+            'with %s=<full path>'
             % (kind, where, env_key))
 
 

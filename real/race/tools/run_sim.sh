@@ -8,21 +8,15 @@ SIMCTL="${SIMCTL:-$HERE/simctl.sh}"
 TAG="${1:-}"; [ $# -gt 0 ] && shift
 [[ "$TAG" =~ ^[[:alnum:]_-]+$ ]] || { echo 'tag must contain only letters, digits, _ or -'; exit 2; }
 WORLD="${WORLD:-$WS/src/limo_ros2/limo_car/worlds/roboracer/ifac_roboracer.world}"
-LOC="${LOC:-amcl}"
-MOVER="${MOVER:-}"
 LOCK_WAIT="${LOCK_WAIT:-1800}"
 RACE_SCRIPT="${RACE_SCRIPT:-$RACE/race_node_real.py}"
-MOVER_SCRIPT="${MOVER_SCRIPT:-$RACE/sim_worlds/dynamic_obstacle.py}"
-MOVER_ARGS="${MOVER_ARGS:-}"
-MOVER_DURATION="${MOVER_DURATION:-900}"
 RACE_TIMEOUT="${RACE_TIMEOUT:-700}"
 SCAN_FILTER="${SCAN_FILTER:-}"
 SCAN_FILTER_ARGS="${SCAN_FILTER_ARGS:-}"
 SCAN_FILTER_SCRIPT="${SCAN_FILTER_SCRIPT:-$RACE/sim_worlds/scan_real_like.py}"
 LOC_ARGS="${LOC_ARGS:-}"
 D="$WS/logs/tmp/$TAG"
-if [ "$LOC" = carto ]; then SCRIPT="$RACE/localization/launch_carto_loc.py"; LOC_JSON=launch_carto_loc.json
-else SCRIPT="$RACE/localization/launch_amcl.py"; LOC_JSON=launch_amcl.json; fi
+SCRIPT="$RACE/localization/launch_amcl.py"; LOC_JSON=launch_amcl.json
 
 bash "$LOCKER" acquire "run_sim:$TAG" "$LOCK_WAIT" || exit 3
 CLEANED=0
@@ -34,21 +28,10 @@ stop_filter() {
   timeout 30 docker exec limo_gazebo_humble bash -lc \
     "kill -INT $pid 2>/dev/null; for i in 1 2 3 4 5; do kill -0 $pid 2>/dev/null || exit 0; sleep 1; done; kill -TERM $pid 2>/dev/null; true" >/dev/null 2>&1 || true
 }
-stop_mover() {
-  # A mover that outlives its run reconnects to the next run's Gazebo and
-  # teleports the same model, so every later run is contaminated. PID only.
-  local pid
-  [ -f "$D/mover.pid" ] || return 0
-  pid="$(cat "$D/mover.pid" 2>/dev/null)"
-  [[ "$pid" =~ ^[0-9]+$ ]] || return 0
-  timeout 30 docker exec limo_gazebo_humble bash -lc \
-    "kill -TERM $pid 2>/dev/null; for i in 1 2 3 4 5; do kill -0 $pid 2>/dev/null || exit 0; sleep 1; done; kill -KILL $pid 2>/dev/null; true" >/dev/null 2>&1 || true
-}
 cleanup() {
   [ "$CLEANED" -eq 1 ] && return
   CLEANED=1
   stop_filter
-  stop_mover
   timeout 300 bash "$SIMCTL" stop >/dev/null 2>&1 || true
   if [ -f "$D/groundtruth.csv" ] && [ -f "$D/race_node_real.json" ]; then
     python3 "$HERE/sim_groundtruth.py" --outdir "$D" --summarize > "$D/verification.log" 2>&1 || true
@@ -65,18 +48,18 @@ if [ -e "$D" ]; then
   exit 2
 fi
 mkdir -p "$D"
-python3 - "$RACE" "$D" "$WORLD" "$MOVER" "$@" <<'PY'
+python3 - "$RACE" "$D" "$WORLD" "$@" <<'PY'
 import hashlib,json,sys
 from pathlib import Path
-race,out,world,mover=map(str,sys.argv[1:5])
+race,out,world=map(str,sys.argv[1:4])
 root=Path(race).parents[1]
 files=[p for folder in ('race','diag','config') for p in (Path(race).parent/folder).rglob('*')
        if p.is_file() and p.suffix in ('.py','.yaml','.sh') and 'maps' not in p.parts
        and '__pycache__' not in p.parts and 'sim_worlds' not in p.parts and 'tests' not in p.parts]
 hashes={str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(files)}
 Path(out,'source_manifest.json').write_text(json.dumps(dict(files=hashes,world=world,
-    world_sha256=hashlib.sha256(Path(world).read_bytes()).hexdigest(),mover=mover,
-    arguments=sys.argv[5:]),indent=2))
+    world_sha256=hashlib.sha256(Path(world).read_bytes()).hexdigest(),
+    arguments=sys.argv[4:]),indent=2))
 PY
 [ $? -eq 0 ] || exit 2
 # Add only the state-observation plugin to a private copy; leave course geometry intact.
@@ -151,16 +134,6 @@ start_monitor() {
   done
   return 1
 }
-start_mover() {
-  [ -z "$MOVER" ] && return 0
-  stop_mover
-  timeout 60 docker exec -d limo_gazebo_humble bash -lc "cd $WS && source /opt/ros/humble/setup.bash && echo \$\$ > $D/mover.pid && exec python3 -u $MOVER_SCRIPT --pattern $MOVER --duration $MOVER_DURATION $MOVER_ARGS > $D/mover.log 2>&1" || return 1
-  for i in $(seq 1 20); do
-    if grep -q "service is up" "$D/mover.log" 2>/dev/null; then sleep 8; return 0; fi
-    sleep 1
-  done
-  return 1
-}
 run_race() {
   local race_line ws_quoted
   if [ -n "${RACE_CMD:-}" ]; then
@@ -173,7 +146,7 @@ run_race() {
   echo "race exit=$?"
 }
 start_sim || { echo 'sim failed'; exit 1; }
-echo "sim up (world $(basename "$WORLD"))${MOVER:+ mover=$MOVER}${SCAN_FILTER:+ scan=$SCAN_FILTER}"
+echo "sim up (world $(basename "$WORLD"))${SCAN_FILTER:+ scan=$SCAN_FILTER}"
 start_filter || { echo 'scan filter failed'; exit 1; }
 if [ -z "${SKIP_LOC:-}" ]; then
   start_loc loc.log || { echo 'localization failed'; exit 1; }
@@ -181,7 +154,6 @@ else
   echo 'SKIP_LOC: the run brings up localization itself'
 fi
 start_monitor || { echo 'ground truth recorder failed'; exit 1; }
-start_mover || { echo 'mover failed'; exit 1; }
 run_race "$@"
 if grep -q 'REFUSING TO START' "$D/run.log" 2>/dev/null; then
   echo 'self check refused - one retry'
@@ -190,7 +162,6 @@ if grep -q 'REFUSING TO START' "$D/run.log" 2>/dev/null; then
   start_filter || exit 1
   if [ -z "${SKIP_LOC:-}" ]; then start_loc loc2.log || exit 1; fi
   start_monitor || exit 1
-  start_mover || exit 1
   run_race "$@"
 fi
 cleanup

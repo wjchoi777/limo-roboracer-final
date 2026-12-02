@@ -29,8 +29,6 @@ def setup(context, *a, **k):
     if duration:
         cmd += ['--duration', duration]
     mapping = ExecuteProcess(cmd=cmd, cwd=repo, output='screen', name='mapping')
-    sampler = ExecuteProcess(cmd=lo.sampler_cmd(repo, logdir, cfg, race_csv=''),
-                             cwd=repo, output='screen', name='load')
 
     def on_exit(event, context):
         got_map = os.path.isfile(os.path.join(mdir, 'map.yaml'))
@@ -60,7 +58,6 @@ def setup(context, *a, **k):
         '그 뒤 맵 저장과 경로 계산이 끝날 때까지(x86 11 s, Orin 35~55 s) 기다린다.',
         'Ctrl+C 를 두 번 누르면 경로 계산이 중간에 끊긴다.'])),
         mapping,
-        sampler,
         RegisterEventHandler(OnProcessExit(target_action=mapping, on_exit=on_exit))]
 
 

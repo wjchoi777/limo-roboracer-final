@@ -212,53 +212,6 @@ def t_4_5_the_plan_is_an_immutable_snapshot():
     check('a missing snapshot has no age', rn.plan_age_of(None, 100.6), None)
 
 
-def t_10_reverse_is_off_unless_asked_and_never_in_race():
-    check('q1 without the flag refuses reverse',
-          rn.reverse_allowed('q1', False), False)
-    check('q2 without the flag refuses reverse',
-          rn.reverse_allowed('q2', False), False)
-    check('q1 with the flag allows reverse',
-          rn.reverse_allowed('q1', True), True)
-    check('q3 with the flag allows reverse',
-          rn.reverse_allowed('q3', True), True)
-    check('race refuses reverse even with the flag',
-          rn.reverse_allowed('race', True), False)
-
-
-def t_10_reverse_needs_every_condition():
-    ok = dict(forward_exhausted=True, escape_impossible=True, standstill_s=3.0,
-              threshold_s=2.5, used_m=0.0, budget_m=0.6)
-    check('all conditions met fires reverse', rn.reverse_gate(**ok)[0], True)
-    for key, bad in (('forward_exhausted', False), ('escape_impossible', False),
-                     ('standstill_s', 1.0)):
-        st = dict(ok)
-        st[key] = bad
-        fire, why = rn.reverse_gate(**st)
-        check('reverse blocked when %s is %s' % (key, bad), fire, False)
-        check('the block is explained for %s' % key, len(why) > 0, True)
-    st = dict(ok)
-    st['used_m'] = 0.6
-    check('a spent budget blocks reverse', rn.reverse_gate(**st)[0], False)
-
-
-def t_10_reverse_distance_is_bounded_by_the_real_gap():
-    d = rn.reverse_distance(rear_clear=1.00, stop_dist=0.10, step_cap=0.3,
-                            used_m=0.0, budget_m=0.6)
-    check('a wide gap is capped at the step limit', d, 0.3)
-    d = rn.reverse_distance(rear_clear=0.32, stop_dist=0.10, step_cap=0.3,
-                            used_m=0.0, budget_m=0.6)
-    check('a tight gap uses clearance minus stopping distance', d, 0.22)
-    d = rn.reverse_distance(rear_clear=0.12, stop_dist=0.10, step_cap=0.3,
-                            used_m=0.0, budget_m=0.6)
-    check('a gap at the stopping distance yields nothing', d, 0.02)
-    d = rn.reverse_distance(rear_clear=0.05, stop_dist=0.10, step_cap=0.3,
-                            used_m=0.0, budget_m=0.6)
-    check('a gap under the stopping distance refuses to move', d, 0.0)
-    d = rn.reverse_distance(rear_clear=1.00, stop_dist=0.10, step_cap=0.3,
-                            used_m=0.45, budget_m=0.6)
-    check('the remaining budget limits the step', d, 0.15, 1e-9)
-
-
 def t_8_the_lidar_mounting_rotation_is_applied():
     yaw = rn.yaw_from_quat(0.0, 0.0, math.sin(math.pi / 4.0), math.cos(math.pi / 4.0))
     check('a 90 degree quaternion reads back as 90 degrees', yaw, math.pi / 2.0, 1e-9)
@@ -312,28 +265,6 @@ def t_11_map_cell_centres_and_thresholds():
     except ValueError:
         refused = True
     check('a rotated origin is refused rather than ignored', refused, True)
-
-
-def t_16_reverse_steering_is_labelled_by_curvature():
-    kl, curv_l, yaw_l = rn.reverse_steer(obstacle_side=+0.4, rev_kappa=1.2)
-    check('an obstacle on the left keeps positive commanded curvature',
-          kl, 1.2)
-    check('positive curvature is labelled left by the curvature sign',
-          curv_l, 'left')
-    v = -0.15
-    check('but reversing on positive curvature swings the nose right',
-          (v * kl) < 0.0, True)
-    check('and the yaw label says so', yaw_l, 'right')
-
-    kr, curv_r, yaw_r = rn.reverse_steer(obstacle_side=-0.4, rev_kappa=1.2)
-    check('an obstacle on the right keeps negative commanded curvature',
-          kr, -1.2)
-    check('negative curvature is labelled right by the curvature sign',
-          curv_r, 'right')
-    check('and the nose swings left away from it', yaw_r, 'left')
-
-    check('the nose always swings away from the obstacle',
-          yaw_l == 'right' and yaw_r == 'left', True)
 
 
 def t_13_model_selection_order_and_unknown_refusal():
@@ -462,12 +393,8 @@ def main():
                t_7_rollout_starts_from_the_tracked_index,
                t_4_5_the_plan_is_an_immutable_snapshot,
                t_6_rejoin_rejects_a_target_whose_approach_is_blocked,
-               t_10_reverse_is_off_unless_asked_and_never_in_race,
-               t_10_reverse_needs_every_condition,
-               t_10_reverse_distance_is_bounded_by_the_real_gap,
                t_8_the_lidar_mounting_rotation_is_applied,
                t_11_map_cell_centres_and_thresholds,
-               t_16_reverse_steering_is_labelled_by_curvature,
                t_13_model_selection_order_and_unknown_refusal):
         print('')
         print('== %s ==' % fn.__name__)

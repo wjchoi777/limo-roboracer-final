@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.join(REAL, 'diag'))
 sys.path.insert(0, os.path.join(REAL, 'launch'))
 sys.path.insert(0, os.path.join(RACE, 'tools'))
 import race_node_real as rn
+import diaglib
 import limo_ops as lo
 
 FAILS = []
@@ -103,41 +104,44 @@ def t_4_exam_log_keeps_the_core_columns():
     check('exam log period is 0.5 s', rn.SLIM_PERIOD_S, 0.5)
 
 
-def t_5_one_config_has_the_same_values_as_real_v3_1():
-    a = yaml.safe_load(open(os.path.join(REAL, 'config', 'default_PRO.yaml')))
-    b = yaml.safe_load(open(os.path.join(REAL, 'config', 'robot.yaml')))
-    a.pop('description', None)
-    b.pop('description', None)
-    check('light_stage is the only new key', b.pop('light_stage', None), 2)
-    check('the command-latency switch ships off',
-          b['race']['control'].pop('cmd_latency_s', None), 0.0)
-    check('the C++ aligner ships off',
-          b['race']['obs2']['align'].pop('cpp', None), 0)
-    check('the scan-vs-map gate has a limit',
-          b['race']['selfcheck'].pop('match_max_m', None), 0.14)
-    check('the operator gets a window to fix the pose',
-          b['race']['selfcheck'].pop('match_wait_s', None), 180.0)
-    check('the start-pose search ships on',
-          (b['race']['localization'].pop('search', {}) or {}).get('enable'), True)
+def t_5_the_two_model_configs_differ_only_where_the_cars_differ():
+    a = yaml.safe_load(open(os.path.join(REAL, 'config', 'robot.yaml')))
+    b = yaml.safe_load(open(os.path.join(REAL, 'config', 'default_LIMO1.yaml')))
+    allowed = {'.model', '.description', '.bridge.enable',
+               '.vehicle.max_inner_steer_rad', '.vehicle.max_central_steer_rad',
+               '.vehicle.kappa_max_theoretical'}
     diff = []
 
-    def walk(x, y, p=''):
+    def compare(x, y, path=''):
         if isinstance(x, dict) and isinstance(y, dict):
             for k in sorted(set(x) | set(y)):
                 if k not in x or k not in y:
-                    diff.append(p + '.' + str(k))
+                    diff.append(path + '.' + str(k))
                 else:
-                    walk(x[k], y[k], p + '.' + str(k))
+                    compare(x[k], y[k], path + '.' + str(k))
         elif x != y:
-            diff.append(p)
-    walk(a, b)
-    check('robot.yaml matches default_PRO.yaml value by value', diff, [])
-    check('unified mode untouched', b['race']['modes']['unified'],
-          {'planner': 'frenet', 'speed_max': 1.0, 'a_lat_max': 1.4, 'allow_reverse': False})
-    check('light stages 1-2 still the default',
+            diff.append(path)
+
+    compare(a, b)
+    lidar = [d for d in diff if d.startswith('.lidar.')]
+    check('the lidar block differs for every measured field', len(lidar) >= 5, True)
+    check('nothing else differs outside the per-car values',
+          sorted(d for d in diff if d not in allowed and not d.startswith('.lidar.')), [])
+    check('PRO needs the relay and LIMO1 does not',
+          (a['bridge']['enable'], b['bridge']['enable']), (True, False))
+    check('both configs pass the safety-key validation',
+          (diaglib.validate_safety_keys(a)[0], diaglib.validate_safety_keys(b)[0]),
+          (True, True))
+    check('the unified mode is the only mode left',
+          sorted(a['race']['modes']), ['unified'])
+    check('and it drives on frenet at 1.0 m/s',
+          a['race']['modes']['unified'],
+          {'planner': 'frenet', 'speed_max': 1.0, 'a_lat_max': 1.4})
+    check('light stages 1-2 are still the shipped defaults',
           [b['race']['obstacles']['range_m'], b['race']['obstacles']['cell_m'],
            b['race']['obstacles']['max_cells'], b['race']['obs2']['cluster_min_points'],
-           b['race']['obs2']['align']['fine_steps'], b['race']['obs2']['align']['coarse_trans_m'],
+           b['race']['obs2']['align']['fine_steps'],
+           b['race']['obs2']['align']['coarse_trans_m'],
            b['race']['obs2']['align']['coarse_rot_rad'],
            b['race']['obs2']['range_from_speed']['max_m']],
           [3.0, 0.07, 90, 4, 2, 0.07, 0.0436, 3.0])
@@ -146,9 +150,8 @@ def t_5_one_config_has_the_same_values_as_real_v3_1():
 def t_6_launch_helpers():
     check('the repository is found from the launch directory', lo.find_repo(), REPO)
     check('the one config file is robot.yaml', os.path.basename(lo.config_path(REPO)), 'robot.yaml')
-    check('light_stage is read from the config', lo.light_stage(lo.config_path(REPO)), 2)
-    check('stage 2 needs no copy', lo.staged_config(REPO, lo.config_path(REPO), 2),
-          lo.config_path(REPO))
+    check('the LIMO1 config is picked by model',
+          os.path.basename(lo.config_path(REPO, 'LIMO1')), 'default_LIMO1.yaml')
     check('no model flag in the common arguments',
           lo.common_args('/c.yaml', 'track', True),
           ['--config', '/c.yaml', '--map-name', 'track', '--sim'])
@@ -176,7 +179,7 @@ def main():
                t_2_state_names_cover_every_node_state,
                t_3_localization_gate_needs_updates_and_a_hold,
                t_4_exam_log_keeps_the_core_columns,
-               t_5_one_config_has_the_same_values_as_real_v3_1,
+               t_5_the_two_model_configs_differ_only_where_the_cars_differ,
                t_6_launch_helpers,
                t_7_pending_go_waits_for_convergence):
         print('')

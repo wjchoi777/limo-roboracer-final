@@ -24,7 +24,7 @@ S = types.SimpleNamespace
 
 
 def node_args(**kw):
-    args = dict(mode='q1', allow_reverse=False, no_avoid=False, sim=False, gt_topic=None,
+    args = dict(mode='unified', no_avoid=False, sim=False, gt_topic=None,
                 yes=True, force=False, laps=3, stall_timeout=0., duration=None,
                 speed_cap=None, map_name='test_track', threads=2, plan_slowdown=1)
     args.update(kw)
@@ -33,10 +33,10 @@ def node_args(**kw):
 
 def make_node(args, speed_max=1.):
     import rclpy
-    cfg = yaml.safe_load((RACE.parent / 'config/default_PRO.yaml').read_text())
+    cfg = yaml.safe_load((RACE.parent / 'config/robot.yaml').read_text())
     cfg['topics']['cmd_vel'] = '/real_v2_test/cmd_vel'
     cfg['race']['selfcheck']['require_limo_status'] = False
-    cfg['race']['modes']['q1']['speed_max'] = speed_max
+    cfg['race']['modes']['unified']['speed_max'] = speed_max
     bundle = circle_path()
     bundle['meta'] = {'a_lat_max': 1.4}
     bundle['field'] = make_checker(bundle).field
@@ -191,152 +191,6 @@ class LateVehicleStatus(unittest.TestCase):
             self.assertEqual(len(calls), 1)
         finally:
             close_node(n)
-
-
-class LauncherSignals(unittest.TestCase):
-    def test_sigterm_reaches_the_cleanup_block(self):
-        with tempfile.TemporaryDirectory() as d:
-            marker = Path(d, 'cleaned')
-            code = ('import sys, time\n'
-                    'sys.path.insert(0, %r)\n'
-                    'import diaglib\n'
-                    'diaglib.interrupt_on_signals()\n'
-                    'print("ready", flush=True)\n'
-                    'try:\n'
-                    '    while True:\n'
-                    '        time.sleep(.05)\n'
-                    'except KeyboardInterrupt:\n'
-                    '    pass\n'
-                    'finally:\n'
-                    '    open(%r, "w").write("ok")\n'
-                    'sys.exit(130)\n') % (str(RACE.parent / 'diag'), str(marker))
-            proc = subprocess.Popen([sys.executable, '-c', code], stdout=subprocess.PIPE,
-                                    text=True)
-            self.assertEqual(proc.stdout.readline().strip(), 'ready')
-            proc.send_signal(signal.SIGTERM)
-            self.assertEqual(proc.wait(timeout=5), 130)
-            self.assertTrue(marker.is_file())
-
-    def test_both_localization_launchers_install_the_handler(self):
-        for name in ('launch_amcl.py', 'launch_carto_loc.py'):
-            text = (RACE / 'localization' / name).read_text()
-            tree = ast.parse(text)
-            calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
-                     and isinstance(n.func, ast.Attribute)
-                     and n.func.attr == 'interrupt_on_signals']
-            self.assertTrue(calls, name)
-            self.assertIn('SignalHandlerOptions.NO', text, name)
-            self.assertIn('except KeyboardInterrupt', text, name)
-
-
-class RobotLogsPush(unittest.TestCase):
-    SCRIPT = RACE / 'tools' / 'push_robot_logs.sh'
-
-    def git(self, cwd, *args):
-        return subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *args], cwd=cwd,
-                              check=True, capture_output=True, text=True).stdout
-
-    def make_repo(self, root):
-        remote = Path(root, 'remote.git')
-        self.git(root, 'init', '-q', '--bare', str(remote))
-        work = Path(root, 'work')
-        self.git(root, 'clone', '-q', str(remote), str(work))
-        tools = work / 'real' / 'race' / 'tools'
-        tools.mkdir(parents=True)
-        (tools / 'push_robot_logs.sh').write_bytes(self.SCRIPT.read_bytes())
-        (tools / 'push_robot_logs.sh').chmod(0o755)
-        (work / '.gitignore').write_text('logs/**/*.csv\nlogs/bags/\n*.db3\nreal/race/maps/\n')
-        self.git(work, 'add', '-A')
-        self.git(work, 'commit', '-q', '-m', 'code')
-        self.git(work, 'push', '-q', 'origin', 'HEAD:refs/heads/main')
-        run = work / 'logs' / 'PRO_robot_20261119_100000'
-        run.mkdir(parents=True)
-        (run / 'race_raw.csv').write_text('t,v\n0,0\n')
-        (run / 'race_node_real.json').write_text('{}')
-        bag = run / 'insurance_bag'
-        bag.mkdir()
-        (bag / 'data.db3').write_bytes(b'\0' * 64)
-        maps = work / 'real' / 'race' / 'maps' / 'track_real'
-        maps.mkdir(parents=True)
-        (maps / 'map.yaml').write_text('image: map.pgm\n')
-        (maps / 'global_path.npz').write_bytes(b'npz')
-        return remote, work
-
-    def run_script(self, work, *args, env=None):
-        full = dict(os.environ, GIT_TERMINAL_PROMPT='0', **(env or {}))
-        return subprocess.run(['bash', str(work / 'real/race/tools/push_robot_logs.sh'), *args],
-                              cwd=work, capture_output=True, text=True, env=full)
-
-    def test_logs_and_map_land_on_the_logs_branch_without_bags_or_code_changes(self):
-        with tempfile.TemporaryDirectory() as root:
-            remote, work = self.make_repo(root)
-            head = self.git(work, 'rev-parse', 'HEAD').strip()
-            dry = self.run_script(work, '--map', 'track_real', '--dry-run')
-            self.assertEqual(dry.returncode, 0, dry.stderr)
-            self.assertNotIn('robot-logs', self.git(root, '--git-dir', str(remote), 'branch'))
-            res = self.run_script(work, '--map', 'track_real')
-            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-            files = self.git(root, '--git-dir', str(remote), 'ls-tree', '-r', '--name-only',
-                             'robot-logs').splitlines()
-            self.assertTrue(any(f.endswith('PRO_robot_20261119_100000/race_raw.csv') for f in files), files)
-            self.assertTrue(any(f.endswith('PRO_robot_20261119_100000/race_node_real.json') for f in files))
-            self.assertTrue(any(f.endswith('maps/track_real/map.yaml') for f in files))
-            self.assertTrue(any('/MANIFEST_' in f for f in files))
-            self.assertFalse(any(f.endswith('.db3') for f in files), files)
-            self.assertFalse(any(f.endswith('push_robot_logs.sh') for f in files), files)
-            manifest = [f for f in files if '/MANIFEST_' in f][0]
-            text = self.git(root, '--git-dir', str(remote), 'show', 'robot-logs:' + manifest)
-            self.assertIn('source_commit=' + head, text)
-            self.assertEqual(self.git(work, 'rev-parse', 'HEAD').strip(), head)
-            self.assertEqual(self.git(work, 'rev-parse', '--abbrev-ref', 'HEAD').strip(), 'master'
-                             if 'master' in self.git(work, 'branch') else 'main')
-            self.assertEqual(self.git(work, 'worktree', 'list').count('\n'), 1)
-            again = self.run_script(work)
-            self.assertEqual(again.returncode, 0, again.stderr)
-            self.assertIn('nothing new', again.stdout)
-            (work / 'logs' / 'PRO_robot_20261119_110000').mkdir()
-            (work / 'logs' / 'PRO_robot_20261119_110000' / 'race_node_real.md').write_text('# run')
-            third = self.run_script(work, '--no-push')
-            self.assertEqual(third.returncode, 0, third.stderr)
-            self.assertIn('push skipped', third.stdout)
-            local = self.git(work, 'ls-tree', '-r', '--name-only', 'robot-logs')
-            self.assertIn('PRO_robot_20261119_110000/race_node_real.md', local)
-
-    def test_a_failed_push_is_retried_by_the_next_run_and_history_is_kept(self):
-        with tempfile.TemporaryDirectory() as root:
-            remote, work = self.make_repo(root)
-            self.git(work, 'remote', 'set-url', 'origin', str(Path(root, 'absent.git')))
-            first = self.run_script(work, '--message', 'first')
-            self.assertEqual(first.returncode, 1, first.stdout + first.stderr)
-            self.assertIn('kept on local branch', first.stderr)
-            self.git(work, 'remote', 'set-url', 'origin', str(remote))
-            second = self.run_script(work, '--message', 'unused')
-            self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
-            self.assertIn('nothing new', second.stdout)
-            self.assertIn('pushed robot-logs', second.stdout)
-            log = self.git(root, '--git-dir', str(remote), 'log', '--format=%s', 'robot-logs').split()
-            self.assertEqual(log, ['first'])
-            (work / 'logs' / 'PRO_robot_20261119_120000').mkdir()
-            (work / 'logs' / 'PRO_robot_20261119_120000' / 'race_node_real.json').write_text('{}')
-            third = self.run_script(work, '--message', 'second')
-            self.assertEqual(third.returncode, 0, third.stdout + third.stderr)
-            log = self.git(root, '--git-dir', str(remote), 'log', '--format=%s', 'robot-logs').split()
-            self.assertEqual(log, ['second', 'first'])
-            files = self.git(root, '--git-dir', str(remote), 'ls-tree', '-r', '--name-only',
-                             'robot-logs')
-            self.assertIn('PRO_robot_20261119_100000/race_raw.csv', files)
-            self.assertIn('PRO_robot_20261119_120000/race_node_real.json', files)
-            fourth = self.run_script(work)
-            self.assertEqual(fourth.returncode, 0, fourth.stderr)
-            self.assertIn('already at', fourth.stdout)
-
-    def test_nothing_to_push_is_an_error_and_a_missing_map_is_refused(self):
-        with tempfile.TemporaryDirectory() as root:
-            remote, work = self.make_repo(root)
-            res = self.run_script(work, '--logs', 'logs/NOPE_*', '--no-push')
-            self.assertEqual(res.returncode, 1)
-            res = self.run_script(work, '--map', 'absent', '--no-push')
-            self.assertEqual(res.returncode, 1)
 
 
 class DriverOverlay(unittest.TestCase):
@@ -507,67 +361,6 @@ class RemoteGoAndState(unittest.TestCase):
         finally:
             close_node(n)
 
-    def test_racectl_knows_the_commands(self):
-        res = subprocess.run([sys.executable, str(RACE / 'tools' / 'racectl.py'), '--help'],
-                             capture_output=True, text=True)
-        for word in ('go', 'estop', 'release', 'status'):
-            self.assertIn(word, res.stdout)
-        src = (RACE / 'tools' / 'racectl.py').read_text()
-        self.assertIn("'/race/go', True", src)
-        self.assertIn("'/race/estop', True", src)
-        self.assertIn("'/race/estop', False", src)
-
-
-class DetachedSession(unittest.TestCase):
-    SCRIPT = RACE / 'tools' / 'session.sh'
-
-    def run_sh(self, sdir, *args, backend='setsid'):
-        env = dict(os.environ, SESSION_DIR=sdir, SESSION_SOURCE='/dev/null', SESSION_BACKEND=backend)
-        return subprocess.run(['bash', str(self.SCRIPT), *args], env=env, capture_output=True,
-                              text=True, timeout=60)
-
-    def test_node_survives_a_killed_launcher_shell_and_stops_on_sigint(self):
-        with tempfile.TemporaryDirectory() as sdir:
-            env = dict(os.environ, SESSION_DIR=sdir, SESSION_SOURCE='/dev/null', SESSION_BACKEND='setsid')
-            launcher = subprocess.Popen(
-                ['bash', '-c', 'bash "$0" start t -- bash -c \'trap "echo got-int; exit 0" INT; '
-                 'while true; do echo tick; sleep 0.2; done\' && sleep 30', str(self.SCRIPT)],
-                env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-            pidf = Path(sdir, 't.pid')
-            for _ in range(100):
-                if pidf.is_file() and pidf.read_text().strip():
-                    break
-                time.sleep(.1)
-            pid = int(pidf.read_text())
-            launcher.kill()
-            launcher.wait(timeout=5)
-            time.sleep(1.)
-            os.kill(pid, 0)
-            res = self.run_sh(sdir, 'status', 't')
-            self.assertIn('t: RUNNING pid %d' % pid, res.stdout)
-            n_before = Path(sdir, 't.log').read_text().count('tick')
-            time.sleep(.6)
-            self.assertGreater(Path(sdir, 't.log').read_text().count('tick'), n_before)
-            res = self.run_sh(sdir, 'stop', 't')
-            self.assertIn('t: stopped', res.stdout)
-            self.assertNotIn('kill -TERM', res.stdout)
-            self.assertIn('got-int', Path(sdir, 't.log').read_text())
-            with self.assertRaises(ProcessLookupError):
-                os.kill(pid, 0)
-
-    def test_start_refuses_a_duplicate_and_reports_a_dead_command(self):
-        with tempfile.TemporaryDirectory() as sdir:
-            res = self.run_sh(sdir, 'start', 'x', '--', 'sleep', '30')
-            self.assertEqual(res.returncode, 0, res.stderr)
-            res = self.run_sh(sdir, 'start', 'x', '--', 'sleep', '30')
-            self.assertEqual(res.returncode, 1)
-            self.assertIn('already running', res.stderr)
-            self.run_sh(sdir, 'stop', 'x')
-            res = self.run_sh(sdir, 'start', 'y', '--', 'false')
-            self.assertEqual(res.returncode, 1)
-            self.assertIn('did not start', res.stderr)
-
-
 class KillSwitchToggle(unittest.TestCase):
     def test_demonstration_sequence_toggle_on_stops_off_does_not_restart(self):
         n = make_node(node_args(yes=False))
@@ -617,7 +410,7 @@ class InitialPoseTool(unittest.TestCase):
         env = dict(os.environ, ROS_DOMAIN_ID='219', ROS_LOCALHOST_ONLY='1')
         with tempfile.TemporaryDirectory() as d:
             return subprocess.run([sys.executable, str(self.TOOL), '--model', 'PRO', '--config',
-                                   str(RACE.parent / 'config' / 'default_PRO.yaml'), '--logdir', d,
+                                   str(RACE.parent / 'config' / 'robot.yaml'), '--logdir', d,
                                    *args], env=env, capture_output=True, text=True, timeout=timeout)
 
     def test_refuses_the_map_origin_and_reports_a_missing_amcl(self):

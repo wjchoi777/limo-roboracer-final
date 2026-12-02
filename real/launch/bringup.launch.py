@@ -82,8 +82,8 @@ def setup(context, *a, **k):
                  '--config', cfg_path],
             cwd=repo, output='screen', name='twist_to_ack'))
     actions.append(LogInfo(msg=lo.banner([
-        '다음 행동: 다른 셸에서 점검을 한다 —',
-        '  python3 real/diag/handover_check.py',
+        '다음 행동: 우리 컨테이너에서 주행 launch 를 띄운다.',
+        '차 상태는 주행 노드가 기동할 때 스스로 보고 이상하면 출발을 거부한다.',
         '컨테이너는 이 bringup 과 토픽만 공유한다(도커 명령은 sudo).'])))
     return actions
 

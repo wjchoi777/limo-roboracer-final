@@ -23,7 +23,6 @@ import diaglib
 import race_node_real as rn
 import racelib as rl
 import obstacles as ob
-import quick_calib
 from test_safety import FakeNode, base_state, circle_path, make_checker
 
 S = types.SimpleNamespace
@@ -160,36 +159,6 @@ class ReviewRegressions(unittest.TestCase):
         with self.assertRaises(ValueError):
             s.offset[0] = 3.
 
-    def test_reverse_abort_uses_fresh_plan_and_takes_the_entire_tick(self):
-        calls = []
-        n = S(stuck_enable=True, allow_reverse=True, stuck_state='reversing',
-              path_progress_m=0., stuck_from=(0., 0., 0.), reverse_target_m=.3,
-              reverse_stop_dist_m=.1, rejoin_obs_pts=np.empty((0, 2)),
-              rear_swept_clear=lambda *a: 1., escape_margin_m=.02,
-              plan_age_now=100., plan_stop_after=1.5, scan_stop_after=1.,
-              reverse_used_m=0., reverse_aborts=0, stuck_events=[],
-              halt=lambda: calls.append('halt'), log=lambda _: None,
-              run_time=lambda: 0., publish_cmd=lambda *a: calls.append(a))
-        taken = rn.RaceNodeReal.stuck_tick(n, 100., [0., 0., 0.], snap(0.), .1)
-        self.assertTrue(taken)
-        self.assertEqual(calls, ['halt'])
-        self.assertEqual(n.stuck_v_cmd, 0.)
-        n.stuck_state = 'reversing'
-        n.plan_age_now = .1
-        self.assertTrue(rn.RaceNodeReal.stuck_tick(n, 100., [0., 0., 0.], snap(), 2.))
-        self.assertEqual(calls, ['halt', 'halt'])
-
-    def test_reverse_sweep_checks_curved_tail_and_stopping_distance(self):
-        observed = []
-        checker = S(length=.322, width=.22,
-                    clearances=lambda traj, obs, stride, **kw: (observed.extend(traj) or 1., 1.))
-        n = S(checker=checker, stuck_kappa_cmd=1.2, stuck_state='reversing',
-              stuck_rev_v=.15, recovery_dynamic=(), plan_age_now=.1)
-        rn.RaceNodeReal.rear_swept_clear(n, [0., 0., 0.], .4, np.empty((0, 2)))
-        self.assertAlmostEqual(observed[-1][3], -.48)
-        self.assertAlmostEqual(observed[-1][0], .4 / .15)
-        self.assertGreater(observed[-1][2], .08)
-
     def test_rejoin_exception_rejects_target(self):
         path = circle_path()
         n = S(n_path=800, rejoin_search_m=.4, planner=S(mean_ds=.05), nearest_idx=400,
@@ -296,21 +265,10 @@ class ReviewRegressions(unittest.TestCase):
         self.assertEqual(done[0][1], 100.)
         self.assertEqual(len(n.pending_scans), 0)
 
-    def test_calibration_optional_and_required_missing(self):
-        report = {'straight': {}, 'kappa': {}}
-        missing = [{'name': '/odom/filtered', 'why': 'not installed'}]
-        quick_calib.finish_verdict(report, missing, [])
-        self.assertEqual(report['verdict'], 'OK')
-        quick_calib.finish_verdict(report, [{'name': '/odom', 'why': 'missing'}], [])
-        self.assertEqual(report['verdict'], 'INCOMPLETE')
-        report = {'straight': {}, 'kappa': {}, 'resolved_inputs': ['/imu']}
-        quick_calib.finish_verdict(report, [{'name': '/imu', 'why': 'alternate topic used'}], [])
-        self.assertEqual(report['verdict'], 'OK')
-
     def test_full_control_cycle_uses_one_snapshot_even_during_swap(self):
         import rclpy
         from test_safety import FakePub
-        cfg = yaml.safe_load((RACE.parent / 'config/default_PRO.yaml').read_text())
+        cfg = yaml.safe_load((RACE.parent / 'config/robot.yaml').read_text())
         cfg['topics']['cmd_vel'] = '/review_only/cmd_vel'
         cfg['race']['selfcheck']['require_limo_status']=False
         args = S(mode='q1', allow_reverse=False, no_avoid=False, sim=False,
@@ -370,22 +328,12 @@ class ReviewRegressions(unittest.TestCase):
             self.assertEqual(n.rejoin_state, 'off')
             self.assertGreater(n.last_cmd[0], 0.)
             n.map_pose = lambda: (pose, 0.)
-            # Exercise the actual reversing branch through the whole timer callback.
-            n.allow_reverse = True
-            n.stuck_tick = types.MethodType(rn.RaceNodeReal.stuck_tick, n)
-            n.stuck_state = 'reversing'
-            n.stuck_from = (0., pose[0], pose[1])
-            n.stuck_since = rn.time.time()
-            n.reverse_target_m = .3
-            n.stuck_kappa_cmd = 1.2
             n.plan = rn.build_snapshot(800, [], [], [], 1., {'action': 'none'},
                                        0., 0., 0., [])
             n.plan_age_now = .1
             n.control_step()
             self.assertEqual(n.last_cmd, (0., 0.))
-            self.assertEqual(n.reverse_aborts, 1)
             n.plan = first
-            n.stuck_tick = lambda *a: False
             n.rejoin_tick = lambda *a: None
             n.localization_cov = lambda: (.5,.5,.1)
             n.control_step()
@@ -469,7 +417,7 @@ class ReviewRegressions(unittest.TestCase):
 
     def test_nonfinite_watchdogs_and_body_dimensions_refuse_before_node_creation(self):
         import copy
-        cfg=yaml.safe_load((RACE.parent/'config/default_PRO.yaml').read_text())
+        cfg=yaml.safe_load((RACE.parent/'config/robot.yaml').read_text())
         for dotted in ('race.tf.stop_after_s','race.obs2.plan_age.stop_after_s',
                        'race.obs2.plan_age.scan_stop_after_s','body.length_m','limits.a_long_max',
                        'race.obs2.rejoin.clear_heading_err_rad'):
@@ -495,38 +443,6 @@ class ReviewRegressions(unittest.TestCase):
             self.assertEqual(v,0.)
             self.assertIn('dynamic_stop',reasons)
 
-    def test_nonfinite_diagnostic_odometry_aborts_before_motion(self):
-        import ackermann_test as at
-        from nav_msgs.msg import Odometry
-        from test_safety import FakePub
-        rig=S(odom_count=0,odom_t=None,stopping=False,pub=FakePub(),
-              get_clock=lambda:S(now=lambda:S(nanoseconds=100000000000)))
-        msg=Odometry();msg.header.stamp.sec=100;msg.pose.pose.orientation.w=1.
-        at.Rig._odom(rig,msg);self.assertIsNotNone(rig.odom_t)
-        for field in ('pose','twist','quaternion'):
-            msg=Odometry();msg.header.stamp.sec=100;msg.pose.pose.orientation.w=1.
-            if field=='pose':msg.pose.pose.position.x=float('nan')
-            elif field=='twist':msg.twist.twist.linear.x=float('inf')
-            else:msg.pose.pose.orientation.w=0.
-            at.Rig._odom(rig,msg)
-            with self.assertRaises(at.Abort):at.Rig.publish(rig,.2,0.)
-            self.assertEqual(rig.pub.sent[-1],(diaglib.STOP_SPEED_MPS,0.))
-
-    def test_zero_planner_budget_fails_closed_with_complete_metadata(self):
-        path=circle_path()
-        checker=make_checker(path)
-        planner=ob.AvoidPlanner(checker.field,path,{'budget_ms':0.,'relax_budget_ms':0.},
-                                {'length':.322,'width':.22})
-        planner.attach_checker(checker)
-        pose=(*path['path_xy'][0],float(path['path_heading'][0]))
-        idxs,off,cap,info=planner.plan(0,100,5,path['path_xy'][20:25],np.zeros(800),.8,
-                                     pose=pose,v=.3,prev_cap=np.full(800,.8))
-        self.assertTrue(info)
-        self.assertFalse(info[0]['feasible'])
-        self.assertTrue(np.all(cap==0.))
-        self.assertIn('obs_clear',info[0])
-        self.assertIn('wall_clear',info[0])
-
     def test_usable_scan_accepts_clear_returns_but_not_a_blind_sensor(self):
         from sensor_msgs.msg import LaserScan
         msg=LaserScan();msg.angle_min=-1.;msg.angle_max=1.;msg.angle_increment=.02
@@ -546,20 +462,17 @@ class ReviewRegressions(unittest.TestCase):
                 ('base_x_size','base_y_size','wheelbase','track','wheel_radius','wheel_length')}
         fore=values['wheelbase']+2*math.hypot(values['wheel_radius'],values['wheel_length'])
         side=max(values['base_y_size'],values['track']+2*math.hypot(values['wheel_radius'],values['wheel_length']))
-        for file in ('default_PRO.yaml','default_LIMO1.yaml','first_drive_PRO.yaml'):
+        for file in ('robot.yaml','default_LIMO1.yaml'):
             cfg=yaml.safe_load((RACE.parent/'config'/file).read_text())
             self.assertGreaterEqual(cfg['body']['sim_length_m'],fore)
             self.assertGreaterEqual(cfg['body']['sim_width_m'],side)
             ok,why=rn.diaglib.validate_safety_keys(cfg)
             self.assertTrue(ok,why)
-        cfg=yaml.safe_load((RACE.parent/'config/first_drive_PRO.yaml').read_text())
-        self.assertTrue(all(m['speed_max']<=.2 and not m.get('allow_reverse',False)
-                            for m in cfg['race']['modes'].values()))
 
     def test_process_scan_keeps_one_input_state_and_accepts_committed_metadata(self):
         import rclpy
         from sensor_msgs.msg import LaserScan
-        cfg=yaml.safe_load((RACE.parent/'config/default_PRO.yaml').read_text())
+        cfg=yaml.safe_load((RACE.parent/'config/robot.yaml').read_text())
         args=S(mode='q1',allow_reverse=False,no_avoid=False,sim=False,gt_topic=None,
                yes=True,force=False,laps=0,stall_timeout=0.,duration=None)
         path=circle_path();path['meta']={'a_lat_max':1.4};path['field']=make_checker(path).field
@@ -660,77 +573,6 @@ else: raise SystemExit('unexpected Docker operation')
                                         env=dict(env, **changes), capture_output=True,
                                         text=True, timeout=5)
                 self.assertEqual(result.returncode, want, result.stdout + result.stderr)
-
-    def test_reverse_gate_can_fire_without_rejoin_handover(self):
-        n = S(stuck_enable=True, allow_reverse=True, stuck_state='idle',
-              pose_hist=[(96., 0., 0.)], stuck_trigger=3., force_stuck=False,
-              plan_age_now=.1, plan_stop_after=1.5, scan_stop_after=1.,
-              stuck_eps=.08, v_meas=0., motion_speed_eps=.03,
-              forward_blocked_since=98., reverse_used_m=0., reverse_budget_m=.6,
-              stuck_attempts=0, stuck_max=3, rear_clearance=lambda _: 1.,
-              stuck_rear_min=.35, forward_escape_clear=lambda *a: 0.,
-              rejoin_obs_pts=np.empty((0, 2)), escape_margin_m=.02,
-              stop_run_start=97., path_progress_m=0., rejoin_block_s=1.5, reverse_standstill_s=2.5,
-              reverse_stop_dist_m=.1, reverse_step_cap_m=.3,
-              rear_swept_clear=lambda *a: 1., motion_hist=[],
-              obstacle_side=lambda _: .4, stuck_rev_k=1.2, stuck_rev_v=.15,
-              log=lambda _: None, run_time=lambda: 0., stuck_events=[], reverse_events=[],
-              obs_clear_now=1., halt=lambda: None)
-        self.assertTrue(rn.RaceNodeReal.stuck_tick(n, 100., [0., 0., 0.], snap(), .1))
-        self.assertEqual(n.stuck_state, 'reversing')
-        self.assertEqual(n.stuck_attempts, 1)
-
-    def test_missing_odometry_aborts_calibration_before_any_motion(self):
-        with tempfile.TemporaryDirectory() as d:
-            class Rig:
-                def __init__(self, session): self.session = session
-                def spin(self, _): pass
-                def wait_for(self, *a):
-                    self.session.note_missing('/odom')
-                    return False
-                def halt(self, _): pass
-                def destroy_node(self): pass
-            with patch.object(sys, 'argv', ['quick_calib', '--model', 'PRO', '--yes', '--logdir', d]), \
-                 patch.object(quick_calib.at, 'Rig', Rig), \
-                 patch.object(quick_calib.at.Tester, 'drive', side_effect=AssertionError('motion requested')), \
-                 patch.object(quick_calib.rclpy, 'init'), \
-                 patch.object(quick_calib.rclpy, 'ok', return_value=False):
-                self.assertEqual(quick_calib.main(), 2)
-            import json
-            report = json.loads((Path(d) / 'quick_calib.json').read_text())
-            self.assertEqual(report['verdict'], 'INCOMPLETE')
-            self.assertIn('no odometry', report['aborted'])
-
-    def test_default_real_model_configs_start_and_sim_requires_sim_flag(self):
-        with tempfile.TemporaryDirectory() as d:
-            for model in ('PRO', 'LIMO1'):
-                args = S(model=model, config=None, sim=False, yes=True,
-                         timeout=1., logdir=d, force=False)
-                session = quick_calib.diaglib.Session(args, 'review validation', drives=True)
-                self.assertEqual(session.model, model)
-            args.model = 'SIM'
-            with self.assertRaises(SystemExit):
-                quick_calib.diaglib.Session(args, 'review validation', drives=True)
-
-    def test_simulator_process_inventory_includes_dynamic_movers(self):
-        with tempfile.TemporaryDirectory() as d:
-            fake = Path(d) / 'docker'
-            fake.write_text('#!/bin/sh\nprintf "314 python3 real/race/sim_worlds/dynamic_obstacle.py --pattern cross\\n"\n')
-            fake.chmod(0o755)
-            result = subprocess.run(['bash', str(RACE / 'tools/simctl.sh'), 'check'],
-                                    env=dict(os.environ, PATH=d + ':' + os.environ['PATH']),
-                                    capture_output=True, text=True, timeout=5)
-            self.assertEqual(result.returncode, 0)
-            self.assertIn('running: 314', result.stdout)
-
-    def test_cli_rejects_race_reverse_before_node_initialization(self):
-        result = subprocess.run([sys.executable, str(RACE / 'race_node_real.py'),
-                                 '--mode', 'race', '--allow-reverse'],
-                                capture_output=True, text=True, timeout=5)
-        self.assertEqual(result.returncode, 2)
-        self.assertIn('only supported', result.stderr)
-        self.assertNotIn('Traceback', result.stderr)
-
 
 if __name__ == '__main__':
     unittest.main()

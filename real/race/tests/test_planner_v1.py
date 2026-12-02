@@ -24,7 +24,7 @@ BODY = {'length': 0.37, 'width': 0.31}
 
 
 def frenet_cfg(**kw):
-    cfg = yaml.safe_load((RACE.parent / 'config/default_PRO.yaml').read_text())
+    cfg = yaml.safe_load((RACE.parent / 'config/robot.yaml').read_text())
     fc = dict(cfg['race']['obs2']['frenet'])
     fc.update(kappa_max=2.0, a_lat_max=1.4, a_long_max=0.6)
     fc.update(kw)
@@ -51,9 +51,7 @@ def make_fixture_planners(data, cfg, path, field):
     checker = ob.TrajectoryChecker(path, field, ctl, BODY, cfg['race']['obs2']['rollout'])
     frenet = fp.FrenetPlanner(field, path, fc, BODY, plan_cfg=plan_cfg)
     frenet.attach_checker(checker)
-    offset = ob.AvoidPlanner(field, path, plan_cfg, BODY)
-    offset.attach_checker(checker)
-    return frenet, offset, checker
+    return frenet, checker
 
 
 def run_fixture(planner, data, **kw):
@@ -94,7 +92,7 @@ def plan_clearance(planner, idxs, off, obs):
 class ChicaneFixture(unittest.TestCase):
     def setUp(self):
         self.data, self.cfg, self.path, self.field = load_fixture('chicane_seed010.npz')
-        self.frenet, self.offset, self.checker = make_fixture_planners(
+        self.frenet, self.checker = make_fixture_planners(
             self.data, self.cfg, self.path, self.field)
 
     def test_frenet_threads_both_obstacles_at_nominal_margins(self):
@@ -112,10 +110,6 @@ class ChicaneFixture(unittest.TestCase):
         self.assertLessEqual(float(cap.max()), float(self.data['speed_max']) + 1e-9)
         self.assertAlmostEqual(float(off[-1]), 0.0, places=3)
         self.assertTrue(all(i['rollout'] for i in info))
-
-    def test_offset_planner_holds_on_the_same_scene(self):
-        _, _, cap, info = run_fixture(self.offset, self.data)
-        self.assertTrue(any(not i['feasible'] for i in info))
 
     def test_budget_on_the_fixture(self):
         times = []
@@ -514,91 +508,32 @@ class WallAwareSide(unittest.TestCase):
         self.assertIn("self.wall_cost * max(0., self.wall_ref - wc)", src)
 
 
-class NodeSelection(unittest.TestCase):
-    def make(self, planner_key, mode_planner=None, arg_planner=None, mode='q2'):
+class NodeBuildsTheFrenetPlanner(unittest.TestCase):
+    def test_the_node_always_builds_frenet_with_the_checker_attached(self):
         import rclpy
-        cfg = yaml.safe_load((RACE.parent / 'config/default_PRO.yaml').read_text())
+        cfg = yaml.safe_load((RACE.parent / 'config/robot.yaml').read_text())
         cfg['topics']['cmd_vel'] = '/planner_v1_test/cmd_vel'
         cfg['race']['selfcheck']['require_limo_status'] = False
-        cfg['race']['obs2']['planner'] = planner_key
-        # The shipped config sets a planner per mode; these tests are about the
-        # global key, so clear the mode key unless the test is about it.
-        for m in cfg['race']['modes'].values():
-            m.pop('planner', None)
-        if mode_planner is not None:
-            cfg['race']['modes'][mode]['planner'] = mode_planner
         bundle = circle_path()
         bundle['meta'] = {'a_lat_max': 1.4}
         bundle['field'] = make_checker(bundle).field
         bundle['odom_topic'] = '/planner_v1_test/odom'
-        args = S(mode=mode, allow_reverse=False, no_avoid=False, sim=False, gt_topic=None,
+        args = S(mode='unified', no_avoid=False, sim=False, gt_topic=None,
                  yes=True, force=False, laps=3, stall_timeout=0., duration=None,
-                 speed_cap=None, map_name='test_track', threads=2, plan_slowdown=1,
-                 planner=arg_planner)
+                 speed_cap=None, map_name='test_track', threads=2, plan_slowdown=1)
         rclpy.init()
         n = rn.RaceNodeReal(S(sim=False, cfg=cfg), args, bundle)
         n.cmd_pub = FakePub()
-        return n
-
-    def close(self, n):
-        import rclpy
-        n.kb.stop()
-        n.kb.join(1.)
-        n.destroy_node()
-        rclpy.shutdown()
-
-    def test_default_key_keeps_the_offset_planner(self):
-        n = self.make('offset')
-        try:
-            self.assertIsInstance(n.planner, ob.AvoidPlanner)
-            self.assertEqual(n.planner_kind, 'offset')
-        finally:
-            self.close(n)
-
-    def test_frenet_key_selects_the_new_planner_with_the_checker_attached(self):
-        n = self.make('frenet')
-        try:
-            self.assertIsInstance(n.planner, fp.FrenetPlanner)
-            self.assertIs(n.planner.checker, n.checker)
-            self.assertAlmostEqual(n.planner.ramp_in_m, 2.0)
-            self.assertAlmostEqual(n.planner.a_lat, 1.2)
-        finally:
-            self.close(n)
-
-    def test_the_mode_key_overrides_the_global_planner_key(self):
-        n = self.make('offset', mode_planner='frenet')
         try:
             self.assertIsInstance(n.planner, fp.FrenetPlanner)
             self.assertEqual(n.planner_kind, 'frenet')
+            self.assertIs(n.planner.checker, n.checker)
+            self.assertAlmostEqual(n.planner.ramp_in_m, 2.0)
+            self.assertAlmostEqual(n.planner.a_lat, 1.4)
         finally:
-            self.close(n)
-
-    def test_another_mode_is_untouched_by_the_mode_key(self):
-        n = self.make('offset', mode_planner='frenet', mode='q1')
-        try:
-            self.assertIsInstance(n.planner, fp.FrenetPlanner)
-        finally:
-            self.close(n)
-        n = self.make('offset', mode_planner=None, mode='q1')
-        try:
-            self.assertIsInstance(n.planner, ob.AvoidPlanner)
-        finally:
-            self.close(n)
-
-    def test_the_command_line_override_wins_over_both_keys(self):
-        n = self.make('frenet', mode_planner='frenet', arg_planner='offset')
-        try:
-            self.assertIsInstance(n.planner, ob.AvoidPlanner)
-            self.assertEqual(n.planner_kind, 'offset')
-        finally:
-            self.close(n)
-
-    def test_an_unknown_key_refuses_to_start(self):
-        import rclpy
-        with self.assertRaises(SystemExit):
-            n = self.make('lattice')
-            self.close(n)
-        if rclpy.ok():
+            n.kb.stop()
+            n.kb.join(1.)
+            n.destroy_node()
             rclpy.shutdown()
 
 

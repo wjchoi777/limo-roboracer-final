@@ -17,9 +17,7 @@ sys.path.insert(0, os.path.join(REAL, 'diag'))
 sys.path.insert(0, os.path.join(REAL, 'launch'))
 import bringup_parts as bp
 import diaglib
-import handover_check as hc
 import limo_ops as lo
-import load_sampler as ls
 
 FAILS = []
 ACCOUNT = 'agi' + 'lex'
@@ -108,81 +106,6 @@ def t_3_mapping_verdict_blocks_a_warn_path():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def t_4_handover_check_reads_the_car_state():
-    with open(os.path.join(REAL, 'config', 'robot.yaml')) as fh:
-        cfg = yaml.safe_load(fh)
-    topics = cfg['topics']
-    want = {'scan': topics['scan'], 'odom': topics['odom'], 'imu': topics['imu'],
-            'filtered': diaglib.filtered_odom_names(topics),
-            'cmd_vel': topics['cmd_vel'], 'ack_cmd': topics['ack_cmd'],
-            'limo_status': topics['limo_status'], 'lidar': cfg['lidar'],
-            'relay': True, 'config_name': 'robot.yaml'}
-    scan = {'beams': 249, 'angle_min': -1.9199, 'angle_max': 1.9083,
-            'angle_increment': 0.015438, 'range_min': 0.01, 'range_max': 64.0}
-    env = {'user': 'wego', 'home': '/home/wego', 'domain': ''}
-    good = {'/scan': 10.0, '/odom': 50.0, '/imu': 100.0, '/odometry/filtered': 30.0}
-    seen = list(good) + ['/limo/ack_cmd', '/limo_status']
-    status = {'motion_mode': 1, 'control_mode': 1, 'battery_voltage': 11.8}
-    rows = {r[0]: r[1] for r in hc.verdict_rows(env, seen, good, status, want, 10.0, 'PRO', scan, 1)}
-    check('a healthy car has no FAIL', [k for k, v in rows.items() if v == 'FAIL'], [])
-    check('ackermann motion mode passes', rows['motion_mode (Ackermann)'], 'PASS')
-    check('command control mode passes', rows['control_mode (명령 모드)'], 'PASS')
-
-    rows = {r[0]: (r[1], r[3]) for r in hc.verdict_rows(
-        env, seen, {'/scan': 10.0, '/imu': 100.0}, status, want, 10.0, 'PRO', scan, 1)}
-    check('no /odom is a FAIL', rows['/odom 수신'][0], 'FAIL')
-    check('and it names the ackermann driver',
-          'limo_ackerman_base' in rows['/odom 수신'][1], True)
-
-    rows = {r[0]: (r[1], r[3]) for r in hc.verdict_rows(
-        env, seen, good, {'motion_mode': 1, 'control_mode': 3, 'battery_voltage': 11.8},
-        want, 10.0, 'PRO', scan, 1)}
-    check('remote control on (control_mode 3) is a FAIL',
-          rows['control_mode (명령 모드)'][0], 'FAIL')
-    check('and it says to turn the remote off',
-          '리모컨을 끄고' in rows['control_mode (명령 모드)'][1], True)
-
-    rows = {r[0]: r[1] for r in hc.verdict_rows(
-        env, seen, good, {'motion_mode': 0, 'control_mode': 1, 'battery_voltage': 11.8},
-        want, 10.0, 'PRO', scan, 1)}
-    check('four-wheel-diff mode is a FAIL', rows['motion_mode (Ackermann)'], 'FAIL')
-
-    rows = {r[0]: r[1] for r in hc.verdict_rows(env, seen, good, None, want, 10.0, 'PRO', scan, 1)}
-    check('no /limo_status is a FAIL', rows['/limo_status'], 'FAIL')
-
-    rows = {r[0]: r[1] for r in hc.verdict_rows(
-        {'user': 'wego', 'home': '/home/wego', 'domain': '7'}, seen, good, status,
-        want, 10.0, 'PRO', scan, 1)}
-    check('a non-zero ROS_DOMAIN_ID is a WARN, not a silent pass',
-          rows['ROS_DOMAIN_ID'], 'WARN')
-
-    rows = {r[0]: r[1] for r in hc.verdict_rows(
-        env, ['/scan', '/odom'], good, status, want, 10.0, 'PRO', scan, 1)}
-    check('a missing relay topic is a FAIL', rows['중계 토픽 존재'], 'FAIL')
-
-
-def t_5_load_sampler_summarises_what_the_next_session_needs():
-    samples = [{'t': 0, 'cpu_pct': 40.0, 'cores': 6,
-                'procs': {'race_node_real.py': 90.0, 'amcl': 30.0},
-                'topics': {'/scan': 9.8, '/odometry/filtered': 29.0},
-                'race': {'plan_age': 0.2, 'scan_ms': 12.0}},
-               {'t': 5, 'cpu_pct': 80.0, 'cores': 6,
-                'procs': {'race_node_real.py': 120.0, 'amcl': 35.0},
-                'topics': {'/scan': 9.1, '/odometry/filtered': 25.0},
-                'race': {'plan_age': 0.5, 'scan_ms': 30.0}}]
-    text = ls.summarize(samples, ['/scan', '/odometry/filtered'])
-    for needle in ('전체 CPU', 'race_node_real.py', '/scan', '/odometry/filtered',
-                   'plan_age', 'scan_ms'):
-        check('the summary reports %s' % needle, needle in text, True)
-    check('it reports the worst total CPU', '최대 80%' in text, True)
-    check('an empty run does not crash', '표본이 없다' in ls.summarize([], []), True)
-    check('p95 of one sample is that sample', ls.pct([7.0], 0.95), 7.0)
-    check('the launch passes the filtered odometry topic to the sampler',
-          '/odometry/filtered' in lo.sampler_cmd(REPO, '/tmp/x',
-                                                 os.path.join(REAL, 'config',
-                                                              'robot.yaml'))[-3], True)
-
-
 def t_6_no_hardcoded_robot_account():
     bad = []
     for root, dirs, files in os.walk(REPO):
@@ -236,8 +159,6 @@ def main():
     for fn in (t_1_bringup_finds_the_class_files,
                t_2_bringup_static_tf_uses_the_measured_mount,
                t_3_mapping_verdict_blocks_a_warn_path,
-               t_4_handover_check_reads_the_car_state,
-               t_5_load_sampler_summarises_what_the_next_session_needs,
                t_6_no_hardcoded_robot_account,
                t_7_filtered_odometry_accepts_both_names):
         print('')

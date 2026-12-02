@@ -79,7 +79,7 @@ class RejoinSearchResumes(unittest.TestCase):
     """A held car cannot change its pose, so the search must not restart."""
 
     def setUp(self):
-        self.cfg = yaml.safe_load((RACE.parent / 'config/default_PRO.yaml').read_text())
+        self.cfg = yaml.safe_load((RACE.parent / 'config/robot.yaml').read_text())
         self.path = circle_path()
         self.checker = make_checker(self.path)
         self.field = self.checker.field
@@ -139,10 +139,10 @@ class RejoinHandsBackWhenItFindsNothing(unittest.TestCase):
               rejoin_trigger=0.35, rejoin_clear=0.15, rejoin_clear_heading=0.25,
               rejoin_blocked_since=None, rejoin_block_s=1.5, rejoin_handover_s=3.0,
               rejoin_suppress_s=2.0, rejoin_suppressed_until=0.0, rejoin_giveups=0,
-              rejoin_handovers=0, allow_reverse=False, force_stuck=False,
+              rejoin_handovers=0,
               rejoin_events=[], depart_events=[], max_lat_err_seen=0.0,
               moved_window_m=0.0, motion_eps=0.02, lat_i=0.0, rejoin_target=None,
-              rejoin_obs_pts=None, rejoin_snap_off=None, args=S(mode='q2'),
+              rejoin_obs_pts=None, rejoin_snap_off=None, args=S(mode='unified'),
               nearest_idx=0, rejoin_speed=0.3,
               logs=[])
         n.log = n.logs.append
@@ -185,23 +185,19 @@ class RejoinHandsBackWhenItFindsNothing(unittest.TestCase):
         self.assertEqual(self.tick(n, 111.0, lat=0.9), {'reachable': False})
         self.assertEqual(n.rejoin_state, 'forward')
 
-    def test_reverse_is_for_a_blocked_plan_not_for_an_open_one(self):
-        # With --allow-reverse the reverse is withheld by its own gates, so an
-        # open plan must still get the hand-back instead of waiting for it.
-        n = self.node(allow_reverse=True)
+    def test_an_open_plan_gets_the_hand_back(self):
+        n = self.node()
         self.tick(n, 100.0)
         self.assertIsNone(self.tick(n, 104.0))
         self.assertEqual(n.rejoin_giveups, 1)
-        self.assertEqual(n.rejoin_handovers, 0)
-        self.assertFalse(n.force_stuck)
 
-    def test_a_blocked_plan_hands_over_to_reverse_when_it_is_allowed(self):
-        n = self.node(allow_reverse=True)
+    def test_a_blocked_plan_holds_and_never_reverses(self):
+        n = self.node()
         self.tick(n, 100.0, nominal_blocked=True)
         self.tick(n, 104.0, nominal_blocked=True)
-        self.assertEqual(n.rejoin_handovers, 1)
+        self.assertEqual(n.rejoin_handovers, 0)
         self.assertEqual(n.rejoin_giveups, 0)
-        self.assertTrue(n.force_stuck)
+        self.assertTrue(any('holding' in m for m in n.logs))
 
 
 class DeferVehicleGate(unittest.TestCase):

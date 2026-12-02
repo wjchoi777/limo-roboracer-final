@@ -9,7 +9,6 @@ body:
   half_width_plan_m: 0.155
   lidar_x_m: 0.103
   lidar_z_m: -0.034
-light_stage: 2
 vehicle:
   wheelbase_m: 0.2
   track_m: 0.172
@@ -28,25 +27,10 @@ limits:
   a_lat_max: 1.4
   a_long_max: 0.6
 diag:
-  speed_max_mps: 0.3
-  speed_max_fast_mps: 0.5
-  test_duration_s: 4.0
-  pause_between_s: 2.0
-  straight_limit_m: 1.5
-  sweep_yaw_limit_rad: 6.283185
   script_timeout_s: 300
-  min_speed_fraction: 0.5
-calib_warn:
-  straight_yaw_rate_max: 0.05
-  straight_test_speed: 0.2
-  kappa_realized_min_ratio: 0.85
-  kappa_lr_diff_max_ratio: 0.15
-  speed_ratio_min: 0.9
-  speed_ratio_max: 1.1
-  stop_distance_max_m: 0.15
-  stop_test_speed: 0.3
 limo_status:
   ackermann_motion_mode: 1
+  command_control_mode: 1
   motion_mode_names:
     0: four_wheel_diff
     1: ackermann
@@ -122,7 +106,6 @@ race:
     rate_hz: 30.0
     lookahead_base: 0.2
     lookahead_gain: 0.3
-    cmd_latency_s: 0.0
     lookahead_min_m: 0.12
     lookahead_floor_enable: false
     lookahead_floor_m: 0.45
@@ -137,32 +120,6 @@ race:
     slow_after_s: 0.2
     stop_after_s: 0.5
     slow_factor: 0.4
-  modes:
-    unified:
-      planner: frenet
-      speed_max: 1.0
-      a_lat_max: 1.4
-      allow_reverse: false
-    q1:
-      planner: offset
-      speed_max: 1.0
-      a_lat_max: 1.4
-      allow_reverse: false
-    q2:
-      planner: frenet
-      speed_max: 0.8
-      a_lat_max: 1.2
-      allow_reverse: false
-    q3:
-      planner: offset
-      speed_max: 1.0
-      a_lat_max: 1.4
-      allow_reverse: false
-    race:
-      planner: frenet
-      speed_max: 1.0
-      a_lat_max: 1.4
-      allow_reverse: false
   obstacles:
     enable: true
     range_m: 3.0
@@ -194,8 +151,12 @@ race:
     narrow_gate: 0.25
     hold_m: 0.0
     tight_slack: 0.0
+  modes:
+    unified:
+      planner: frenet
+      speed_max: 1.0
+      a_lat_max: 1.4
   obs2:
-    planner: offset
     frenet:
       d_step_m: 0.05
       transition_min_m: 0.6
@@ -280,31 +241,12 @@ race:
       rival_size_m: 0.55
       obstacle_size_max_m: 0.5
     plan:
-      obs_clear_min_m: 0.2
-      obs_clear_want_m: 0.32
-      wall_clear_min_m: 0.05
-      offset_step_m: 0.04
       ramp_in_m: 2.0
       ramp_out_m: 1.2
-      join_gap_m: 1.2
-      segment_pad_m: 0.35
-      commit_eps_m: 0.06
-      speed_min_mps: 0.3
       speed_clear_ref_m: 0.34
       check_stride: 1
       rollout_candidates: 4
-      coarse_step_m: 0.12
       budget_ms: 45.0
-      wall_clear_floor_m: 0.02
-      obs_clear_floor_m: 0.06
-      relax_steps: 1
-      relaxed_speed_min_mps: 0.2
-      relax_budget_ms: 30.0
-      kappa_gate_enable: false
-      kappa_gate_max: 2.0
-      apex_kappa: 0.8
-      apex_outer_strict: 0.6
-    coarse_step_m: 0.12
     budget_ms: 45.0
     rollout:
       enable: true
@@ -333,25 +275,6 @@ race:
       slow_speed_mps: 0.35
       same_dir_cos: 0.6
       steer_around: true
-    stuck:
-      enable: true
-      progress_eps_m: 0.08
-      trigger_s: 3.0
-      reverse_m: 0.5
-      reverse_speed_mps: 0.15
-      reverse_kappa: 1.2
-      rear_clear_min_m: 0.35
-      max_attempts: 3
-      hard_stop_limit_s: 4.5
-      trail_step_m: 0.05
-      trail_points: 120
-      reverse_budget_m: 0.6
-      reverse_step_cap_m: 0.3
-      reverse_standstill_s: 2.5
-      reverse_stop_dist_m: 0.10
-      escape_probe_m: 0.8
-      escape_margin_m: 0.02
-      escape_samples: 9
     rejoin:
       project_back_idx: 6
       project_forward_idx: 46
@@ -381,6 +304,7 @@ race:
       min_move_m: 0.04
       min_speed_mps: 0.03
   selfcheck:
+    standstill_log_s: 4.5
     scan_min_hz: 5.0
     odom_min_hz: 10.0
     match_max_m: 0.14
@@ -433,5 +357,3 @@ race:
       cost_max_m: 0.14
       margin_min_m: 0.05
       separate_m: 4.0
-    carto:
-      pbstream: ''
