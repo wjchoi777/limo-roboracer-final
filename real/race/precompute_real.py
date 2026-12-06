@@ -26,7 +26,7 @@ def path_cfg(cfg, fast):
 
 
 def build_one(seed_pts, field, free_mask, pc, limits, seed_smooth, recenter_rounds,
-              n_out, cap, log=print):
+              n_out, cap, widen=False, log=print):
     res, origin = field.resolution, field.origin
     margin = float(limits['half_width_plan']) + float(pc.get('safety_margin', 0.05))
     raw = np.asarray(seed_pts, dtype=np.float64)
@@ -58,6 +58,21 @@ def build_one(seed_pts, field, free_mask, pc, limits, seed_smooth, recenter_roun
                                   floor=float(pc.get('clear_floor', 0.0)))
         race = rl.resample_closed(race, n_out,
                                   smooth_iters=int(pc.get('smooth_iters_final', 8)))
+    if widen:
+        _, nw = rl.compute_normals(race)
+        wl, wr = rl.track_bounds(race, nw, free_mask, res, origin, max_width=2.0,
+                                 step=0.02)
+        hi = np.maximum(0.0, np.asarray(wl) - margin)
+        lo = np.minimum(0.0, -(np.asarray(wr) - margin))
+        wide, k_wide, at = rl.min_curvature_line(
+            race, nw, lo, hi, float(pc.get('precheck_window_m', 0.18)))
+        if at[0] != 'none':
+            log('corridor widening: max |kappa| %.3f -> %.3f (%s win %d fraction %.2f)'
+                % (float(np.abs(rl.curvature_windowed(
+                    race, float(pc.get('precheck_window_m', 0.18)))).max()),
+                   k_wide, at[0], at[1], at[2]))
+            race = rl.resample_closed(wide, n_out,
+                                      smooth_iters=int(pc.get('smooth_iters_final', 8)))
     race = rl.cap_curvature(field, race, cap, int(pc.get('kappa_rounds', 300)),
                             floor=float(pc.get('kappa_floor', 0.24)),
                             allow=float(pc.get('kappa_allow', 0.12)), log=log)
@@ -87,17 +102,17 @@ def build_one(seed_pts, field, free_mask, pc, limits, seed_smooth, recenter_roun
 _JOB = {}
 
 
-def _init_pool(seed_pts, field, free_mask, pc, limits, n_out, cap):
-    _JOB['args'] = (seed_pts, field, free_mask, pc, limits, n_out, cap)
+def _init_pool(seed_pts, field, free_mask, pc, limits, n_out, cap, widen):
+    _JOB['args'] = (seed_pts, field, free_mask, pc, limits, n_out, cap, widen)
 
 
 def _worker(variant):
-    seed_pts, field, free_mask, pc, limits, n_out, cap = _JOB['args']
+    seed_pts, field, free_mask, pc, limits, n_out, cap, widen = _JOB['args']
     msgs = []
     sm, rr = variant
     try:
         data, sc = build_one(seed_pts, field, free_mask, pc, limits, sm, rr, n_out, cap,
-                             log=msgs.append)
+                             widen=widen, log=msgs.append)
         sc['msgs'] = msgs
         return data, sc
     except Exception as exc:
@@ -230,13 +245,39 @@ def main():
     print('seed: %s, %d points, reference length %.2f m'
           % (seed_used, len(seed_pts), limits['length_ref']))
 
-    cap = float(pc.get('kappa_cap', 0.0))
-    if cap <= 0.0:
-        cap = min(float(lim.get('path_kappa_max', 1.40)),
-                  limits['a_lat_max'] / max(limits['speed_max'] ** 2, 1e-6))
+    forced = float(pc.get('kappa_cap', 0.0))
+    base_cap = min(float(lim.get('path_kappa_max', 1.40)),
+                   limits['a_lat_max'] / max(limits['speed_max'] ** 2, 1e-6))
+    relaxed_cap = min(float(lim.get('path_kappa_max_relaxed', base_cap)),
+                      limits['kappa_steer_cap'],
+                      float(cfg.get('race', {}).get('control', {}).get('kappa_max', 1e9)))
+    precheck = None
+    if forced > 0.0:
+        cap, cap_source = forced, 'config kappa_cap'
+    elif int(pc.get('precheck_enable', 1)) and relaxed_cap > base_cap:
+        precheck = rl.kappa_floor_estimate(
+            seed_pts, field, free_mask,
+            float(limits['half_width_plan']) + float(pc.get('safety_margin', 0.05)),
+            step_m=float(pc.get('precheck_step_m', 0.03)),
+            smooth_win=int(pc.get('smooth_win_center', 9)),
+            window_m=float(pc.get('precheck_window_m', 0.18)))
+        cap, which = rl.pick_kappa_cap(precheck['kappa_min_est'], base_cap, relaxed_cap)
+        cap_source = 'pre-check %s' % which
+        print('pre-check: narrowest corner needs |kappa| %.3f 1/m at (%.2f, %.2f) with the '
+              'full %.2f m corridor (centre line %.3f, %d points, %.2f s)'
+              % (precheck['kappa_min_est'], precheck['sharpest_xy'][0],
+                 precheck['sharpest_xy'][1], precheck['width_min_m'],
+                 precheck['kappa_seed_center'], precheck['points'], precheck['seconds']))
+        print('pre-check: cap %.3f 1/m adopted (base %.3f, relaxed %.3f)'
+              % (cap, base_cap, relaxed_cap))
+    else:
+        cap, cap_source = base_cap, 'base'
+    widen = bool(precheck is not None and cap > base_cap + 1e-9
+                 and int(pc.get('widen_when_relaxed', 1)))
     limits['path_kappa_cap'] = cap
-    print('curvature cap %.3f 1/m, reject past %.3f 1/m (driver clamp %.3f 1/m x %.2f)'
-          % (cap, limits['kappa_steer_cap'], limits['kappa_driver_cap'],
+    print('curvature cap %.3f 1/m from %s, reject past %.3f 1/m '
+          '(driver clamp %.3f 1/m x %.2f)'
+          % (cap, cap_source, limits['kappa_steer_cap'], limits['kappa_driver_cap'],
              float(pc.get('kappa_safety_frac', 0.92))))
 
     variants = parse_variants(pc.get('candidates', '15:2'), pc.get('recenter_rounds', 2))
@@ -257,14 +298,15 @@ def main():
                 ctx = mp.get_context('fork')
                 with ctx.Pool(processes=min(len(vs), mp.cpu_count()),
                               initializer=_init_pool,
-                              initargs=(seed_pts, field, free_mask, pc, limits, n_out, cap)) as pool:
+                              initargs=(seed_pts, field, free_mask, pc, limits, n_out,
+                                        cap, widen)) as pool:
                     results = pool.map(_worker, vs)
             except Exception as exc:
                 print('parallel build failed (%s: %s), running serially'
                       % (type(exc).__name__, exc))
                 results = None
         if results is None:
-            _init_pool(seed_pts, field, free_mask, pc, limits, n_out, cap)
+            _init_pool(seed_pts, field, free_mask, pc, limits, n_out, cap, widen)
             results = [_worker(v) for v in vs]
         timings[tag] = time.time() - ts
         out = []
@@ -333,6 +375,9 @@ def main():
         'seed_length_m': '%.3f' % limits['length_ref'],
         'points': n_out,
         'kappa_cap': '%.4f' % cap,
+        'kappa_cap_source': cap_source,
+        'kappa_min_est': ('%.4f' % precheck['kappa_min_est']) if precheck else '',
+        'corridor_widening': int(widen),
         'seed_smooth': sm,
         'recenter_rounds': rr,
         'speed_max': '%.3f' % limits['speed_max'],
@@ -360,6 +405,9 @@ def main():
         'time_budget_s': args.time_budget, 'budget_exceeded': budget_hit,
         'seed': seed_used, 'seed_length_m': limits['length_ref'],
         'points': n_out, 'kappa_cap': cap, 'verdict': verdict, 'warnings': warnings,
+        'kappa_cap_base': base_cap, 'kappa_cap_relaxed': relaxed_cap,
+        'kappa_cap_source': cap_source, 'kappa_precheck': precheck,
+        'corridor_widening': widen,
         'chosen': {'seed_smooth': sm, 'recenter_rounds': rr},
         'score': {k: v for k, v in sc.items() if k != 'msgs'},
         'length_m': float(ds.sum()), 'ideal_lap_s': est,
@@ -434,7 +482,8 @@ def write_report(session, r):
          '- config: `%s`' % r['config'],
          '- map: `%s`' % r['map_yaml'],
          '- seed: **%s**, reference length %s m' % (r['seed'], f(r['seed_length_m'], 2)),
-         '- path points %d, curvature cap %s 1/m' % (r['points'], f(r['kappa_cap'])),
+         '- path points %d, curvature cap %s 1/m from %s'
+         % (r['points'], f(r['kappa_cap']), r.get('kappa_cap_source', 'base')),
          '- verdict: **%s**' % r['verdict'],
          '- total %s s (per candidate set: %s)'
          % (f(r['total_s'], 2), ', '.join('%s %ss' % (k, f(v, 2))
@@ -443,6 +492,26 @@ def write_report(session, r):
     if r['time_budget_s']:
         L.append('- time budget %s s, exceeded: %s' % (f(r['time_budget_s'], 0),
                                                        r['budget_exceeded']))
+        L.append('')
+    pk = r.get('kappa_precheck')
+    if pk:
+        L.append('## curvature cap pre-check')
+        L.append('')
+        L.append('- estimated smallest |kappa| the corridor allows: **%s 1/m** '
+                 '(seed centre line %s 1/m)'
+                 % (f(pk['kappa_min_est']), f(pk['kappa_seed_center'])))
+        L.append('- adopted cap **%s 1/m** (base %s, relaxed %s, source %s)'
+                 % (f(r['kappa_cap']), f(r['kappa_cap_base']), f(r['kappa_cap_relaxed']),
+                    r.get('kappa_cap_source', 'base')))
+        L.append('- corridor widening in the build: **%s**'
+                 % ('on' if r.get('corridor_widening') else 'off'))
+        L.append('- pre-check took **%s s** on %s points, corridor %s..%s m wide'
+                 % (f(pk['seconds'], 2), pk['points'], f(pk['width_min_m']),
+                    f(pk['width_mean_m'])))
+        L.append('- sharpest point (%s, %s), widening profile %s win %s fraction %s'
+                 % (f(pk['sharpest_xy'][0], 2), f(pk['sharpest_xy'][1], 2),
+                    pk['widen_profile'], pk['widen_smooth_win'],
+                    f(pk['widen_fraction'], 2)))
         L.append('')
     if r['warnings']:
         L.append('## warnings')
