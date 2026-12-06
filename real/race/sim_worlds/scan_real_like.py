@@ -79,6 +79,10 @@ def main(argv=None):
     ap.add_argument('--blocked-from', type=int)
     ap.add_argument('--blocked-count', type=int)
     ap.add_argument('--seed', type=int, default=7)
+    ap.add_argument('--out-frame', default=None,
+                    help='frame_id to stamp the republished scan with')
+    ap.add_argument('--range-noise', type=float, default=0.0,
+                    help='extra gaussian range noise sigma in m on the returning beams')
     ap.add_argument('--report-every', type=float, default=10.0)
     args = ap.parse_args(argv)
     profile = PROFILES[args.profile]
@@ -117,14 +121,24 @@ def main(argv=None):
                    want[0], want[-1], args.angle_increment, args.range_min,
                    args.range_max, 1.0 / max(args.scan_time, 1e-6), args.drop,
                    blocked or 'none'))
+            if args.range_noise > 0.0:
+                self.get_logger().info('extra range noise sigma %.3f m'
+                                       % args.range_noise)
 
         def on_scan(self, msg):
             drop_mask = self.rng.random(args.beams) < args.drop
             out = degrade(msg.ranges, msg.angle_min, msg.angle_increment,
                           msg.range_min, msg.range_max, want, drop_mask, blocked,
                           args.range_min, args.range_max)
+            if args.range_noise > 0.0:
+                live = out > args.range_min
+                out = np.where(live, np.maximum(
+                    out + self.rng.normal(0.0, args.range_noise, args.beams),
+                    args.range_min + 1e-6), out)
             new = LaserScan()
             new.header = msg.header
+            if args.out_frame:
+                new.header.frame_id = args.out_frame
             new.angle_min = float(want[0])
             new.angle_max = float(want[-1])
             new.angle_increment = float(args.angle_increment)

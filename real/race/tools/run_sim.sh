@@ -15,6 +15,8 @@ SCAN_FILTER="${SCAN_FILTER:-}"
 SCAN_FILTER_ARGS="${SCAN_FILTER_ARGS:-}"
 SCAN_FILTER_SCRIPT="${SCAN_FILTER_SCRIPT:-$RACE/sim_worlds/scan_real_like.py}"
 LOC_ARGS="${LOC_ARGS:-}"
+PRE_RACE_CMD="${PRE_RACE_CMD:-}"
+EXTRA_NODE_CMD="${EXTRA_NODE_CMD:-}"
 D="$WS/logs/tmp/$TAG"
 SCRIPT="$RACE/localization/launch_amcl.py"; LOC_JSON=launch_amcl.json
 
@@ -32,6 +34,7 @@ cleanup() {
   [ "$CLEANED" -eq 1 ] && return
   CLEANED=1
   stop_filter
+  stop_extra
   timeout 300 bash "$SIMCTL" stop >/dev/null 2>&1 || true
   if [ -f "$D/groundtruth.csv" ] && [ -f "$D/race_node_real.json" ]; then
     python3 "$HERE/sim_groundtruth.py" --outdir "$D" --summarize > "$D/verification.log" 2>&1 || true
@@ -126,6 +129,29 @@ start_filter() {
   done
   return 1
 }
+run_pre_race() {
+  [ -z "$PRE_RACE_CMD" ] && return 0
+  timeout 120 docker exec limo_gazebo_humble bash -lc \
+    "cd $WS && source /opt/ros/humble/setup.bash && $PRE_RACE_CMD" \
+    > "$D/pre_race.log" 2>&1 || return 1
+  tail -2 "$D/pre_race.log"
+  return 0
+}
+start_extra() {
+  [ -z "$EXTRA_NODE_CMD" ] && return 0
+  timeout 60 docker exec -d limo_gazebo_humble bash -lc \
+    "cd $WS && source /opt/ros/humble/setup.bash && echo \$\$ > $D/extra.pid && exec $EXTRA_NODE_CMD > $D/extra.log 2>&1" || return 1
+  sleep 3
+  return 0
+}
+stop_extra() {
+  local pid
+  [ -f "$D/extra.pid" ] || return 0
+  pid="$(cat "$D/extra.pid" 2>/dev/null)"
+  [[ "$pid" =~ ^[0-9]+$ ]] || return 0
+  timeout 30 docker exec limo_gazebo_humble bash -lc \
+    "kill -INT $pid 2>/dev/null; for i in 1 2 3 4 5; do kill -0 $pid 2>/dev/null || exit 0; sleep 1; done; kill -TERM $pid 2>/dev/null; true" >/dev/null 2>&1 || true
+}
 start_monitor() {
   timeout 60 docker exec -d limo_gazebo_humble bash -lc "cd $WS && source /opt/ros/humble/setup.bash && exec python3 -u $HERE/sim_groundtruth.py --world $D/observed.world --outdir $D > $D/groundtruth.log 2>&1" || return 1
   for i in $(seq 1 15); do
@@ -148,6 +174,8 @@ run_race() {
 start_sim || { echo 'sim failed'; exit 1; }
 echo "sim up (world $(basename "$WORLD"))${SCAN_FILTER:+ scan=$SCAN_FILTER}"
 start_filter || { echo 'scan filter failed'; exit 1; }
+start_extra || { echo 'extra node failed'; exit 1; }
+run_pre_race || { echo 'pre-race command failed'; exit 1; }
 if [ -z "${SKIP_LOC:-}" ]; then
   start_loc loc.log || { echo 'localization failed'; exit 1; }
 else
@@ -160,6 +188,8 @@ if grep -q 'REFUSING TO START' "$D/run.log" 2>/dev/null; then
   cp "$D/run.log" "$D/run_refused.log"
   start_sim || exit 1
   start_filter || exit 1
+  start_extra || exit 1
+  run_pre_race || exit 1
   if [ -z "${SKIP_LOC:-}" ]; then start_loc loc2.log || exit 1; fi
   start_monitor || exit 1
   run_race "$@"
