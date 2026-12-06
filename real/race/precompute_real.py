@@ -58,21 +58,25 @@ def build_one(seed_pts, field, free_mask, pc, limits, seed_smooth, recenter_roun
                                   floor=float(pc.get('clear_floor', 0.0)))
         race = rl.resample_closed(race, n_out,
                                   smooth_iters=int(pc.get('smooth_iters_final', 8)))
-    if widen:
-        _, nw = rl.compute_normals(race)
-        wl, wr = rl.track_bounds(race, nw, free_mask, res, origin, max_width=2.0,
+    def widen_in_corridor(pts, tag):
+        _, nw = rl.compute_normals(pts)
+        wl, wr = rl.track_bounds(pts, nw, free_mask, res, origin, max_width=2.0,
                                  step=0.02)
         hi = np.maximum(0.0, np.asarray(wl) - margin)
         lo = np.minimum(0.0, -(np.asarray(wr) - margin))
         wide, k_wide, at = rl.min_curvature_line(
-            race, nw, lo, hi, float(pc.get('precheck_window_m', 0.18)))
-        if at[0] != 'none':
-            log('corridor widening: max |kappa| %.3f -> %.3f (%s win %d fraction %.2f)'
-                % (float(np.abs(rl.curvature_windowed(
-                    race, float(pc.get('precheck_window_m', 0.18)))).max()),
-                   k_wide, at[0], at[1], at[2]))
-            race = rl.resample_closed(wide, n_out,
-                                      smooth_iters=int(pc.get('smooth_iters_final', 8)))
+            pts, nw, lo, hi, float(pc.get('precheck_window_m', 0.18)))
+        if at[0] == 'none':
+            return pts
+        log('corridor widening (%s): max |kappa| %.3f -> %.3f (%s win %d fraction %.2f)'
+            % (tag, float(np.abs(rl.curvature_windowed(
+                pts, float(pc.get('precheck_window_m', 0.18)))).max()),
+               k_wide, at[0], at[1], at[2]))
+        return rl.resample_closed(wide, n_out,
+                                  smooth_iters=int(pc.get('smooth_iters_final', 8)))
+
+    if widen:
+        race = widen_in_corridor(race, 'corridor')
     race = rl.cap_curvature(field, race, cap, int(pc.get('kappa_rounds', 300)),
                             floor=float(pc.get('kappa_floor', 0.24)),
                             allow=float(pc.get('kappa_allow', 0.12)), log=log)
@@ -352,6 +356,30 @@ def main():
             print('no candidate met the limits, trying the fallback set')
             cands += run_set(fallback, 'fallback')
             best = pick(cands, True)
+        if best is None and not budget_hit and not widen and precheck is not None \
+                and cap < relaxed_cap - 1e-9:
+            print('no candidate met the limits at cap %.3f 1/m, the corridor allows '
+                  '%.3f - taking the relaxed cap %.3f 1/m instead'
+                  % (cap, precheck['kappa_min_est'], relaxed_cap))
+            cap, cap_source = relaxed_cap, 'fallback relaxed'
+            limits['path_kappa_cap'] = cap
+            best = pick(cands, True)
+            if best is None:
+                cands += run_set(variants, 'relaxed')
+                best = pick(cands, True)
+                if best is None and fallback:
+                    cands += run_set(fallback, 'relaxed fallback')
+                    best = pick(cands, True)
+        if best is None and not budget_hit and not widen \
+                and int(pc.get('widen_when_over_cap', 1)) and precheck is not None \
+                and precheck['kappa_min_est'] <= cap + 1e-9:
+            print('no candidate met the limits, retrying with corridor widening')
+            widen = True
+            cands += run_set(variants, 'widen')
+            best = pick(cands, True)
+            if best is None and fallback:
+                cands += run_set(fallback, 'widen fallback')
+                best = pick(cands, True)
         if best is None:
             best = pick(cands, False)
             if best is not None:
@@ -364,6 +392,7 @@ def main():
         return 1
 
     data, sc, sm, rr = best
+    sc['n_overk'] = int((np.abs(data['path_kappa']) > cap).sum())
     print('chosen candidate: seed_smooth=%d recenter=%d (body clearance %.4f m, max|kappa| %.2f)'
           % (sm, rr, sc['minclr'], sc['maxk']))
 
@@ -380,6 +409,7 @@ def main():
         'kappa_cap_source': cap_source,
         'kappa_min_est': ('%.4f' % precheck['kappa_min_est']) if precheck else '',
         'corridor_widening': int(widen),
+        'widen_when_over_cap': int(pc.get('widen_when_over_cap', 1)),
         'seed_smooth': sm,
         'recenter_rounds': rr,
         'speed_max': '%.3f' % limits['speed_max'],
@@ -410,6 +440,7 @@ def main():
         'kappa_cap_base': base_cap, 'kappa_cap_relaxed': relaxed_cap,
         'kappa_cap_source': cap_source, 'kappa_precheck': precheck,
         'corridor_widening': widen,
+        'widen_when_over_cap': int(pc.get('widen_when_over_cap', 1)),
         'chosen': {'seed_smooth': sm, 'recenter_rounds': rr},
         'score': {k: v for k, v in sc.items() if k != 'msgs'},
         'length_m': float(ds.sum()), 'ideal_lap_s': est,
@@ -509,8 +540,10 @@ def write_report(session, r):
         L.append('- adopted cap **%s 1/m** (base %s, relaxed %s, source %s)'
                  % (f(r['kappa_cap']), f(r['kappa_cap_base']), f(r['kappa_cap_relaxed']),
                     r.get('kappa_cap_source', 'base')))
-        L.append('- corridor widening in the build: **%s**'
-                 % ('on' if r.get('corridor_widening') else 'off'))
+        L.append('- corridor widening in the build: **%s**, widening when a candidate '
+                 'passes the cap: **%s**'
+                 % ('on' if r.get('corridor_widening') else 'off',
+                    'on' if r.get('widen_when_over_cap') else 'off'))
         L.append('- pre-check took **%s s** on %s points, corridor %s..%s m wide'
                  % (f(pk['seconds'], 2), pk['points'], f(pk['width_min_m']),
                     f(pk['width_mean_m'])))

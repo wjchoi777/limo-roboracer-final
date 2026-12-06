@@ -216,6 +216,7 @@ class Config(unittest.TestCase):
             path = cfg['race']['path']
             self.assertEqual(path['kappa_cap'], 0.0)
             self.assertEqual(path['precheck_enable'], 1)
+            self.assertEqual(path['widen_when_over_cap'], 1)
             self.assertGreater(path['precheck_step_m'], 0.0)
             self.assertGreater(path['precheck_window_m'], 0.0)
             self.assertLess(cfg['limits']['path_kappa_max_relaxed'],
@@ -348,6 +349,38 @@ class Precompute(unittest.TestCase):
             self.assertEqual(report['kappa_cap_source'], 'base')
             self.assertIsNone(report['kappa_precheck'])
             self.assertEqual(report['verdict'], 'WARN')
+            self.assertNotIn('taking the relaxed cap', out.stdout)
+            self.assertNotIn('retrying with corridor widening', out.stdout)
+
+    def test_a_corner_the_optimiser_cuts_falls_back_to_the_relaxed_cap(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d) / 'cut'
+            tmp.mkdir()
+            center = rl.resample_closed(hull_track(0.75, 1.3, 8.0), 1100)
+            out, report, md = self.build(tmp, center, 1.0)
+            self.assertEqual(out.returncode, 0, out.stdout[-2000:] + out.stderr[-2000:])
+            self.assertLess(report['kappa_precheck']['kappa_min_est'], 1.4)
+            self.assertIn('taking the relaxed cap', out.stdout)
+            self.assertEqual(report['kappa_cap_source'], 'fallback relaxed')
+            self.assertEqual(report['verdict'], 'PASS')
+            self.assertGreater(report['max_kappa'], 1.4)
+            self.assertLessEqual(report['max_kappa'], 1.8 + 1e-9)
+            self.assertGreaterEqual(report['score']['minclr'], 0.07)
+            self.assertFalse(report['corridor_widening'])
+
+    def test_without_a_higher_cap_the_same_corner_only_warns(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d) / 'cut'
+            tmp.mkdir()
+            center = rl.resample_closed(hull_track(0.75, 1.3, 8.0), 1100)
+            out, report, _ = self.build(tmp, center, 1.0,
+                                        limits__path_kappa_max_relaxed=1.4,
+                                        race__path__widen_when_over_cap=0)
+            self.assertEqual(out.returncode, 0, out.stdout[-2000:] + out.stderr[-2000:])
+            self.assertEqual(report['verdict'], 'WARN')
+            self.assertGreater(report['max_kappa'], 1.4)
+            self.assertNotIn('taking the relaxed cap', out.stdout)
+            self.assertNotIn('retrying with corridor widening', out.stdout)
 
     def test_one_optimisation_pass_only(self):
         with tempfile.TemporaryDirectory() as d:

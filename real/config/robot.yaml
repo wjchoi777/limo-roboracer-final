@@ -72,6 +72,7 @@ race:
     kappa_cap: 0.0
     precheck_enable: 1
     widen_when_relaxed: 1
+    widen_when_over_cap: 1
     precheck_step_m: 0.03
     precheck_window_m: 0.18
     kappa_rounds: 800
