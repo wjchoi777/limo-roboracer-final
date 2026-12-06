@@ -54,6 +54,7 @@ CSV_COLS = ['t', 'lap', 'mode', 'state', 'map_x', 'map_y', 'map_yaw', 'tf_age',
             'v_cmd', 'v_meas', 'avoiding', 'obs_cells', 'obs_offset', 'speed_cap',
             'gt_x', 'gt_y', 'gt_yaw', 'loc_err_m', 'loc_err_yaw',
             'align_dx', 'align_dy', 'align_dyaw', 'align_q', 'yaw_sigma',
+            'cov_xx', 'cov_yy', 'cov_aa',
             'detect_range', 'n_tracks', 'n_static', 'n_dynamic', 'obs_clear',
             'wall_clear', 'dyn_action', 'dyn_clear', 'progress_m',
             'scan_ms', 'plan_ms', 'loop_dt', 'idx_jump',
@@ -2456,6 +2457,9 @@ class RaceNodeReal(Node):
             err = math.hypot(pose[0] - gx, pose[1] - gy)
             eyaw = rl.wrap(pose[2] - gyaw)
             self.loc_err.append((err, abs(eyaw)))
+        cov = self.localization_cov()
+        if cov is not None and not all(math.isfinite(v) for v in cov):
+            cov = None
         self.rows.append({
             't': round(self.run_time(), 4), 'lap': self.lap_count, 'mode': self.args.mode,
             'state': self.state, 'stop_reasons': ';'.join(self.stop_reasons),
@@ -2480,6 +2484,9 @@ class RaceNodeReal(Node):
             'align_dyaw': round(float(self.last_align.get('dyaw', 0.0)), 5),
             'align_q': round(float(self.last_align.get('quality', 0.0)), 4),
             'yaw_sigma': round(float(self.yaw_sigma), 5),
+            'cov_xx': None if cov is None else round(cov[0], 5),
+            'cov_yy': None if cov is None else round(cov[1], 5),
+            'cov_aa': None if cov is None else round(cov[2], 5),
             'detect_range': round(float(self.cur_detect_range), 3),
             'n_tracks': self.n_tracks, 'n_static': self.n_static,
             'n_dynamic': self.n_dynamic,
@@ -2860,6 +2867,12 @@ def summarize(session, args, node):
             'abs_dyaw_max': max([abs(a['dyaw']) for a in node.align_log], default=0.0),
             'yaw_sigma_mean': diaglib.mean([a['yaw_sigma'] for a in node.align_log]),
         },
+        'amcl_cov_max': [max([r['cov_xx'] for r in node.rows if r.get('cov_xx') is not None],
+                             default=None),
+                         max([r['cov_yy'] for r in node.rows if r.get('cov_yy') is not None],
+                             default=None),
+                         max([r['cov_aa'] for r in node.rows if r.get('cov_aa') is not None],
+                             default=None)],
         'tracks_seen': ob.Track._next_id - 1,
         'lat_err_max_m': max(node.lat_abs) if node.lat_abs else None,
         'lat_err_mean_m': diaglib.mean(node.lat_abs) if node.lat_abs else None,
