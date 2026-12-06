@@ -204,10 +204,10 @@ race:
     align:
       enable: true
       cpp: 0
-      trans_range_m: 0.15
-      rot_range_rad: 0.0873
-      coarse_trans_m: 0.07
-      coarse_rot_rad: 0.0436
+      trans_range_m: 0.20
+      rot_range_rad: 0.175
+      coarse_trans_m: 0.10
+      coarse_rot_rad: 0.0583
       fine_steps: 2
       wall_band_m: 0.3
       min_points: 40
