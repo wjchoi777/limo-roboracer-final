@@ -141,10 +141,17 @@ def t_5_the_two_model_configs_differ_only_where_the_cars_differ():
           [b['race']['obstacles']['range_m'], b['race']['obstacles']['cell_m'],
            b['race']['obstacles']['max_cells'], b['race']['obs2']['cluster_min_points'],
            b['race']['obs2']['align']['fine_steps'],
-           b['race']['obs2']['align']['coarse_trans_m'],
-           b['race']['obs2']['align']['coarse_rot_rad'],
            b['race']['obs2']['range_from_speed']['max_m']],
-          [3.0, 0.07, 90, 4, 2, 0.07, 0.0436, 3.0])
+          [3.0, 0.07, 90, 4, 2, 3.0])
+    check('the aligner search covers a corridor around 1 m on both cars',
+          [[c['race']['obs2']['align'][k] for k in ('trans_range_m', 'coarse_trans_m',
+                                                    'rot_range_rad', 'coarse_rot_rad')]
+           for c in (a, b)],
+          [[0.20, 0.10, 0.175, 0.0583]] * 2)
+    check('the aligner grid stays within 2x the old cost',
+          round((2 * 0.20 / 0.10 + 1) ** 2 * (2 * 0.175 / 0.0583 + 1)
+                / ((2 * 0.15 / 0.07 + 1) ** 2 * (2 * 0.0873 / 0.0436 + 1)), 1) <= 2.0,
+          True)
 
 
 def t_6_launch_helpers():
