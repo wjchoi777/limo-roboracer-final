@@ -24,6 +24,7 @@ bridge:
 limits:
   path_kappa_max: 1.4
   path_kappa_max_relaxed: 1.8
+  track_width_min_verified_m: 1.38
   speed_max_mps: 1.0
   a_lat_max: 1.4
   a_long_max: 0.6

@@ -155,6 +155,64 @@ def postprocess_map(session, map_stem, cfg, log):
     }
 
 
+def track_geometry(map_stem, traj_npy, cfg, sim, log):
+    free, occ, res, origin, _ = rl.load_map(map_stem + '.yaml')
+    body = cfg.get('body', {})
+    lim = cfg.get('limits', {})
+    pc = cfg.get('race', {}).get('path', {})
+    traj = np.load(traj_npy)
+    drivable = rl.drivable_mask(
+        free, occ, res, origin, (float(traj[0, 0]), float(traj[0, 1])),
+        hole_fill_max_m2=float(cfg.get('race', {}).get('map', {})
+                               .get('hole_fill_max_m2', 1.2)),
+        log=lambda *a: None)
+    field = rl.WallField(drivable, res, origin, max_dist=4.0)
+    seed = rl.traj_seed(traj_npy, field, log=lambda *a: None)
+    margin = (float(body.get('half_width_plan_m', 0.155))
+              + float(pc.get('safety_margin', 0.05)))
+    est = rl.kappa_floor_estimate(
+        seed, field, drivable, margin,
+        step_m=float(pc.get('precheck_step_m', 0.03)),
+        smooth_win=int(pc.get('smooth_win_center', 9)),
+        window_m=float(pc.get('precheck_window_m', 0.18)))
+    base_cap = min(float(lim.get('path_kappa_max', 1.40)),
+                   float(lim.get('a_lat_max', 1.4))
+                   / max(float(lim.get('speed_max_mps', 1.0)) ** 2, 1e-6))
+    relaxed_cap = min(float(lim.get('path_kappa_max_relaxed', base_cap)),
+                      float(cfg.get('vehicle', {}).get('kappa_max_theoretical', 2.16))
+                      * float(pc.get('kappa_safety_frac', 0.92)),
+                      float(cfg.get('race', {}).get('control', {}).get('kappa_max', 1e9)))
+    cap, which = rl.pick_kappa_cap(est['kappa_min_est'], base_cap, relaxed_cap)
+    safe = float(lim.get('track_width_min_verified_m', 0.0))
+    out = {
+        'corridor_width_min_m': float(est['width_min_m']),
+        'corridor_width_mean_m': float(est['width_mean_m']),
+        'kappa_min_est': float(est['kappa_min_est']),
+        'kappa_seed_center': float(est['kappa_seed_center']),
+        'sharpest_xy': [float(v) for v in est['sharpest_xy']],
+        'kappa_cap': float(cap),
+        'kappa_cap_source': which,
+        'width_verified_m': safe,
+        'seconds': float(est['seconds']),
+    }
+    out['line'] = ('트랙 측정: 최소 통로 폭 %.2f m, 가장 급한 코너 추정 최소 곡률 %.3f 1/m '
+                   '(%.2f, %.2f), 채택 곡률 상한 %.2f 1/m (%s)'
+                   % (out['corridor_width_min_m'], out['kappa_min_est'],
+                      out['sharpest_xy'][0], out['sharpest_xy'][1], cap, which))
+    if safe <= 0.0:
+        out['warning'] = ('검증된 최소 안전 폭이 설정(limits.track_width_min_verified_m)에 '
+                          '없다 - 이 트랙이 안전 범위인지 판단할 근거가 없다')
+    elif out['corridor_width_min_m'] < safe:
+        out['warning'] = ('WARNING: 최소 통로 폭 %.2f m 가 검증된 안전 폭 %.2f m 보다 좁다 '
+                          '- 완주율이 떨어질 수 있다' % (out['corridor_width_min_m'], safe))
+    else:
+        out['warning'] = None
+    log(out['line'])
+    if out['warning']:
+        log('  ' + out['warning'])
+    return out
+
+
 def main():
     ap = diaglib.base_parser('Cartographer mapping for the real track, map coordinates only')
     ap.add_argument('--map-name', default='track', help='map directory under real/race/maps')
@@ -324,6 +382,13 @@ def main():
 
     report['map'] = postprocess_map(session, map_stem, cfg, print)
 
+    report['track'] = None
+    if report.get('traj_npy'):
+        try:
+            report['track'] = track_geometry(map_stem, traj_npy, cfg, session.sim, print)
+        except (OSError, ValueError, RuntimeError, IndexError) as exc:
+            print('track measurement failed: %s' % exc)
+
     start_pose = {
         'map_name': args.map_name,
         'created': time.strftime('%Y-%m-%dT%H:%M:%S'),
@@ -359,6 +424,7 @@ def main():
 
     if args.no_precompute:
         print('')
+        banner_track(report)
         print('next:  python3 real/race/precompute_real.py --map-name %s' % args.map_name)
         return 0
 
@@ -375,14 +441,24 @@ def main():
     if args.fast_precompute:
         cmd += ['--fast']
     pc = subprocess.run(cmd)
+    print('')
+    banner_track(report)
     if pc.returncode != 0:
-        print('')
         print('PATH BUILD FAILED - run it yourself:')
         print('  python3 real/race/precompute_real.py --map-name %s' % args.map_name)
         return 1
-    print('')
     print('next:  python3 real/race/localization/launch_amcl.py --map-name %s' % args.map_name)
     return 0
+
+
+def banner_track(report):
+    t = report.get('track')
+    if not t:
+        print('트랙 측정: 궤적이나 맵이 없어 통로 폭·곡률을 재지 못했다')
+        return
+    print(t['line'])
+    if t.get('warning'):
+        print('  ' + t['warning'])
 
 
 def write_report(session, r):
@@ -396,6 +472,23 @@ def write_report(session, r):
          % (r['sim'], r['scan_topic'], r['odom_topic'], f(r['resolution'])),
          '- mapping ran %s s' % f(r.get('duration_s'), 1),
          '- map directory: `%s`' % r['map_dir'], '']
+    t = r.get('track') or {}
+    L.append('## track measured from this map')
+    L.append('')
+    if t:
+        L.append('- %s' % t['line'])
+        if t.get('warning'):
+            L.append('- **%s**' % t['warning'])
+        L.append('- corridor %s..%s m wide, centre line %s 1/m, measured in %s s'
+                 % (f(t.get('corridor_width_min_m'), 2),
+                    f(t.get('corridor_width_mean_m'), 2),
+                    f(t.get('kappa_seed_center'), 3), f(t.get('seconds'), 2)))
+        L.append('- verified safe corridor width in the config: %s m'
+                 % (f(t.get('width_verified_m'), 2) if t.get('width_verified_m')
+                    else 'not set'))
+    else:
+        L.append('- not measured')
+    L.append('')
     L.append('## trajectory (map frame)')
     L.append('')
     if r.get('traj_npy'):
