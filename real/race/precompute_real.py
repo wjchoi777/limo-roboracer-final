@@ -185,6 +185,8 @@ def main():
         'kappa_driver_cap': float(veh.get('kappa_max_theoretical', 2.16)),
         'kappa_steer_cap': float(veh.get('kappa_max_theoretical', 2.16))
         * float(pc.get('kappa_safety_frac', 0.92)),
+        'kappa_command_cap': float(cfg.get('race', {}).get('control', {})
+                                   .get('kappa_max', 2.0)),
         'length_ratio_min': float(pc.get('length_ratio_min', 0.85)),
         'length_ratio_max': float(pc.get('length_ratio_max', 1.25)),
         'body_clear_min': float(pc.get('body_clear_min', 0.07)),
@@ -276,9 +278,9 @@ def main():
                  and int(pc.get('widen_when_relaxed', 1)))
     limits['path_kappa_cap'] = cap
     print('curvature cap %.3f 1/m from %s, reject past %.3f 1/m '
-          '(driver clamp %.3f 1/m x %.2f)'
+          '(driver clamp %.3f 1/m x %.2f), per-point command limit %.3f 1/m'
           % (cap, cap_source, limits['kappa_steer_cap'], limits['kappa_driver_cap'],
-             float(pc.get('kappa_safety_frac', 0.92))))
+             float(pc.get('kappa_safety_frac', 0.92)), limits['kappa_command_cap']))
 
     variants = parse_variants(pc.get('candidates', '15:2'), pc.get('recenter_rounds', 2))
     if not variants:
@@ -413,6 +415,10 @@ def main():
         'length_m': float(ds.sum()), 'ideal_lap_s': est,
         'speed_min': float(speed.min()), 'speed_max': float(speed.max()),
         'max_kappa': float(np.abs(kappa).max()),
+        'max_kappa_windowed': float(np.abs(rl.curvature_windowed(
+            data['path_xy'], float(pc.get('precheck_window_m', 0.18)))).max()),
+        'kappa_command_cap': limits['kappa_command_cap'],
+        'kappa_window_m': float(pc.get('precheck_window_m', 0.18)),
         'candidates': [{'seed_smooth': c[2], 'recenter_rounds': c[3],
                         'score': {k: v for k, v in c[1].items() if k != 'msgs'},
                         'fails': rl.candidate_fails(c[1], limits)} for c in cands],
@@ -526,8 +532,11 @@ def write_report(session, r):
                                                          r['chosen']['recenter_rounds']))
     L.append('- length %s m, ideal lap %s s, speed %s..%s m/s'
              % (f(r['length_m'], 2), f(r['ideal_lap_s'], 2), f(r['speed_min']), f(r['speed_max'])))
-    L.append('- max |kappa| %s 1/m, points over the cap %s'
+    L.append('- per-point max |kappa| %s 1/m (the gated value), points over the cap %s'
              % (f(r['max_kappa']), sc.get('n_overk')))
+    L.append('- windowed max |kappa| %s 1/m over %s m, per-point command limit %s 1/m'
+             % (f(r.get('max_kappa_windowed')), f(r.get('kappa_window_m'), 2),
+                f(r.get('kappa_command_cap'))))
     L.append('- body clearance min %s m, points under 8 cm %s'
              % (f(sc.get('minclr'), 4), sc.get('n_lt08')))
     L.append('- path centre clearance to the nearest non-free cell: %s m'

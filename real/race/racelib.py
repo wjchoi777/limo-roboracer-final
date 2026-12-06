@@ -959,6 +959,10 @@ def candidate_fails(sc, limits):
     steer_cap = float(limits.get('kappa_steer_cap', 2.16))
     if sc['maxk'] > steer_cap:
         out.append('max |kappa| %.2f over the steering limit %.2f' % (sc['maxk'], steer_cap))
+    cmd_cap = float(limits.get('kappa_command_cap', 0.0))
+    if cmd_cap > 0.0 and sc['maxk'] > cmd_cap:
+        out.append('per-point max |kappa| %.4f over the command limit %.4f'
+                   % (sc['maxk'], cmd_cap))
     if sc['minclr'] < float(limits.get('body_clear_min', 0.07)):
         out.append('body clearance %.4f m under %.2f m'
                    % (sc['minclr'], float(limits.get('body_clear_min', 0.07))))

@@ -123,6 +123,54 @@ class CapChoice(unittest.TestCase):
         self.assertEqual(rl.pick_kappa_cap(2.0, 1.4, 1.0), (1.4, 'base'))
 
 
+class GateUsesPerPointCurvature(unittest.TestCase):
+    def test_score_candidate_reports_the_per_point_peak(self):
+        pts = rl.resample_closed(circle(0.6, 197), 800)
+        kappa, ds, heading = rl.path_curvature(pts)
+        field = rl.WallField(np.ones((200, 200), dtype=bool), 0.05, (-5.0, -5.0),
+                             max_dist=1.0)
+        sc = rl.score_candidate(field, pts, heading, kappa, ds,
+                                np.ones(len(pts)), 1.4, None, None, 0.37, 0.31)
+        windowed = float(np.abs(rl.curvature_windowed(pts, 0.18)).max())
+        self.assertAlmostEqual(sc['maxk'], float(np.abs(kappa).max()))
+        self.assertGreater(sc['maxk'], windowed)
+
+    def test_a_cap_between_the_two_readings_still_rejects(self):
+        pts = rl.resample_closed(circle(0.6, 197), 800)
+        kappa, _, _ = rl.path_curvature(pts)
+        per_point = float(np.abs(kappa).max())
+        windowed = float(np.abs(rl.curvature_windowed(pts, 0.18)).max())
+        self.assertGreater(per_point, windowed)
+        cap = 0.5 * (per_point + windowed)
+        sc = {'maxk': per_point, 'minclr': 0.5, 'pathclr': 0.5, 'length': 3.8,
+              'n_lt08': 0}
+        limits = {'path_kappa_cap': cap, 'kappa_steer_cap': 2.054,
+                  'kappa_command_cap': 2.0}
+        fails = rl.candidate_fails(sc, limits)
+        self.assertTrue(any('over the path limit' in f for f in fails))
+        self.assertEqual(rl.candidate_fails(dict(sc, maxk=windowed), limits), [])
+
+    def test_the_command_limit_rejects_what_the_steering_line_allows(self):
+        sc = {'maxk': 2.03, 'minclr': 0.5, 'pathclr': 0.5, 'length': 7.5, 'n_lt08': 0}
+        limits = {'path_kappa_cap': 2.5, 'kappa_steer_cap': 2.054,
+                  'kappa_command_cap': 2.0}
+        fails = rl.candidate_fails(sc, limits)
+        self.assertEqual(len(fails), 1)
+        self.assertIn('over the command limit 2.0000', fails[0])
+        self.assertIn('per-point', fails[0])
+
+    def test_under_the_command_limit_passes(self):
+        sc = {'maxk': 1.99, 'minclr': 0.5, 'pathclr': 0.5, 'length': 7.5, 'n_lt08': 0}
+        self.assertEqual(rl.candidate_fails(sc, {'path_kappa_cap': 2.5,
+                                                 'kappa_steer_cap': 2.054,
+                                                 'kappa_command_cap': 2.0}), [])
+
+    def test_a_missing_command_cap_changes_nothing(self):
+        sc = {'maxk': 2.03, 'minclr': 0.5, 'pathclr': 0.5, 'length': 7.5, 'n_lt08': 0}
+        self.assertEqual(rl.candidate_fails(sc, {'path_kappa_cap': 2.5,
+                                                 'kappa_steer_cap': 2.054}), [])
+
+
 class FloorEstimate(unittest.TestCase):
     def test_a_tight_narrow_corner_needs_more_than_the_base_cap(self):
         with tempfile.TemporaryDirectory() as d:
@@ -242,6 +290,39 @@ class Precompute(unittest.TestCase):
                                    float(cfg['race']['control']['kappa_max']))
             self.assertLessEqual(report['kappa_cap'],
                                  report['limits']['kappa_steer_cap'] + 1e-9)
+
+    def test_a_forced_cap_over_the_command_limit_cannot_pass(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d) / 'tight'
+            tmp.mkdir()
+            center = rl.resample_closed(hull_track(0.6, 1.3, 3.2), 800)
+            out, report, md = self.build(tmp, center, 0.62, 1.1,
+                                         race__path__kappa_cap=2.5)
+            self.assertEqual(out.returncode, 0, out.stdout[-2000:] + out.stderr[-2000:])
+            cfg = yaml.safe_load((RACE.parent / 'config/robot.yaml').read_text())
+            command = float(cfg['race']['control']['kappa_max'])
+            self.assertAlmostEqual(report['kappa_command_cap'], command)
+            self.assertAlmostEqual(report['limits']['kappa_command_cap'], command)
+            if report['max_kappa'] > command:
+                self.assertNotEqual(report['verdict'], 'PASS')
+                self.assertTrue(any('command limit' in w for w in report['warnings']))
+            for cand in report['candidates']:
+                if cand['score']['maxk'] > command:
+                    self.assertTrue(any('command limit' in f for f in cand['fails']))
+
+    def test_the_report_carries_both_curvature_readings(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d) / 'tight'
+            tmp.mkdir()
+            center = rl.resample_closed(hull_track(0.6, 1.3, 3.2), 800)
+            out, report, md = self.build(tmp, center, 0.62, 1.1)
+            self.assertEqual(out.returncode, 0, out.stdout[-2000:] + out.stderr[-2000:])
+            self.assertIn('max_kappa_windowed', report)
+            self.assertGreater(report['max_kappa_windowed'], 0.0)
+            self.assertAlmostEqual(report['max_kappa'], report['score']['maxk'])
+            self.assertIn('per-point max |kappa|', md)
+            self.assertIn('windowed max |kappa|', md)
+            self.assertIn('per-point command limit', md)
 
     def test_an_explicit_kappa_cap_skips_the_pre_check(self):
         with tempfile.TemporaryDirectory() as d:
