@@ -23,6 +23,7 @@ bridge:
 
 limits:
   path_kappa_max: 1.4
+  path_kappa_max_relaxed: 1.8
   speed_max_mps: 1.0
   a_lat_max: 1.4
   a_long_max: 0.6
@@ -69,6 +70,10 @@ race:
     race_margin: 0.36
     race_iters: 9000
     kappa_cap: 0.0
+    precheck_enable: 1
+    widen_when_relaxed: 1
+    precheck_step_m: 0.03
+    precheck_window_m: 0.18
     kappa_rounds: 800
     kappa_floor: 0.24
     kappa_allow: 0.12
