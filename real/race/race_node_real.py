@@ -2106,9 +2106,6 @@ class RaceNodeReal(Node):
         if stop_reasons and now - getattr(self, '_stop_log', 0.0) > 1.0:
             self._stop_log = now
             self.log('holding, stop reasons: %s' % ', '.join(stop_reasons))
-        if stop_reasons and abs(self.v_meas) <= self.motion_speed_eps \
-                and 0.0 <= self.moved_window_m <= self.motion_eps:
-            self.refresh_localization_while_stopped(now)
 
         if avoid_now != getattr(self, '_was_avoiding', False):
             self.lat_i = 0.0
