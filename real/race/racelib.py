@@ -792,6 +792,115 @@ def cap_curvature(field, pts, cap, rounds, floor=0.24, allow=0.06, log=print):
     return p
 
 
+def curvature_windowed(pts, window_m=0.15):
+    p = np.asarray(pts, dtype=np.float64)
+    n = len(p)
+    seg = np.linalg.norm(np.roll(p, -1, axis=0) - p, axis=1)
+    ds = float(seg.mean())
+    m = max(2, int(round(float(window_m) / max(ds, 1e-9))))
+    m = min(m, max(2, n // 8))
+    fwd = np.roll(p, -m, axis=0) - p
+    bwd = p - np.roll(p, m, axis=0)
+    th_f = np.arctan2(fwd[:, 1], fwd[:, 0])
+    th_b = np.arctan2(bwd[:, 1], bwd[:, 0])
+    dth = np.arctan2(np.sin(th_f - th_b), np.cos(th_f - th_b))
+    arc = np.zeros(n)
+    for k in range(m):
+        arc += np.roll(seg, -k)
+    arc = np.maximum(arc, 1e-9)
+    return dth / arc
+
+
+def widen_offsets(u, lo, hi, smooth_win, alpha):
+    u = np.asarray(u, dtype=np.float64)
+    d = np.where(u >= 0.0, u * np.asarray(lo), -u * np.asarray(hi))
+    if int(smooth_win) >= 3:
+        d = smooth_circ(d, int(smooth_win))
+    return np.clip(float(alpha) * d, lo, hi)
+
+
+def min_curvature_line(center, normals, lo, hi, window_m=0.18, smooth_win=9,
+                       saturate_fracs=(0.1, 0.2, 0.4, 0.7, 1.0),
+                       wins=(0, 9, 21, 41, 81, 161), alphas=10):
+    c = np.asarray(center, dtype=np.float64)
+    nrm = np.asarray(normals, dtype=np.float64)
+    k_c = curvature_windowed(c, window_m)
+    k_sm = smooth_circ(k_c, int(smooth_win)) if int(smooth_win) >= 3 else k_c
+    peak = float(np.abs(k_sm).max())
+    profiles = [('sat%.2f' % f, np.clip(k_sm / max(f * peak, 1e-9), -1.0, 1.0))
+                for f in saturate_fracs]
+    profiles.append(('left', np.ones(len(c))))
+    profiles.append(('right', -np.ones(len(c))))
+    best = c
+    best_k = float(np.abs(k_c).max())
+    best_at = ('none', 0, 0.0)
+    for tag, u in profiles:
+        for win in wins:
+            if win >= len(c) // 2:
+                continue
+            for alpha in np.linspace(0.1, 1.0, int(alphas)):
+                d = widen_offsets(u, lo, hi, win, alpha)
+                line = c + nrm * d[:, None]
+                k = float(np.abs(curvature_windowed(line, window_m)).max())
+                if k < best_k:
+                    best_k, best = k, line
+                    best_at = (tag, int(win), float(alpha))
+    return best, best_k, best_at
+
+
+def kappa_floor_estimate(seed_pts, field, free_mask, margin, points=0, step_m=0.03,
+                         smooth_win=9, smooth_iters=0, window_m=0.18, max_width=2.0,
+                         bound_step=0.02, points_min=200, points_max=2400):
+    t0 = time.time()
+    seed = np.asarray(seed_pts, dtype=np.float64)
+    if int(points) <= 0:
+        length = float(np.linalg.norm(np.diff(np.vstack([seed, seed[0:1]]), axis=0),
+                                      axis=1).sum())
+        points = int(min(max(length / max(float(step_m), 1e-3), points_min), points_max))
+    center = resample_closed(seed, int(points), smooth_win=int(smooth_win),
+                             smooth_iters=int(smooth_iters))
+    _, nrm = compute_normals(center)
+    left, right = track_bounds(center, nrm, free_mask, field.resolution, field.origin,
+                               max_width=max_width, step=bound_step)
+    left = np.asarray(left, dtype=np.float64)
+    right = np.asarray(right, dtype=np.float64)
+    hi = np.maximum(0.0, left - float(margin))
+    lo = np.minimum(0.0, -(right - float(margin)))
+    line, k_min, at = min_curvature_line(center, nrm, lo, hi, window_m,
+                                         smooth_win=int(smooth_win))
+    k_center = curvature_windowed(center, window_m)
+    k_line = curvature_windowed(line, window_m)
+    width = left + right
+    worst = int(np.argmax(np.abs(k_line)))
+    return {
+        'kappa_min_est': float(k_min),
+        'kappa_seed_center': float(np.abs(k_center).max()),
+        'points': int(points),
+        'window_m': float(window_m),
+        'margin_m': float(margin),
+        'widen_profile': str(at[0]),
+        'widen_smooth_win': int(at[1]),
+        'widen_fraction': float(at[2]),
+        'width_min_m': float(width.min()),
+        'width_mean_m': float(width.mean()),
+        'offset_room_max_m': float((hi - lo).max()),
+        'sharpest_idx': worst,
+        'sharpest_xy': [float(line[worst, 0]), float(line[worst, 1])],
+        'line_clearance_min_m': float(field.clearance_pts(line).min()),
+        'seconds': float(time.time() - t0),
+    }
+
+
+def pick_kappa_cap(estimate, base_cap, relaxed_cap):
+    base_cap = float(base_cap)
+    relaxed_cap = float(relaxed_cap)
+    if relaxed_cap <= base_cap:
+        return base_cap, 'base'
+    if float(estimate) <= base_cap:
+        return base_cap, 'base'
+    return relaxed_cap, 'relaxed'
+
+
 def body_outline(x, y, yaw, body_x, body_y, n=10):
     hx, hy = body_x / 2.0, body_y / 2.0
     c, sn = math.cos(yaw), math.sin(yaw)
