@@ -256,7 +256,10 @@ def wall_bulges(center, half, tight, amplitude, periods, seed, pockets=0,
         gap = np.minimum(gap, total - gap)
         grow = np.maximum(grow, float(pocket_depth) * rng.uniform(0.6, 1.0)
                           * (gap < 0.5 * width).astype(np.float64))
-    return (rl.smooth_circ(snake * room, 9),
+    bend = np.abs(rl.curvature_windowed(center, 0.18))
+    bend = rl.smooth_circ(bend / max(float(bend.max()), 1e-9), 41)
+    straight = np.clip(1.0 - bend / max(float(bend.max()), 1e-9), 0.0, 1.0)
+    return (rl.smooth_circ(snake * straight, 9),
             rl.smooth_circ(float(amplitude) * wave * room, 9),
             rl.smooth_circ(grow * room, 5))
 
