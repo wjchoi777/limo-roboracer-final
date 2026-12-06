@@ -22,6 +22,29 @@ SCRIPT="$RACE/localization/launch_amcl.py"; LOC_JSON=launch_amcl.json
 
 bash "$LOCKER" acquire "run_sim:$TAG" "$LOCK_WAIT" || exit 3
 CLEANED=0
+run_pre_race() {
+  [ -z "$PRE_RACE_CMD" ] && return 0
+  timeout 120 docker exec limo_gazebo_humble bash -lc \
+    "cd $WS && source /opt/ros/humble/setup.bash && $PRE_RACE_CMD" \
+    > "$D/pre_race.log" 2>&1 || return 1
+  tail -2 "$D/pre_race.log"
+  return 0
+}
+start_extra() {
+  [ -z "$EXTRA_NODE_CMD" ] && return 0
+  timeout 60 docker exec -d limo_gazebo_humble bash -lc \
+    "cd $WS && source /opt/ros/humble/setup.bash && echo \$\$ > $D/extra.pid && exec $EXTRA_NODE_CMD > $D/extra.log 2>&1" || return 1
+  sleep 3
+  return 0
+}
+stop_extra() {
+  local pid
+  [ -f "$D/extra.pid" ] || return 0
+  pid="$(cat "$D/extra.pid" 2>/dev/null)"
+  [[ "$pid" =~ ^[0-9]+$ ]] || return 0
+  timeout 30 docker exec limo_gazebo_humble bash -lc \
+    "kill -INT $pid 2>/dev/null; for i in 1 2 3 4 5; do kill -0 $pid 2>/dev/null || exit 0; sleep 1; done; kill -TERM $pid 2>/dev/null; true" >/dev/null 2>&1 || true
+}
 stop_filter() {
   local pid
   [ -f "$D/scan_filter.pid" ] || return 0
@@ -128,29 +151,6 @@ start_filter() {
     sleep 1
   done
   return 1
-}
-run_pre_race() {
-  [ -z "$PRE_RACE_CMD" ] && return 0
-  timeout 120 docker exec limo_gazebo_humble bash -lc \
-    "cd $WS && source /opt/ros/humble/setup.bash && $PRE_RACE_CMD" \
-    > "$D/pre_race.log" 2>&1 || return 1
-  tail -2 "$D/pre_race.log"
-  return 0
-}
-start_extra() {
-  [ -z "$EXTRA_NODE_CMD" ] && return 0
-  timeout 60 docker exec -d limo_gazebo_humble bash -lc \
-    "cd $WS && source /opt/ros/humble/setup.bash && echo \$\$ > $D/extra.pid && exec $EXTRA_NODE_CMD > $D/extra.log 2>&1" || return 1
-  sleep 3
-  return 0
-}
-stop_extra() {
-  local pid
-  [ -f "$D/extra.pid" ] || return 0
-  pid="$(cat "$D/extra.pid" 2>/dev/null)"
-  [[ "$pid" =~ ^[0-9]+$ ]] || return 0
-  timeout 30 docker exec limo_gazebo_humble bash -lc \
-    "kill -INT $pid 2>/dev/null; for i in 1 2 3 4 5; do kill -0 $pid 2>/dev/null || exit 0; sleep 1; done; kill -TERM $pid 2>/dev/null; true" >/dev/null 2>&1 || true
 }
 start_monitor() {
   timeout 60 docker exec -d limo_gazebo_humble bash -lc "cd $WS && source /opt/ros/humble/setup.bash && exec python3 -u $HERE/sim_groundtruth.py --world $D/observed.world --outdir $D > $D/groundtruth.log 2>&1" || return 1
