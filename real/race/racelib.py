@@ -850,7 +850,7 @@ def min_curvature_line(center, normals, lo, hi, window_m=0.18, smooth_win=9,
 
 def kappa_floor_estimate(seed_pts, field, free_mask, margin, points=0, step_m=0.03,
                          smooth_win=9, smooth_iters=0, window_m=0.18, max_width=2.0,
-                         bound_step=0.02, points_min=200, points_max=2400):
+                         bound_step=0.02, points_min=200, points_max=2400, detail=False):
     t0 = time.time()
     seed = np.asarray(seed_pts, dtype=np.float64)
     if int(points) <= 0:
@@ -872,7 +872,11 @@ def kappa_floor_estimate(seed_pts, field, free_mask, margin, points=0, step_m=0.
     k_line = curvature_windowed(line, window_m)
     width = left + right
     worst = int(np.argmax(np.abs(k_line)))
-    return {
+    extra = {}
+    if detail:
+        extra['detail'] = {'width': width, 'kappa_line': k_line, 'xy': line,
+                           'kappa_center': k_center}
+    return dict(extra, **{
         'kappa_min_est': float(k_min),
         'kappa_seed_center': float(np.abs(k_center).max()),
         'points': int(points),
@@ -888,7 +892,13 @@ def kappa_floor_estimate(seed_pts, field, free_mask, margin, points=0, step_m=0.
         'sharpest_xy': [float(line[worst, 0]), float(line[worst, 1])],
         'line_clearance_min_m': float(field.clearance_pts(line).min()),
         'seconds': float(time.time() - t0),
-    }
+    })
+
+
+def swept_width(kappa, body_length, body_width, radius_max=50.0):
+    r = 1.0 / np.maximum(np.abs(np.asarray(kappa, dtype=np.float64)), 1.0 / radius_max)
+    half = 0.5 * float(body_width)
+    return np.hypot(r + half, float(body_length)) - (r - half)
 
 
 def pick_kappa_cap(estimate, base_cap, relaxed_cap):

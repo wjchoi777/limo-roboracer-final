@@ -85,10 +85,56 @@ class TrackMeasurement(unittest.TestCase):
     def test_the_measurement_is_cheap_enough_for_the_mapping_banner(self):
         self.assertLess(self.measure(1.5)['seconds'], 5.0)
 
+    def test_a_wide_gentle_loop_has_turning_room_and_no_tight_section(self):
+        out = self.measure(1.5, verified=1.0)
+        self.assertIsNone(out['fail'])
+        self.assertIsNone(out['tight'])
+        self.assertGreater(out['fit']['room_min_m'], 0.5)
+        self.assertIn('선회 여유', out['line'])
+
+    def test_a_narrow_tight_corner_is_named_as_narrow_and_curved(self):
+        hull = rl.resample_closed(gt.centerline(0.6, 1.3, 3.2, 0.02), 800)
+        out = self.measure(0.9, center=hull, verified=1.38)
+        self.assertIsNotNone(out['tight'])
+        self.assertLessEqual(out['tight']['width_m'], out['narrow_width_m'])
+        self.assertGreaterEqual(out['tight']['kappa'], out['narrow_kappa'])
+        self.assertTrue(any('좁고 급한 구간' in w for w in out['warnings']))
+
+    def test_a_wide_corner_of_the_same_radius_is_not_flagged(self):
+        hull = rl.resample_closed(gt.centerline(0.6, 1.3, 3.2, 0.02), 800)
+        out = self.measure(1.5, center=hull, verified=1.0)
+        self.assertIsNone(out['tight'])
+
+    def test_a_corridor_the_body_cannot_turn_in_fails(self):
+        hull = rl.resample_closed(gt.centerline(0.6, 1.3, 3.2, 0.02), 800)
+        out = self.measure(0.45, center=hull, verified=1.38)
+        self.assertIsNotNone(out['fail'])
+        self.assertLess(out['fit']['room_min_m'], 0.0)
+        self.assertIn('지나갈 수 없다', out['fail'])
+
+    def test_the_real_body_needs_less_room_than_the_sim_body(self):
+        hull = rl.resample_closed(gt.centerline(0.6, 1.3, 3.2, 0.02), 800)
+        cfg = yaml.safe_load(yaml.safe_dump(CFG))
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d) / 'track'
+            tmp.mkdir()
+            stem, traj = write_map(tmp, hull, 0.9)
+            a = mr.track_geometry(stem, traj, cfg, True, lambda *x: None)
+            b = mr.track_geometry(stem, traj, cfg, False, lambda *x: None)
+        self.assertGreater(b['fit']['room_min_m'], a['fit']['room_min_m'])
+        self.assertAlmostEqual(b['body_m'][0], cfg['body']['length_m'])
+        self.assertAlmostEqual(a['body_m'][0], cfg['body']['sim_length_m'])
+
+    def test_swept_width_matches_the_body_on_a_straight(self):
+        self.assertAlmostEqual(float(rl.swept_width([0.0], 0.37, 0.31)[0]), 0.31, delta=0.01)
+        self.assertGreater(float(rl.swept_width([1.5], 0.37, 0.31)[0]), 0.31)
+
     def test_both_configs_carry_the_verified_width(self):
         for name in ('robot.yaml', 'default_LIMO1.yaml'):
             cfg = yaml.safe_load((RACE.parent / 'config' / name).read_text())
             self.assertGreater(cfg['limits']['track_width_min_verified_m'], 0.0)
+            self.assertGreater(cfg['limits']['track_width_narrow_m'], 0.0)
+            self.assertGreater(cfg['limits']['track_kappa_narrow'], 0.0)
 
 
 if __name__ == '__main__':

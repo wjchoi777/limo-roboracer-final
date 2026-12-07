@@ -25,6 +25,8 @@ limits:
   path_kappa_max: 1.4
   path_kappa_max_relaxed: 1.8
   track_width_min_verified_m: 1.38
+  track_width_narrow_m: 1.05
+  track_kappa_narrow: 0.6
   speed_max_mps: 1.0
   a_lat_max: 1.4
   a_long_max: 0.6

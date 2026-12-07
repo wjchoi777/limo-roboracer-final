@@ -174,7 +174,8 @@ def track_geometry(map_stem, traj_npy, cfg, sim, log):
         seed, field, drivable, margin,
         step_m=float(pc.get('precheck_step_m', 0.03)),
         smooth_win=int(pc.get('smooth_win_center', 9)),
-        window_m=float(pc.get('precheck_window_m', 0.18)))
+        window_m=float(pc.get('precheck_window_m', 0.18)), detail=True)
+    detail = est.pop('detail', {})
     base_cap = min(float(lim.get('path_kappa_max', 1.40)),
                    float(lim.get('a_lat_max', 1.4))
                    / max(float(lim.get('speed_max_mps', 1.0)) ** 2, 1e-6))
@@ -184,6 +185,31 @@ def track_geometry(map_stem, traj_npy, cfg, sim, log):
                       float(cfg.get('race', {}).get('control', {}).get('kappa_max', 1e9)))
     cap, which = rl.pick_kappa_cap(est['kappa_min_est'], base_cap, relaxed_cap)
     safe = float(lim.get('track_width_min_verified_m', 0.0))
+    body_l = float(body.get('sim_length_m' if sim else 'length_m', 0.322))
+    body_w = float(body.get('sim_width_m' if sim else 'width_m', 0.220))
+    wall_keep = float(pc.get('safety_margin', 0.05))
+    narrow_w = float(lim.get('track_width_narrow_m', 1.05))
+    narrow_k = float(lim.get('track_kappa_narrow', 0.6))
+    fit = tight = None
+    if len(detail):
+        width = np.asarray(detail['width'], dtype=np.float64)
+        kline = np.abs(np.asarray(detail['kappa_line'], dtype=np.float64))
+        xyl = np.asarray(detail['xy'], dtype=np.float64)
+        need = rl.swept_width(kline, body_l, body_w) + 2.0 * wall_keep
+        room = width - need
+        i = int(np.argmin(room))
+        fit = {'room_min_m': float(room[i]), 'width_m': float(width[i]),
+               'need_m': float(need[i]), 'kappa': float(kline[i]),
+               'xy': [float(xyl[i, 0]), float(xyl[i, 1])]}
+        bad = np.flatnonzero((width <= narrow_w) & (kline >= narrow_k))
+        if len(bad):
+            j = int(bad[np.argmax(kline[bad])])
+            tight = {'width_m': float(width[j]), 'kappa': float(kline[j]),
+                     'radius_m': float(1.0 / max(kline[j], 1e-6)),
+                     'points': int(len(bad)),
+                     'arc_m': float(len(bad)) * float(np.mean(
+                         np.linalg.norm(np.diff(xyl, axis=0), axis=1))),
+                     'xy': [float(xyl[j, 0]), float(xyl[j, 1])]}
     out = {
         'corridor_width_min_m': float(est['width_min_m']),
         'corridor_width_mean_m': float(est['width_mean_m']),
@@ -193,23 +219,45 @@ def track_geometry(map_stem, traj_npy, cfg, sim, log):
         'kappa_cap': float(cap),
         'kappa_cap_source': which,
         'width_verified_m': safe,
+        'body_m': [body_l, body_w],
+        'fit': fit,
+        'tight': tight,
+        'narrow_width_m': narrow_w,
+        'narrow_kappa': narrow_k,
         'seconds': float(est['seconds']),
     }
     out['line'] = ('트랙 측정: 최소 통로 폭 %.2f m, 가장 급한 코너 추정 최소 곡률 %.3f 1/m '
                    '(%.2f, %.2f), 채택 곡률 상한 %.2f 1/m (%s)'
                    % (out['corridor_width_min_m'], out['kappa_min_est'],
                       out['sharpest_xy'][0], out['sharpest_xy'][1], cap, which))
+    out['fail'] = None
+    if fit is not None and fit['room_min_m'] < 0.0:
+        out['fail'] = ('FAIL: 폭 %.2f m 구간(곡률 %.2f 1/m)에서 차체 선회 스윕 %.2f m + 벽 여유 '
+                       '%.2f m 가 통로보다 %.2f m 넓다 (%.2f, %.2f) - 물리적으로 지나갈 수 없다'
+                       % (fit['width_m'], fit['kappa'], fit['need_m'] - 2.0 * wall_keep,
+                          2.0 * wall_keep, -fit['room_min_m'],
+                          fit['xy'][0], fit['xy'][1]))
+    warn = []
     if safe <= 0.0:
-        out['warning'] = ('검증된 최소 안전 폭이 설정(limits.track_width_min_verified_m)에 '
-                          '없다 - 이 트랙이 안전 범위인지 판단할 근거가 없다')
+        warn.append('검증된 최소 안전 폭이 설정(limits.track_width_min_verified_m)에 없다 '
+                    '- 이 트랙이 안전 범위인지 판단할 근거가 없다')
     elif out['corridor_width_min_m'] < safe:
-        out['warning'] = ('WARNING: 최소 통로 폭 %.2f m 가 검증된 안전 폭 %.2f m 보다 좁다 '
-                          '- 완주율이 떨어질 수 있다' % (out['corridor_width_min_m'], safe))
-    else:
-        out['warning'] = None
+        warn.append('WARNING: 최소 통로 폭 %.2f m 가 검증된 안전 폭 %.2f m 보다 좁다'
+                    % (out['corridor_width_min_m'], safe))
+    if tight is not None:
+        warn.append('WARNING: 좁고 급한 구간 - 폭 %.2f m 에 곡률 %.2f 1/m (반경 %.2f m), '
+                    '약 %.1f m 길이 (%.2f, %.2f). 이 조합에서 시뮬 완주율은 0/3 이었다'
+                    % (tight['width_m'], tight['kappa'], tight['radius_m'],
+                       tight['arc_m'], tight['xy'][0], tight['xy'][1]))
+    out['warning'] = ' / '.join(warn) if warn else None
+    out['warnings'] = warn
+    if fit is not None:
+        out['line'] += ', 선회 여유 최소 %.2f m' % fit['room_min_m']
     log(out['line'])
-    if out['warning']:
-        log('  ' + out['warning'])
+    if out['fail']:
+        log('  ' + out['fail'])
+    for w in warn:
+        log('  ' + w)
     return out
 
 
@@ -457,8 +505,10 @@ def banner_track(report):
         print('트랙 측정: 궤적이나 맵이 없어 통로 폭·곡률을 재지 못했다')
         return
     print(t['line'])
-    if t.get('warning'):
-        print('  ' + t['warning'])
+    if t.get('fail'):
+        print('  ' + t['fail'])
+    for w in (t.get('warnings') or ([t['warning']] if t.get('warning') else [])):
+        print('  ' + w)
 
 
 def write_report(session, r):
@@ -477,8 +527,8 @@ def write_report(session, r):
     L.append('')
     if t:
         L.append('- %s' % t['line'])
-        if t.get('warning'):
-            L.append('- **%s**' % t['warning'])
+        for w in (t.get('warnings') or ([t['warning']] if t.get('warning') else [])):
+            L.append('- **%s**' % w)
         L.append('- corridor %s..%s m wide, centre line %s 1/m, measured in %s s'
                  % (f(t.get('corridor_width_min_m'), 2),
                     f(t.get('corridor_width_mean_m'), 2),
@@ -486,6 +536,19 @@ def write_report(session, r):
         L.append('- verified safe corridor width in the config: %s m'
                  % (f(t.get('width_verified_m'), 2) if t.get('width_verified_m')
                     else 'not set'))
+        fit = t.get('fit') or {}
+        if fit:
+            L.append('- tightest turning fit: corridor %s m against a %s m swept body plus '
+                     '%s m of wall margin at %s 1/m, %s m to spare'
+                     % (f(fit.get('width_m'), 2),
+                        f(fit.get('need_m', 0.0) - 0.10, 2), f(0.10, 2),
+                        f(fit.get('kappa'), 2), f(fit.get('room_min_m'), 2)))
+        L.append('- body used for the fit: %s x %s m'
+                 % tuple(f(v, 3) for v in (t.get('body_m') or [0, 0])))
+        L.append('- narrow-and-curved rule: width <= %s m and |kappa| >= %s 1/m'
+                 % (f(t.get('narrow_width_m'), 2), f(t.get('narrow_kappa'), 2)))
+        if t.get('fail'):
+            L.append('- **%s**' % t['fail'])
     else:
         L.append('- not measured')
     L.append('')
