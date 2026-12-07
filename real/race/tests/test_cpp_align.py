@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 import os
-import subprocess
 import sys
 import time
 
@@ -35,19 +34,6 @@ def close(name, got, want, tol):
           % (name, got, want, tol, 'ok' if ok else 'FAIL'))
     if not ok:
         FAILS.append(name)
-
-
-def ensure_built():
-    if os.path.isfile(sac.library_path()):
-        return True, 'already built'
-    script = os.path.join(RACE, 'cpp', 'build.sh')
-    try:
-        p = subprocess.run(['bash', script], capture_output=True, text=True, timeout=180)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return False, '%s: %s' % (type(exc).__name__, exc)
-    if p.returncode != 0:
-        return False, (p.stderr or p.stdout).strip().splitlines()[-1:]
-    return os.path.isfile(sac.library_path()), 'built here'
 
 
 def box_field(res=0.05, n=120, lo=20, hi=100):
@@ -108,9 +94,9 @@ def t_1_the_option_ships_on():
 
 
 def t_2_cpp_and_python_agree():
-    built, why = ensure_built()
-    print('library: %s (%s)' % (sac.library_path(), why))
-    if not built:
+    backend, why = sac.status()
+    print('library: %s (%s)' % (sac.library_path(), why or backend))
+    if backend != 'cpp':
         print('NOT BUILT (%s): only the fallback is checked' % why)
         check('an unbuilt library falls back to python', sac.status()[0], 'python')
         return
@@ -136,7 +122,7 @@ def t_2_cpp_and_python_agree():
 
 
 def t_3_cpp_is_faster():
-    if not os.path.isfile(sac.library_path()):
+    if sac.status()[0] != 'cpp':
         print('not built: skipping the timing comparison')
         return
     field, cases = scenes()
