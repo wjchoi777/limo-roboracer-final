@@ -8,14 +8,12 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 RACE = os.path.dirname(HERE)
 REAL = os.path.dirname(RACE)
-REPO = os.path.dirname(REAL)
 sys.path.insert(0, RACE)
 import racelib as rl
 import relocalize as rz
 
 FAILS = []
-MAP = os.path.join(RACE, 'maps', 'sim_track', 'map.yaml')
-PATH = os.path.join(RACE, 'maps', 'sim_track', 'global_path.npz')
+FIXTURE = os.path.join(HERE, 'fixtures', 'chicane_seed010.npz')
 LIDAR = (0.124, 0.0, 0.0)
 _CACHE = {}
 
@@ -36,12 +34,13 @@ def le(name, got, limit):
 
 def world():
     if 'w' not in _CACHE:
-        free, occ, res, origin, _ = rl.load_map(MAP)
-        field = rl.WallField(rl.drivable_mask(free, occ, res, origin, None,
-                                              hole_fill_max_m2=1.2), res, origin, max_dist=4.0)
-        d = np.load(PATH)
+        with np.load(FIXTURE, allow_pickle=False) as scene:
+            field = rl.WallField(scene['field_free'], float(scene['resolution']),
+                                 tuple(scene['origin']), max_dist=4.0)
+            path_xy = scene['path_xy']
+            path_heading = scene['path_heading']
         cfg = rz.config({})
-        _CACHE['w'] = (field, d['path_xy'], d['path_heading'], cfg,
+        _CACHE['w'] = (field, path_xy, path_heading, cfg,
                        rz.inside_field(field, cfg['cap_m']))
     return _CACHE['w']
 
