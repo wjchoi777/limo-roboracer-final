@@ -322,6 +322,7 @@ race:
     battery_min_v: 10.0
     require_limo_status: true
     settle_s: 3.0
+    status_banner_after_s: 10.0
   localization:
     reseed:
       enable: true

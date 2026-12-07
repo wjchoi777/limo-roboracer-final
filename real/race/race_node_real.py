@@ -729,6 +729,10 @@ class RaceNodeReal(Node):
         self.scan_ms = 0.0
         self.plan_ms = 0.0
         self.scan_ms_max = 0.0
+        self.scan_ms_sum = 0.0
+        self.scan_ms_n = 0
+        self._banner_done = False
+        self.banner_after_s = float(self.sck.get('status_banner_after_s', 10.0))
         self.plan_ms_max = 0.0
         self.loop_dt = 0.0
         self.idx_jump = 0
@@ -843,6 +847,22 @@ class RaceNodeReal(Node):
 
     def run_time(self):
         return 0.0 if self.start_time is None else time.time() - self.start_time
+
+    def status_line(self, tag):
+        cov = self.localization_cov()
+        return ('%s: scan %.1f / %.1f ms mean/max, plan_age max %.3f s, cov %s, align %s'
+                % (tag, self.scan_ms_sum / max(self.scan_ms_n, 1), self.scan_ms_max,
+                   self.plan_age_max,
+                   'none' if cov is None else '%.4f/%.4f/%.4f' % cov,
+                   getattr(self.aligner, 'cpp_backend', 'python')))
+
+    def banner_once(self):
+        if self._banner_done or self.start_time is None:
+            return
+        if self.run_time() < self.banner_after_s:
+            return
+        self._banner_done = True
+        self.log(self.status_line('%.0f s' % self.banner_after_s))
 
     def on_clock(self, msg):
         t = msg.clock.sec + msg.clock.nanosec * 1e-9
@@ -1316,6 +1336,8 @@ class RaceNodeReal(Node):
         self.publish_local(idxs, off, obs)
         self.scan_ms = 1000.0 * (time.time() - _t_scan0)
         self.scan_ms_max = max(self.scan_ms_max, self.scan_ms)
+        self.scan_ms_sum += self.scan_ms
+        self.scan_ms_n += 1
         if self.scan_ms > 1000.0 / max(self.scan_hz(), 1.0):
             self.scan_cb_overruns += 1
 
@@ -2455,6 +2477,7 @@ class RaceNodeReal(Node):
             self.finished = True
 
     def record(self, pose, age, lat_err, head_err, kappa, v_cmd, kappa_pp=0.0):
+        self.banner_once()
         if self.exam_log:
             key = (self.state, ';'.join(self.stop_reasons), self.lap_count,
                    int(self.avoiding), int(self.estop), int(self.started))
