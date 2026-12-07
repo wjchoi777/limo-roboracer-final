@@ -149,6 +149,8 @@ ros2 launch real/launch/race.launch.py
 같은 기본 `track`의 이번 PASS 경로를 읽고 맵·궤적·경로 해시를 확인한다.
 **PRO 기본 속도 상한은 1.0 m/s**다. 명령에 속도 옵션을 넣지 않는다.
 
+주행 시작 10초 뒤 상태 줄에 `align cpp`가 나와야 한다. `align python`이면 시작 배너의 안내대로 컨테이너에서 `apt update && apt install -y g++` 후 `bash real/race/cpp/build.sh`를 실행한다.
+
 `control_mode=3`이나 명령 모드 오류가 나오면 리모컨이 꺼져 있는지 확인하고,
 **터미널 1의 bringup을 종료한 뒤 같은 bringup 명령으로 다시 켠다.**
 그 다음 주행 launch를 다시 실행한다.
