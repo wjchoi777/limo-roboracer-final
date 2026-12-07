@@ -147,9 +147,9 @@ def t_5_the_two_model_configs_differ_only_where_the_cars_differ():
           [[c['race']['obs2']['align'][k] for k in ('trans_range_m', 'coarse_trans_m',
                                                     'rot_range_rad', 'coarse_rot_rad')]
            for c in (a, b)],
-          [[0.20, 0.10, 0.175, 0.0583]] * 2)
+          [[0.20, 0.10, 0.18, 0.06]] * 2)
     check('the aligner grid stays within 2x the old cost',
-          round((2 * 0.20 / 0.10 + 1) ** 2 * (2 * 0.175 / 0.0583 + 1)
+          round((2 * 0.20 / 0.10 + 1) ** 2 * (2 * 0.18 / 0.06 + 1)
                 / ((2 * 0.15 / 0.07 + 1) ** 2 * (2 * 0.0873 / 0.0436 + 1)), 1) <= 2.0,
           True)
 

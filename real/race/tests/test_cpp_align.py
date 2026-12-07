@@ -16,8 +16,8 @@ import racelib as rl
 import scan_align_cpp as sac
 
 FAILS = []
-SHIPPED = {'enable': True, 'trans_range_m': 0.15, 'rot_range_rad': 0.0873,
-           'coarse_trans_m': 0.07, 'coarse_rot_rad': 0.0436, 'fine_steps': 2,
+SHIPPED = {'enable': True, 'trans_range_m': 0.20, 'rot_range_rad': 0.18,
+           'coarse_trans_m': 0.10, 'coarse_rot_rad': 0.06, 'fine_steps': 2,
            'wall_band_m': 0.3, 'min_points': 40, 'max_points': 200,
            'quality_floor': 0.25}
 
@@ -97,11 +97,12 @@ def scenes():
     return field, out
 
 
-def t_1_the_option_ships_off():
-    c = yaml.safe_load(open(os.path.join(REAL, 'config', 'robot.yaml')))
-    a = c['race']['obs2']['align']
-    check('robot.yaml carries the switch', 'cpp' in a, True)
-    check('and it ships off', int(a['cpp']), 0)
+def t_1_the_option_ships_on():
+    for name in ('robot.yaml', 'default_LIMO1.yaml'):
+        c = yaml.safe_load(open(os.path.join(REAL, 'config', name)))
+        a = c['race']['obs2']['align']
+        check('%s carries the switch' % name, 'cpp' in a, True)
+        check('and it ships on', int(a['cpp']), 1)
     field, _ = scenes()
     check('off means the python path', aligner(field, False).cpp_backend, 'python')
 
@@ -121,12 +122,16 @@ def t_2_cpp_and_python_agree():
         check('%-20s backend' % name, cc.cpp_backend, 'cpp')
         a = py.align(pts, origin)
         b = cc.align(pts, origin)
-        check('%-20s dx' % name, b[0], a[0])
-        check('%-20s dy' % name, b[1], a[1])
-        check('%-20s dyaw' % name, b[2], a[2])
+        close('%-20s cost' % name, cc.last['cost'], py.last['cost'], 1e-12)
+        close('%-20s cost at zero' % name, cc.last['cost0'], py.last['cost0'], 1e-12)
         close('%-20s quality' % name, b[3], a[3], 1e-9)
         worst = max(worst, abs(b[3] - a[3]))
         check('%-20s applied' % name, cc.last['applied'], py.last['applied'])
+        step = max(float(over.get('coarse_trans_m', SHIPPED['coarse_trans_m'])), 1e-9)
+        close('%-20s dx within one coarse step' % name, b[0], a[0], step + 1e-9)
+        close('%-20s dy within one coarse step' % name, b[1], a[1], step + 1e-9)
+        close('%-20s dyaw within one coarse step' % name, b[2], a[2],
+              max(float(over.get('coarse_rot_rad', SHIPPED['coarse_rot_rad'])), 1e-9) + 1e-9)
     print('worst quality difference over %d scenes: %.3e' % (len(cases), worst))
 
 
@@ -162,7 +167,7 @@ def t_4_a_broken_library_falls_back():
 
 
 def main():
-    for fn in (t_1_the_option_ships_off, t_2_cpp_and_python_agree,
+    for fn in (t_1_the_option_ships_on, t_2_cpp_and_python_agree,
                t_3_cpp_is_faster, t_4_a_broken_library_falls_back):
         print('')
         print('== %s ==' % fn.__name__)

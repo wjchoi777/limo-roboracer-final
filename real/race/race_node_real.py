@@ -1566,7 +1566,20 @@ class RaceNodeReal(Node):
                 notes.append('wall clearance at the start pose %.3f m' % clr)
             d = np.hypot(self.path_xy[:, 0] - pose[0], self.path_xy[:, 1] - pose[1])
             notes.append('%.3f m from the global path' % float(d.min()))
+        notes.append(self.align_backend_note())
         return fails, notes
+
+    def align_backend_note(self):
+        want = bool(float(self.cfg.get('race', {}).get('obs2', {})
+                          .get('align', {}).get('cpp', 0)))
+        backend = getattr(self.aligner, 'cpp_backend', 'python')
+        if backend == 'cpp':
+            return 'scan alignment runs the C++ backend'
+        if not want:
+            return 'scan alignment runs python (C++ not requested in the config)'
+        return ('WARNING scan alignment fell back to python: %s. build it with '
+                'bash real/race/cpp/build.sh'
+                % (getattr(self.aligner, 'cpp_error', None) or 'unknown'))
 
     def localization_cov(self):
         if not hasattr(self, '_amcl_sub'):

@@ -204,11 +204,11 @@ race:
       pass_reserve_s: 0.8
     align:
       enable: true
-      cpp: 0
+      cpp: 1
       trans_range_m: 0.20
-      rot_range_rad: 0.175
+      rot_range_rad: 0.18
       coarse_trans_m: 0.10
-      coarse_rot_rad: 0.0583
+      coarse_rot_rad: 0.06
       fine_steps: 2
       wall_band_m: 0.3
       min_points: 40
