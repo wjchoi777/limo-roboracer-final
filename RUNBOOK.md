@@ -85,7 +85,7 @@ source /opt/ros/humble/setup.bash
 source /home/agilex/Documents/limo_basic_ws/install/setup.bash
 ```
 
-두 번째 source는 `/limo_status` 메시지를 읽는 데 필요하다. `overlay.sh` 대신 실제 경로를 직접 source한다.
+두 번째 source는 `/limo_status` 메시지를 읽는 데 필요하다.
 
 컨테이너 안에서 기종이 보이는지 한 줄로 확인한다. PRO는 `Orin`, LIMO1은 `Nano`가 나와야 한다.
 
