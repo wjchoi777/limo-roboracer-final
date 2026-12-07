@@ -1621,8 +1621,8 @@ class RaceNodeReal(Node):
             return 'scan alignment runs the C++ backend'
         if not want:
             return 'scan alignment runs python (C++ not requested in the config)'
-        return ('WARNING scan alignment fell back to python: %s. build it with '
-                'bash real/race/cpp/build.sh'
+        return ('WARNING scan alignment fell back to python: %s. Run '
+                '"apt update && apt install -y g++" then "bash real/race/cpp/build.sh"'
                 % (getattr(self.aligner, 'cpp_error', None) or 'unknown'))
 
     def localization_cov(self):
