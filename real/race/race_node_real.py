@@ -54,7 +54,7 @@ CSV_COLS = ['t', 'lap', 'mode', 'state', 'map_x', 'map_y', 'map_yaw', 'tf_age',
             'v_cmd', 'v_meas', 'avoiding', 'obs_cells', 'obs_offset', 'speed_cap',
             'gt_x', 'gt_y', 'gt_yaw', 'loc_err_m', 'loc_err_yaw',
             'align_dx', 'align_dy', 'align_dyaw', 'align_q', 'yaw_sigma',
-            'cov_xx', 'cov_yy', 'cov_aa', 'cov_xy', 'inner_clr',
+            'cov_xx', 'cov_yy', 'cov_aa', 'cov_xy',
             'detect_range', 'n_tracks', 'n_static', 'n_dynamic', 'obs_clear',
             'wall_clear', 'dyn_action', 'dyn_clear', 'progress_m',
             'scan_ms', 'plan_ms', 'loop_dt', 'idx_jump',
@@ -653,12 +653,6 @@ class RaceNodeReal(Node):
         self._pre_tries = 0
         self._pre_last = float('-inf')
         self._pre_pending = False
-        self.inner_cfg = dict((rc.get('obs2', {}) or {}).get('inner_watch', {}) or {})
-        self.inner_watch_events = 0
-        self.inner_watch_min = float('inf')
-        self.inner_watch_where = []
-        self._inner_log = float('-inf')
-        self.inner_clr_now = float('nan')
         self.untrusted_since = None
         self.last_trusted_pose = None
         self.rejoin_block_s = float(rj.get('block_handover_s', 1.5))
@@ -874,13 +868,13 @@ class RaceNodeReal(Node):
         cov = self.localization_cov()
         last = self.recover_last or {}
         return ('%s: scan %.1f / %.1f ms mean/max, plan_age max %.3f s, cov %s, align %s, '
-                'recovery %d ok / %d refused in %.1f s, pre-corner %d ok / %d refused, inner watch %d%s'
+                'recovery %d ok / %d refused in %.1f s, pre-corner %d ok / %d refused%s'
                 % (tag, self.scan_ms_sum / max(self.scan_ms_n, 1), self.scan_ms_max,
                    self.plan_age_max,
                    'none' if cov is None else '%.4f/%.4f/%.4f' % cov,
                    getattr(self.aligner, 'cpp_backend', 'python'),
                    self.recover_events, self.recover_failed, self.recover_seconds,
-                   self.pre_fix_events, self.pre_fix_refused, self.inner_watch_events,
+                   self.pre_fix_events, self.pre_fix_refused,
                    '' if not last else ' (last %s at %.3f m)'
                    % (last.get('fix'), last.get('cost', float('nan')))))
 
@@ -1813,77 +1807,6 @@ class RaceNodeReal(Node):
                 'refine dx %+.3f dy %+.3f dyaw %+.4f'
                 % (out[0] - pose[0], out[1] - pose[1], rl.wrap(out[2] - pose[2])))
 
-    def scan_body_points(self):
-        msg = self.scan
-        if msg is None or not getattr(self, 'scan_usable', False):
-            return None
-        r = np.asarray(msg.ranges, dtype=np.float64)
-        if len(r) == 0:
-            return None
-        a = msg.angle_min + np.arange(len(r)) * msg.angle_increment
-        ok = (np.isfinite(r) & (r > float(msg.range_min))
-              & (r < min(float(msg.range_max), float(self.inner_cfg.get('range_m', 3.0)))))
-        if not ok.any():
-            return None
-        rr, aa = r[ok], a[ok] + self.lidar_yaw
-        return np.stack([self.lidar_x + rr * np.cos(aa),
-                         self.lidar_y + rr * np.sin(aa)], axis=1)
-
-    def inner_body_outline(self, side):
-        hx = 0.5 * float(self.body_len)
-        hy = 0.5 * float(self.body_wid)
-        ys = hy if side > 0 else -hy
-        xs = np.linspace(-hx, hx, int(self.inner_cfg.get('outline_points', 9)))
-        return np.stack([xs, np.full(len(xs), ys)], axis=1)
-
-    def predicted_inner_clearance(self, pts, kappa, v, horizon):
-        side = 1.0 if kappa >= 0.0 else -1.0
-        body = self.inner_body_outline(side)
-        steps = int(self.inner_cfg.get('steps', 6))
-        best = float('inf')
-        for k in range(1, steps + 1):
-            ds = v * horizon * k / steps
-            th = kappa * ds
-            if abs(kappa) > 1e-6:
-                cx = (math.sin(th)) / kappa
-                cy = (1.0 - math.cos(th)) / kappa
-            else:
-                cx, cy = ds, 0.0
-            c, sn = math.cos(th), math.sin(th)
-            bx = cx + c * body[:, 0] - sn * body[:, 1]
-            by = cy + sn * body[:, 0] + c * body[:, 1]
-            d = np.hypot(pts[:, 0][:, None] - bx[None, :],
-                         pts[:, 1][:, None] - by[None, :])
-            best = min(best, float(d.min()))
-        return best
-
-    def inner_wall_cap(self, kappa, v):
-        c = self.inner_cfg
-        self.inner_clr_now = float('nan')
-        if not int(c.get('enable', 1)) or abs(kappa) < self.narrow_kappa or v <= 0.05:
-            return kappa
-        pts = self.scan_body_points()
-        if pts is None or len(pts) == 0:
-            return kappa
-        clr = self.predicted_inner_clearance(pts, float(kappa), float(v),
-                                             float(c.get('horizon_s', 0.6)))
-        self.inner_clr_now = clr
-        floor = float(c.get('clear_min_m', 0.18))
-        if clr >= floor:
-            return kappa
-        self.inner_watch_events += 1
-        self.inner_watch_min = min(self.inner_watch_min, clr)
-        if self.run_time() - self._inner_log > 1.0:
-            self._inner_log = self.run_time()
-            self.log('inner wall watch: predicted inner clearance %.3f m under %.3f m at '
-                     'path %d, holding the turn back (kappa %.2f -> %.2f)'
-                     % (clr, floor, self.nearest_idx, kappa,
-                        kappa * float(c.get('kappa_scale', 0.6))))
-        self.inner_watch_where.append({'t': round(self.run_time(), 2),
-                                       'idx': int(self.nearest_idx),
-                                       'clear': round(clr, 4)})
-        return kappa * float(c.get('kappa_scale', 0.6))
-
     def verified_reseed_pose(self, pose, prefer_refine=False):
         if prefer_refine:
             prop, why = self.refine_corrected_pose(pose)
@@ -2421,7 +2344,6 @@ class RaceNodeReal(Node):
             self.lat_i = 0.0
 
         kappa = kappa_pp + self.lat_i
-        kappa = self.inner_wall_cap(kappa, v_cmd)
         kappa = max(-self.kappa_max, min(self.kappa_max, kappa))
         max_step = self.kappa_rate * dt
         kappa = max(self.kappa_prev - max_step, min(self.kappa_prev + max_step, kappa))
@@ -2793,9 +2715,6 @@ class RaceNodeReal(Node):
             'cov_yy': None if cov is None else round(cov[1], 5),
             'cov_aa': None if cov is None else round(cov[2], 5),
             'cov_xy': None if cov is None or cxy is None else round(cxy, 5),
-            'inner_clr': (None if not math.isfinite(getattr(self, 'inner_clr_now',
-                                                            float('nan')))
-                          else round(self.inner_clr_now, 4)),
             'detect_range': round(float(self.cur_detect_range), 3),
             'n_tracks': self.n_tracks, 'n_static': self.n_static,
             'n_dynamic': self.n_dynamic,
@@ -3182,10 +3101,6 @@ def summarize(session, args, node):
                              default=None),
                          max([r['cov_aa'] for r in node.rows if r.get('cov_aa') is not None],
                              default=None)],
-        'inner_watch_events': node.inner_watch_events,
-        'inner_watch_min_m': (None if node.inner_watch_min == float('inf')
-                              else round(node.inner_watch_min, 4)),
-        'inner_watch_where': node.inner_watch_where[:40],
         'pre_fix_events': node.pre_fix_events,
         'pre_fix_refused': node.pre_fix_refused,
         'recover_events': node.recover_events,
