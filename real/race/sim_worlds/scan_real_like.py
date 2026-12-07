@@ -55,10 +55,13 @@ def degrade(src_ranges, src_angle_min, src_increment, src_range_min, src_range_m
             & (picked < src_range_max) & (picked > out_range_min)
             & (picked < out_range_max))
     out = np.where(good, picked, 0.0)
+    far = inside & (~np.isfinite(picked) | (picked >= src_range_max))
     out[drop_mask] = 0.0
+    far[drop_mask] = False
     if blocked:
         out[blocked] = 0.0
-    return out
+        far[blocked] = False
+    return out, far
 
 
 def main(argv=None):
@@ -79,6 +82,15 @@ def main(argv=None):
     ap.add_argument('--blocked-from', type=int)
     ap.add_argument('--blocked-count', type=int)
     ap.add_argument('--seed', type=int, default=7)
+    ap.add_argument('--extend-map', default=None,
+                    help='map yaml: beams the simulated sensor cannot reach are filled '
+                         'in from the map, so the scan carries the real sensor range')
+    ap.add_argument('--extend-max', type=float, default=64.0,
+                    help='real sensor range in m, clipped to the map diagonal')
+    ap.add_argument('--extend-step', type=float, default=0.05)
+    ap.add_argument('--gt-topic', default='/odom',
+                    help='ground-truth odometry used to place the simulated sensor')
+    ap.add_argument('--lidar-x', type=float, default=0.1236)
     ap.add_argument('--out-frame', default=None,
                     help='frame_id to stamp the republished scan with')
     ap.add_argument('--range-noise', type=float, default=0.0,
@@ -96,6 +108,34 @@ def main(argv=None):
     from rclpy.qos import (QoSProfile, QoSReliabilityPolicy, QoSHistoryPolicy,
                            QoSDurabilityPolicy)
     from sensor_msgs.msg import LaserScan
+    from nav_msgs.msg import Odometry
+
+    extend = None
+    if args.extend_map:
+        import math as _m
+        import os as _os
+        import sys as _sys
+        import yaml as _yaml
+        _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+        import racelib as rl
+        free, _occ, _res, _origin, _ = rl.load_map(args.extend_map)
+        field = rl.WallField(free, _res, _origin, max_dist=0.1)
+        diag = _m.hypot(free.shape[1] * _res, free.shape[0] * _res)
+        reach = min(float(args.extend_max), diag)
+        T = None
+        sp = _os.path.join(_os.path.dirname(_os.path.abspath(args.extend_map)),
+                           'start_pose.yaml')
+        if _os.path.isfile(sp):
+            with open(sp) as fh:
+                st = ((_yaml.safe_load(fh) or {}).get('mapping_start') or {})
+            mp, od = st.get('map'), st.get('odom')
+            if mp and od:
+                T = rl.se2_compose([float(v) for v in mp],
+                                   rl.se2_inverse([float(v) for v in od]))
+        if T is None:
+            raise SystemExit('scan_real_like: %s has no mapping_start pair, cannot place '
+                             'the sensor for --extend-map' % sp)
+        extend = {'rl': rl, 'field': field, 'reach': reach, 'T': T, 'diag': diag}
 
     sensor = QoSProfile(reliability=QoSReliabilityPolicy.BEST_EFFORT,
                         durability=QoSDurabilityPolicy.VOLATILE,
@@ -113,7 +153,11 @@ def main(argv=None):
             self.create_subscription(LaserScan, args.in_topic, self.on_scan, sensor)
             self.frames = 0
             self.zero_sum = 0.0
+            self.filled_sum = 0.0
+            self.gt = None
             self.t_log = time.time()
+            if extend is not None:
+                self.create_subscription(Odometry, args.gt_topic, self.on_gt, sensor)
             self.get_logger().info(
                 '%s: %s -> %s: %d beams, %.4f .. %.4f rad, %.6f rad/beam, '
                 'range %.2f..%.1f m, %.1f Hz, drop %.2f, blocked %s, no-return as 0.0'
@@ -124,12 +168,39 @@ def main(argv=None):
             if args.range_noise > 0.0:
                 self.get_logger().info('extra range noise sigma %.3f m'
                                        % args.range_noise)
+            if extend is not None:
+                self.get_logger().info(
+                    'unreachable beams filled from %s out to %.2f m (map diagonal '
+                    '%.2f m), sensor placed from %s'
+                    % (args.extend_map, extend['reach'], extend['diag'], args.gt_topic))
+
+        def on_gt(self, msg):
+            p = msg.pose.pose.position
+            q = msg.pose.pose.orientation
+            yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y),
+                             1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+            self.gt = [float(p.x), float(p.y), float(yaw)]
+
+        def fill_far(self, out, far):
+            if extend is None or self.gt is None or not far.any():
+                return out, 0
+            rl = extend['rl']
+            pose = rl.se2_compose(extend['T'], self.gt)
+            ox = pose[0] + math.cos(pose[2]) * args.lidar_x
+            oy = pose[1] + math.sin(pose[2]) * args.lidar_x
+            idx = np.flatnonzero(far)
+            d = rl.map_ray_lengths(extend['field'], ox, oy, pose[2] + want[idx],
+                                   extend['reach'], step=args.extend_step)
+            keep = (d > args.range_min) & (d < args.range_max)
+            out[idx[keep]] = d[keep]
+            return out, int(keep.sum())
 
         def on_scan(self, msg):
             drop_mask = self.rng.random(args.beams) < args.drop
-            out = degrade(msg.ranges, msg.angle_min, msg.angle_increment,
-                          msg.range_min, msg.range_max, want, drop_mask, blocked,
-                          args.range_min, args.range_max)
+            out, far = degrade(msg.ranges, msg.angle_min, msg.angle_increment,
+                               msg.range_min, msg.range_max, want, drop_mask, blocked,
+                               args.range_min, args.range_max)
+            out, n_filled = self.fill_far(out, far)
             if args.range_noise > 0.0:
                 live = out > args.range_min
                 out = np.where(live, np.maximum(
@@ -150,10 +221,15 @@ def main(argv=None):
             self.pub.publish(new)
             self.frames += 1
             self.zero_sum += float(np.mean(out <= args.range_min))
+            self.filled_sum += n_filled
             if args.report_every > 0 and time.time() - self.t_log > args.report_every:
                 self.t_log = time.time()
-                self.get_logger().info('%d frames, zero beams %.3f of the scan'
-                                       % (self.frames, self.zero_sum / self.frames))
+                self.get_logger().info(
+                    '%d frames, zero beams %.3f of the scan%s'
+                    % (self.frames, self.zero_sum / self.frames,
+                       '' if extend is None else
+                       ', %.1f beams/frame filled from the map'
+                       % (self.filled_sum / self.frames)))
 
     rclpy.init(args=None)
     node = Degrader()

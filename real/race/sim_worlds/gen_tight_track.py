@@ -231,6 +231,31 @@ def half_widths(center, tight, wide, smooth_win, wall, keep_m, ignore_m,
     return rl.smooth_circ(h, 9)
 
 
+def apply_bottlenecks(center, half, specs, taper):
+    if not specs:
+        return half, []
+    seg = np.linalg.norm(np.roll(center, -1, axis=0) - center, axis=1)
+    arc = np.concatenate([[0.0], np.cumsum(seg)[:-1]])
+    total = float(arc[-1] + seg[-1])
+    out = np.array(half, dtype=np.float64)
+    report = []
+    for spec in specs:
+        parts = str(spec).split(':')
+        if len(parts) != 3:
+            raise ValueError('bottleneck wants FRAC:LENGTH:WIDTH, got %r' % spec)
+        frac, length, width = (float(v) for v in parts)
+        s0 = (frac % 1.0) * total
+        gap = np.abs(arc - s0)
+        gap = np.minimum(gap, total - gap)
+        flat = max(0.5 * float(length) - float(taper), 0.0)
+        ramp = np.clip((gap - flat) / max(float(taper), 1e-6), 0.0, 1.0)
+        shape = 0.5 * (1.0 + np.cos(math.pi * ramp))
+        out = np.minimum(out, out * (1.0 - shape) + 0.5 * float(width) * shape)
+        report.append({'frac': frac, 'length_m': length, 'width_m': width,
+                       'arc_m': s0, 'cells': int((shape > 0.5).sum())})
+    return out, report
+
+
 def wall_bulges(center, half, tight, amplitude, periods, seed, pockets=0,
                 pocket_depth=0.0, pocket_len=0.0, snake_amp=0.0, snake_wave=0.0):
     n = len(center)
@@ -394,6 +419,12 @@ def main(argv=None):
     ap.add_argument('--snake-wavelength', type=float, default=2.2)
     ap.add_argument('--asym-width', type=float, default=0.3)
     ap.add_argument('--asym-phase-deg', type=float, default=90.0)
+    ap.add_argument('--bottleneck', action='append', default=[],
+                    metavar='FRAC:LENGTH:WIDTH',
+                    help='narrow the corridor to WIDTH m over LENGTH m of arc centred at '
+                         'FRAC of the lap; repeatable')
+    ap.add_argument('--bottleneck-taper', type=float, default=0.6,
+                    help='arc length in m over which a bottleneck opens up again')
     ap.add_argument('--pockets', type=int, default=0)
     ap.add_argument('--pocket-depth', type=float, default=0.3)
     ap.add_argument('--pocket-length', type=float, default=0.5)
@@ -468,12 +499,14 @@ def main(argv=None):
     os.makedirs(map_dir, exist_ok=True)
     os.makedirs(os.path.dirname(world_out), exist_ok=True)
 
+    half, necks = apply_bottlenecks(center, half, args.bottleneck, args.bottleneck_taper)
     snake, shift, grow = wall_bulges(center, half, 0.5 * args.corridor_width, args.bulge,
                                      args.bulge_periods, args.bulge_seed, args.pockets,
                                      args.pocket_depth, args.pocket_length,
                                      args.snake, args.snake_wavelength)
     win = arc_window(center, args.profile_smooth_m)
     half = rl.smooth_circ(half, win)
+    half, _ = apply_bottlenecks(center, half, args.bottleneck, args.bottleneck_taper)
     shift = rl.smooth_circ(shift, win)
     snake = rl.smooth_circ(snake, win)
     grow = rl.smooth_circ(grow, win)
@@ -549,6 +582,9 @@ def main(argv=None):
     print('world %s: %d wall boxes, clearance on the centreline %.3f..%.3f m'
           % (world_out, len(boxes), float(field.clearance_pts(center).min()),
              float(field.clearance_pts(center).max())))
+    for nk in necks:
+        print('bottleneck at %.2f of the lap (arc %.2f m): %.2f m wide over %.2f m, %d points'
+              % (nk['frac'], nk['arc_m'], nk['width_m'], nk['length_m'], nk['cells']))
     print('written in %.2f s' % (time.time() - t0))
     return 0
 

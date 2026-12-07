@@ -45,7 +45,17 @@ def run(src, drop_mask=None, blocked=(60, 61, 62)):
         drop_mask = np.zeros(len(want), dtype=bool)
     return srl.degrade(src, SIM['angle_min'], SIM['increment'], SIM['range_min'],
                        SIM['range_max'], want, drop_mask, list(blocked),
-                       srl.REAL['range_min'], srl.REAL['range_max'])
+                       srl.REAL['range_min'], srl.REAL['range_max'])[0]
+
+
+def run_far(src, drop_mask=None, blocked=(60, 61, 62)):
+    want = srl.target_angles(srl.REAL['beams'], srl.REAL['angle_min'],
+                             srl.REAL['angle_increment'])
+    if drop_mask is None:
+        drop_mask = np.zeros(len(want), dtype=bool)
+    return srl.degrade(src, SIM['angle_min'], SIM['increment'], SIM['range_min'],
+                       SIM['range_max'], want, drop_mask, list(blocked),
+                       srl.REAL['range_min'], srl.REAL['range_max'])[1]
 
 
 def t_1_geometry_is_the_measured_real_scan():
@@ -126,8 +136,28 @@ def t_5_the_degraded_scan_is_still_usable_by_the_race_node():
           rn.scan_is_usable(msg), False)
 
 
+def t_6_far_beams_are_marked_for_the_range_extension():
+    want = srl.target_angles(srl.REAL['beams'], srl.REAL['angle_min'],
+                             srl.REAL['angle_increment'])
+    far = run_far(source_scan(float('inf')))
+    check('a scan of no-returns marks every reachable beam as far',
+          int(far.sum()), len(want) - 3)
+    check('the chassis shadow is never filled from the map',
+          [bool(far[i]) for i in (60, 61, 62)], [False, False, False])
+    drop = np.zeros(len(want), dtype=bool)
+    drop[10:20] = True
+    far = run_far(source_scan(float('inf')), drop_mask=drop)
+    check('dropped beams are never filled from the map',
+          int(far[10:20].sum()), 0)
+    check('a scan inside the simulated range marks nothing as far',
+          int(run_far(source_scan(3.0)).sum()), 0)
+    check('a reading at the simulated maximum counts as far',
+          int(run_far(source_scan(SIM['range_max'])).sum()), len(want) - 3)
+
+
 def main():
-    for fn in (t_1_geometry_is_the_measured_real_scan,
+    for fn in (t_6_far_beams_are_marked_for_the_range_extension,
+               t_1_geometry_is_the_measured_real_scan,
                t_2_no_return_becomes_zero_not_inf,
                t_3_chassis_shadow_sits_where_it_was_measured,
                t_4_dropout_rate_matches_and_is_reproducible,
