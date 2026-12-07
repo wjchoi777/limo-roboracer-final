@@ -3,6 +3,7 @@
 import ast
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
@@ -194,67 +195,79 @@ class LateVehicleStatus(unittest.TestCase):
 
 
 class DriverOverlay(unittest.TestCase):
-    OVERLAY = RACE / 'tools' / 'overlay.sh'
-    RUN_ROBOT = RACE.parents[1] / 'docker' / 'run_robot.sh'
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        self.docs = root / 'Documents'
+        checkout = self.docs / 'limo-roboracer-final'
+        self.overlay = checkout / 'real/race/tools/overlay.sh'
+        self.run_robot = checkout / 'docker/run_robot.sh'
+        for original, fixture in ((RACE / 'tools' / 'overlay.sh', self.overlay),
+                                  (RACE.parents[1] / 'docker' / 'run_robot.sh', self.run_robot)):
+            fixture.parent.mkdir(parents=True)
+            shutil.copyfile(original, fixture)
+        self.env = dict(os.environ, HOME=str(root), LIMO_DOCUMENTS=str(self.docs),
+                        WORKDIR_HOST=str(self.docs))
+        for name in ('LIMO_DRIVER_WS', 'OVERLAY_FUNCTIONS_ONLY', 'OV_TEST'):
+            self.env.pop(name, None)
 
-    def source(self, docs, env=None):
-        e = dict(os.environ, HOME=str(docs), LIMO_DOCUMENTS=str(docs))
-        e.pop('LIMO_DRIVER_WS', None)
-        e.update(env or {})
-        return subprocess.run(['bash', '-c', 'source "$1" "$2"; echo "WS=${LIMO_DRIVER_WS:-}"; '
-                               'echo "OV=${OV_TEST:-}"', '_', str(self.OVERLAY), str(docs)],
-                              env=e, capture_output=True, text=True)
+    def source(self, **overrides):
+        return subprocess.run(
+            ['bash', '-c', 'source "$1" "$2"; result=$?; echo "WS=${LIMO_DRIVER_WS:-}"; '
+             'echo "OV=${OV_TEST:-}"; exit "$result"', '_', str(self.overlay), str(self.docs)],
+            env=dict(self.env, **overrides), capture_output=True, text=True, timeout=10)
 
-    def make_ws(self, docs, name):
-        d = Path(docs, name, 'install')
-        d.mkdir(parents=True)
-        (d / 'setup.bash').write_text('export OV_TEST=%s\n' % name)
-        return Path(docs, name)
+    def make_ws(self, name):
+        ws = self.docs / name
+        install = ws / 'install'
+        install.mkdir(parents=True)
+        (install / 'setup.bash').write_text('export OV_TEST=%s\n' % name)
+        return ws
 
     def test_limo_basic_ws_is_preferred_then_limo_ws(self):
-        with tempfile.TemporaryDirectory() as docs:
-            ws2 = self.make_ws(docs, 'limo_ws')
-            res = self.source(docs)
-            self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertIn('WS=%s' % ws2, res.stdout)
-            self.assertIn('OV=limo_ws', res.stdout)
-            ws1 = self.make_ws(docs, 'limo_basic_ws')
-            res = self.source(docs)
-            self.assertIn('WS=%s' % ws1, res.stdout)
-            self.assertIn('OV=limo_basic_ws', res.stdout)
+        ws2 = self.make_ws('limo_ws')
+        res = self.source()
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn('WS=%s' % ws2, res.stdout)
+        self.assertIn('OV=limo_ws', res.stdout)
+        ws1 = self.make_ws('limo_basic_ws')
+        res = self.source()
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn('WS=%s' % ws1, res.stdout)
+        self.assertIn('OV=limo_basic_ws', res.stdout)
 
     def test_missing_workspaces_list_candidates_and_fail(self):
-        with tempfile.TemporaryDirectory() as docs:
-            other = self.make_ws(docs, 'other_ws')
-            res = self.source(docs)
-            self.assertEqual(res.stdout.strip().splitlines()[-2:], ['WS=', 'OV='])
-            self.assertIn('candidates under', res.stderr)
-            self.assertIn(str(other / 'install' / 'setup.bash'), res.stderr)
-            res = self.source(docs, {'LIMO_DRIVER_WS': str(other)})
-            self.assertIn('OV=other_ws', res.stdout)
+        other = self.make_ws('other_ws')
+        res = self.source()
+        self.assertEqual(res.returncode, 1)
+        self.assertEqual(res.stdout.strip().splitlines()[-2:], ['WS=', 'OV='])
+        self.assertIn('candidates under', res.stderr)
+        self.assertIn(str(other / 'install' / 'setup.bash'), res.stderr)
+        res = self.source(LIMO_DRIVER_WS=str(other))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn('OV=other_ws', res.stdout)
 
     def test_run_robot_passes_the_found_workspace_into_the_container(self):
-        with tempfile.TemporaryDirectory() as root:
-            docs = Path(root, 'Documents')
-            ws = self.make_ws(docs, 'limo_ws')
-            fake = Path(root, 'bin')
-            fake.mkdir()
-            (fake / 'docker').write_text('#!/usr/bin/env bash\nif [ "$1" = run ]; then printf "%s\\n" "$@"; fi\n')
-            (fake / 'docker').chmod(0o755)
-            env = dict(os.environ, PATH='%s:%s' % (fake, os.environ['PATH']),
-                       WORKDIR_HOST=str(docs))
-            res = subprocess.run(['bash', str(self.RUN_ROBOT), '--model', 'PRO'], env=env,
-                                 stdin=subprocess.DEVNULL, capture_output=True, text=True)
-            self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertIn('driver workspace: %s' % ws, res.stdout)
-            self.assertIn('LIMO_DRIVER_WS=%s' % ws, res.stdout.splitlines())
-            self.assertIn('LIMO_DOCUMENTS=%s' % docs, res.stdout.splitlines())
-            subprocess.run(['rm', '-rf', str(ws)], check=True)
-            res = subprocess.run(['bash', str(self.RUN_ROBOT), '--model', 'PRO'], env=env,
-                                 stdin=subprocess.DEVNULL, capture_output=True, text=True)
-            self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertIn('no driver workspace found', res.stderr)
-            self.assertIn('LIMO_DRIVER_WS=', res.stdout.splitlines())
+        ws = self.make_ws('limo_ws')
+        fake = self.docs.parent / 'bin'
+        fake.mkdir()
+        (fake / 'docker').write_text('#!/usr/bin/env bash\nif [ "$1" = run ]; then printf "%s\\n" "$@"; fi\n')
+        (fake / 'docker').chmod(0o755)
+        env = dict(self.env, PATH='%s:%s' % (fake, self.env['PATH']))
+        cmd = ['bash', str(self.run_robot), '--model', 'PRO']
+        res = subprocess.run(cmd, env=env, stdin=subprocess.DEVNULL,
+                             capture_output=True, text=True, timeout=10)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn('driver workspace: %s' % ws, res.stdout)
+        self.assertIn('LIMO_DRIVER_WS=%s' % ws, res.stdout.splitlines())
+        self.assertIn('LIMO_DOCUMENTS=%s' % self.docs, res.stdout.splitlines())
+        shutil.rmtree(ws)
+        res = subprocess.run(cmd, env=env, stdin=subprocess.DEVNULL,
+                             capture_output=True, text=True, timeout=10)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn('no driver workspace found', res.stderr)
+        self.assertIn('LIMO_DRIVER_WS=', res.stdout.splitlines())
 
 
 class ManualModeConfirmed(unittest.TestCase):
