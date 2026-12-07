@@ -644,6 +644,15 @@ class RaceNodeReal(Node):
         self._recover_place = None
         self._recover_fails = 0
         self._recover_capped = False
+        self.pre_cfg = dict((rc.get('localization', {}) or {}).get('pre_corner', {}) or {})
+        self.narrow_width = float(cfg.get('limits', {}).get('track_width_narrow_m', 1.05))
+        self.narrow_kappa = float(cfg.get('limits', {}).get('track_kappa_narrow', 0.6))
+        self.pre_fix_events = 0
+        self.pre_fix_refused = 0
+        self._pre_corner_idx = None
+        self._pre_tries = 0
+        self._pre_last = float('-inf')
+        self._pre_pending = False
         self.untrusted_since = None
         self.last_trusted_pose = None
         self.rejoin_block_s = float(rj.get('block_handover_s', 1.5))
@@ -859,12 +868,13 @@ class RaceNodeReal(Node):
         cov = self.localization_cov()
         last = self.recover_last or {}
         return ('%s: scan %.1f / %.1f ms mean/max, plan_age max %.3f s, cov %s, align %s, '
-                'recovery %d ok / %d refused in %.1f s%s'
+                'recovery %d ok / %d refused in %.1f s, pre-corner %d ok / %d refused%s'
                 % (tag, self.scan_ms_sum / max(self.scan_ms_n, 1), self.scan_ms_max,
                    self.plan_age_max,
                    'none' if cov is None else '%.4f/%.4f/%.4f' % cov,
                    getattr(self.aligner, 'cpp_backend', 'python'),
                    self.recover_events, self.recover_failed, self.recover_seconds,
+                   self.pre_fix_events, self.pre_fix_refused,
                    '' if not last else ' (last %s at %.3f m)'
                    % (last.get('fix'), last.get('cost', float('nan')))))
 
@@ -1797,6 +1807,89 @@ class RaceNodeReal(Node):
                 'refine dx %+.3f dy %+.3f dyaw %+.4f'
                 % (out[0] - pose[0], out[1] - pose[1], rl.wrap(out[2] - pose[2])))
 
+    def verified_reseed_pose(self, pose, prefer_refine=False):
+        if prefer_refine:
+            prop, why = self.refine_corrected_pose(pose)
+            if prop is None:
+                alt, why2 = self.align_corrected_pose(pose)
+                why = '%s, then %s' % (why, why2) if alt is None else why2
+                prop = alt
+        else:
+            prop, why = self.align_corrected_pose(pose)
+            if prop is None:
+                alt, why2 = self.refine_corrected_pose(pose)
+                why = '%s, then %s' % (why, why2) if alt is None else why2
+                prop = alt
+        if prop is not None:
+            fix = math.hypot(prop[0] - pose[0], prop[1] - pose[1])
+            fyaw = abs(rl.wrap(prop[2] - pose[2]))
+            lim_m = float(self.reseed_cfg.get('max_fix_m', 0.25))
+            lim_r = float(self.reseed_cfg.get('max_fix_rad', 0.20))
+            if fix > lim_m or fyaw > lim_r:
+                return None, ('fix %.3f m / %.4f rad is past the %.2f m / %.2f rad bound'
+                              % (fix, fyaw, lim_m, lim_r)), None
+        cost = None if prop is None else self.scan_match_cost(prop)[0]
+        if prop is None or cost is None or cost > self.match_max:
+            if prop is not None:
+                why = ('scan matches the map at %.3f m, over the %.3f m limit'
+                       % (cost if cost is not None else float('nan'), self.match_max))
+            return None, why, cost
+        return prop, why, cost
+
+    def narrow_corner_ahead(self):
+        if self.left_b is None or self.right_b is None:
+            return None
+        kap = getattr(getattr(self, 'planner', None), 'kappa', None)
+        if kap is None:
+            return None
+        ahead = float(self.pre_cfg.get('lookahead_m', 2.0))
+        step = max(float(self.path_len) / max(self.n_path, 1), 1e-3)
+        for k in range(int(max(1, ahead / step))):
+            i = (self.nearest_idx + k) % self.n_path
+            width = float(self.left_b[i]) + float(self.right_b[i])
+            if width <= self.narrow_width and abs(float(kap[i])) >= self.narrow_kappa:
+                return i
+        return None
+
+    def pre_corner_fix(self, now):
+        if not int(self.pre_cfg.get('enable', 1)) or not self.started or self.estop:
+            return
+        ci = self.narrow_corner_ahead()
+        if ci is None:
+            self._pre_corner_idx = None
+            self._pre_tries = 0
+            self._pre_pending = False
+            return
+        if self._pre_corner_idx is None or \
+                (ci - self._pre_corner_idx) % self.n_path > self.n_path // 2:
+            self._pre_corner_idx = ci
+            self._pre_tries = 0
+        self._pre_pending = self._pre_tries < int(self.pre_cfg.get('max_tries', 2))
+        if not self._pre_pending:
+            return
+        if abs(self.v_meas) > float(self.pre_cfg.get('speed_mps', 0.3)) + 0.05:
+            return
+        if now - self._pre_last < float(self.pre_cfg.get('min_interval_s', 1.0)):
+            return
+        pose, _ = self.map_pose()
+        if pose is None:
+            return
+        self._pre_last = now
+        self._pre_tries += 1
+        prop, why, cost = self.verified_reseed_pose(pose, prefer_refine=True)
+        if prop is None:
+            self.pre_fix_refused += 1
+            self.log('pre-corner fix refused at path %d (%s), entering as is'
+                     % (ci, why))
+            return
+        self._pre_tries = int(self.pre_cfg.get('max_tries', 2))
+        self.pre_fix_events += 1
+        self.reseed_pose(prop)
+        self.log('pre-corner fix %d at path %d: %s, scan matches at %.3f m (limit %.3f), '
+                 're-seeded at (%.2f, %.2f, %.3f)'
+                 % (self.pre_fix_events, ci, why, cost, self.match_max,
+                    prop[0], prop[1], prop[2]))
+
     def recover_localization_if_due(self, now):
         if not self.reseed_cfg.get('enable', True):
             return
@@ -1820,29 +1913,12 @@ class RaceNodeReal(Node):
                 self.log('localization recovery gave up here after %d failed attempts, '
                          'holding' % self._recover_fails)
             return
-        prop, why = self.align_corrected_pose(pose)
+        prop, why, cost = self.verified_reseed_pose(pose)
         if prop is None:
-            alt, why2 = self.refine_corrected_pose(pose)
-            why = '%s, then %s' % (why, why2) if alt is None else why2
-            prop = alt
-        if prop is not None:
-            fix = math.hypot(prop[0] - pose[0], prop[1] - pose[1])
-            fyaw = abs(rl.wrap(prop[2] - pose[2]))
-            lim_m = float(self.reseed_cfg.get('max_fix_m', 0.25))
-            lim_r = float(self.reseed_cfg.get('max_fix_rad', 0.20))
-            if fix > lim_m or fyaw > lim_r:
-                why = ('fix %.3f m / %.4f rad is past the %.2f m / %.2f rad bound'
-                       % (fix, fyaw, lim_m, lim_r))
-                prop = None
-        cost = None if prop is None else self.scan_match_cost(prop)[0]
-        if prop is None or cost is None or cost > self.match_max:
             self._recover_fails += 1
             self.recover_failed += 1
             self.log('localization recovery refused (%s), holding; attempt %d of %d here'
-                     % (why if prop is None else
-                        'scan matches the map at %.3f m, over the %.3f m limit'
-                        % (cost if cost is not None else float('nan'), self.match_max),
-                        self._recover_fails, cap))
+                     % (why, self._recover_fails, cap))
             return
         self._recover_fails = 0
         self._recover_capped = False
@@ -2024,6 +2100,7 @@ class RaceNodeReal(Node):
             return
 
         candidate_idx=self.find_nearest(pose)
+        self.pre_corner_fix(now)
         self.planning_input=(tuple(pose),self.pose_t,candidate_idx,float(self.v_meas),
                              float(self.kappa_prev),float(self.lat_i))
         quality = ([] if self.session.sim else vehicle_status_issues(
@@ -2215,7 +2292,9 @@ class RaceNodeReal(Node):
         scan_age = None if self.last_scan_t is None else (now - self.last_scan_t)
         dyn_cap = dyn.get('speed_cap')
         st = {'v_arc': min(self.min_speed_over_arc(idx, tgt), self.speed_max),
-              'speed_max': self.speed_max,
+              'speed_max': (min(self.speed_max,
+                                float(self.pre_cfg.get('speed_mps', 0.3)))
+                            if self._pre_pending else self.speed_max),
               'plan_cap': float(snap_cap[idx]),
               'dyn_cap': None if dyn_cap is None else float(dyn_cap),
               'dyn_action': dyn_action, 'dyn_verified': dyn.get('motion_verified', False),
@@ -3022,6 +3101,8 @@ def summarize(session, args, node):
                              default=None),
                          max([r['cov_aa'] for r in node.rows if r.get('cov_aa') is not None],
                              default=None)],
+        'pre_fix_events': node.pre_fix_events,
+        'pre_fix_refused': node.pre_fix_refused,
         'recover_events': node.recover_events,
         'recover_refused': node.recover_failed,
         'recover_seconds': round(float(node.recover_seconds), 3),

@@ -326,6 +326,12 @@ race:
     settle_s: 3.0
     status_banner_after_s: 10.0
   localization:
+    pre_corner:
+      enable: 1
+      lookahead_m: 2.0
+      speed_mps: 0.3
+      min_interval_s: 1.0
+      max_tries: 2
     reseed:
       enable: true
       after_s: 2.0
