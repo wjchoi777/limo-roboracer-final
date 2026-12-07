@@ -637,6 +637,13 @@ class RaceNodeReal(Node):
         self.reseed_cfg = dict(_rs)
         self.reseed_events = 0
         self.reseed_last = 0.0
+        self.recover_events = 0
+        self.recover_failed = 0
+        self.recover_seconds = 0.0
+        self.recover_last = None
+        self._recover_place = None
+        self._recover_fails = 0
+        self._recover_capped = False
         self.untrusted_since = None
         self.last_trusted_pose = None
         self.rejoin_block_s = float(rj.get('block_handover_s', 1.5))
@@ -850,11 +857,16 @@ class RaceNodeReal(Node):
 
     def status_line(self, tag):
         cov = self.localization_cov()
-        return ('%s: scan %.1f / %.1f ms mean/max, plan_age max %.3f s, cov %s, align %s'
+        last = self.recover_last or {}
+        return ('%s: scan %.1f / %.1f ms mean/max, plan_age max %.3f s, cov %s, align %s, '
+                'recovery %d ok / %d refused in %.1f s%s'
                 % (tag, self.scan_ms_sum / max(self.scan_ms_n, 1), self.scan_ms_max,
                    self.plan_age_max,
                    'none' if cov is None else '%.4f/%.4f/%.4f' % cov,
-                   getattr(self.aligner, 'cpp_backend', 'python')))
+                   getattr(self.aligner, 'cpp_backend', 'python'),
+                   self.recover_events, self.recover_failed, self.recover_seconds,
+                   '' if not last else ' (last %s at %.3f m)'
+                   % (last.get('fix'), last.get('cost', float('nan')))))
 
     def banner_once(self):
         if self._banner_done or self.start_time is None:
@@ -1739,15 +1751,114 @@ class RaceNodeReal(Node):
             self.finished = True
         return False
 
-    def reseed_localization_if_due(self, now):
-        pose = self.last_trusted_pose
-        if pose is None:
+    def align_corrected_pose(self, pose):
+        a = self.last_align or {}
+        if not a or int(a.get('points', 0)) <= 0:
+            return None, 'no alignment result'
+        dx, dy, dyaw = (float(a.get('dx', 0.0)), float(a.get('dy', 0.0)),
+                        float(a.get('dyaw', 0.0)))
+        if not all(math.isfinite(v) for v in (dx, dy, dyaw)):
+            return None, 'alignment returned a nonfinite correction'
+        tr = float(getattr(self.aligner, 'trans_range', 0.0))
+        rr = float(getattr(self.aligner, 'rot_range', 0.0))
+        if (tr > 0.0 and max(abs(dx), abs(dy)) >= 0.999 * tr) \
+                or (rr > 0.0 and abs(dyaw) >= 0.999 * rr):
+            return None, ('alignment saturated at its search limit (%.3f m, %.4f rad)'
+                          % (tr, rr))
+        c, sn = math.cos(pose[2]), math.sin(pose[2])
+        lx = pose[0] + c * self.lidar_x - sn * self.lidar_y
+        ly = pose[1] + sn * self.lidar_x + c * self.lidar_y
+        nx, ny = lx + dx, ly + dy
+        nyaw = rl.wrap(pose[2] + dyaw)
+        c2, s2 = math.cos(nyaw), math.sin(nyaw)
+        return ((nx - (c2 * self.lidar_x - s2 * self.lidar_y),
+                 ny - (s2 * self.lidar_x + c2 * self.lidar_y), nyaw),
+                'dx %+.3f dy %+.3f dyaw %+.4f' % (dx, dy, dyaw))
+
+    def refine_corrected_pose(self, pose):
+        msg = self.scan
+        if msg is None or not getattr(self, 'scan_usable', False):
+            return None, 'no usable scan'
+        try:
+            r = np.asarray(msg.ranges, dtype=np.float64)
+            ang = msg.angle_min + np.arange(len(r)) * msg.angle_increment
+            cfg = dict(self.reloc_cfg)
+            cfg['range_max_m'] = min(float(cfg['range_max_m']), float(msg.range_max))
+            rr, aa = rz.thin_scan(r, ang, cfg)
+            if len(rr) < 20:
+                return None, 'only %d beams survive thinning' % len(rr)
+            if self.reloc_inside is None:
+                self.reloc_inside = rz.inside_field(self.field, cfg['cap_m'])
+            out, _ = rz.refine(self.field, self.reloc_inside, tuple(pose), rr, aa,
+                               (self.lidar_x, self.lidar_y, self.lidar_yaw), cfg)
+        except (ValueError, TypeError, AttributeError, IndexError) as exc:
+            return None, 'refine raised %s' % type(exc).__name__
+        return ((float(out[0]), float(out[1]), float(out[2])),
+                'refine dx %+.3f dy %+.3f dyaw %+.4f'
+                % (out[0] - pose[0], out[1] - pose[1], rl.wrap(out[2] - pose[2])))
+
+    def recover_localization_if_due(self, now):
+        if not self.reseed_cfg.get('enable', True):
             return
         if not reseed_due(now - (self.untrusted_since or now), self.moved_window_m,
                           now - self.reseed_last, self.reseed_events, self.reseed_cfg):
             return
+        pose, _ = self.map_pose()
+        if pose is None:
+            return
         self.reseed_last = now
+        tol = float(self.reseed_cfg.get('place_tol_m', 0.5))
+        if self._recover_place is None or \
+                math.hypot(pose[0] - self._recover_place[0],
+                           pose[1] - self._recover_place[1]) > tol:
+            self._recover_place = (pose[0], pose[1])
+            self._recover_fails = 0
+        cap = int(self.reseed_cfg.get('max_fail_at_place', 3))
+        if self._recover_fails >= cap:
+            if not self._recover_capped:
+                self._recover_capped = True
+                self.log('localization recovery gave up here after %d failed attempts, '
+                         'holding' % self._recover_fails)
+            return
+        prop, why = self.align_corrected_pose(pose)
+        if prop is None:
+            alt, why2 = self.refine_corrected_pose(pose)
+            why = '%s, then %s' % (why, why2) if alt is None else why2
+            prop = alt
+        if prop is not None:
+            fix = math.hypot(prop[0] - pose[0], prop[1] - pose[1])
+            fyaw = abs(rl.wrap(prop[2] - pose[2]))
+            lim_m = float(self.reseed_cfg.get('max_fix_m', 0.25))
+            lim_r = float(self.reseed_cfg.get('max_fix_rad', 0.20))
+            if fix > lim_m or fyaw > lim_r:
+                why = ('fix %.3f m / %.4f rad is past the %.2f m / %.2f rad bound'
+                       % (fix, fyaw, lim_m, lim_r))
+                prop = None
+        cost = None if prop is None else self.scan_match_cost(prop)[0]
+        if prop is None or cost is None or cost > self.match_max:
+            self._recover_fails += 1
+            self.recover_failed += 1
+            self.log('localization recovery refused (%s), holding; attempt %d of %d here'
+                     % (why if prop is None else
+                        'scan matches the map at %.3f m, over the %.3f m limit'
+                        % (cost if cost is not None else float('nan'), self.match_max),
+                        self._recover_fails, cap))
+            return
+        self._recover_fails = 0
+        self._recover_capped = False
         self.reseed_events += 1
+        self.recover_events += 1
+        self.recover_last = {'t': self.run_time(), 'cost': cost, 'fix': why,
+                             'untrusted_s': now - (self.untrusted_since or now),
+                             'xy': [prop[0], prop[1]]}
+        self.recover_seconds += now - (self.untrusted_since or now)
+        self.reseed_pose(prop)
+        self.log('localization recovery %d: scan matches the map at %.3f m (limit %.3f), '
+                 '%s, re-seeded at (%.2f, %.2f, %.3f) after %.1f s untrusted'
+                 % (self.recover_events, cost, self.match_max, why,
+                    prop[0], prop[1], prop[2], now - (self.untrusted_since or now)))
+
+    def reseed_pose(self, pose):
         amcl = self.cfg.get('race', {}).get('localization', {}).get('amcl', {})
         from geometry_msgs.msg import PoseWithCovarianceStamped
         if getattr(self, 'initialpose_pub', None) is None:
@@ -1767,10 +1878,6 @@ class RaceNodeReal(Node):
         cov[35] = float(self.reseed_cfg.get('cov_aa', amcl.get('initial_cov_aa', 0.03)))
         msg.pose.covariance = cov
         self.initialpose_pub.publish(msg)
-        self.log('localization untrusted for %.1f s while stopped: re-seeded AMCL at the '
-                 'last trusted pose (%.2f, %.2f, %.2f), event %d'
-                 % (now - (self.untrusted_since or now), pose[0], pose[1], pose[2],
-                    self.reseed_events))
 
     def refresh_localization_while_stopped(self, now):
         # AMCL's motion threshold can otherwise make a covariance stop permanent:
@@ -1946,7 +2053,7 @@ class RaceNodeReal(Node):
                 if self.untrusted_since is None:
                     self.untrusted_since = now
                 self.refresh_localization_while_stopped(now)
-                self.reseed_localization_if_due(now)
+                self.recover_localization_if_due(now)
             self.lat_i = 0.
             self.kappa_prev = 0.
             self.record(pose,age,0.,0.,0.,0.)
@@ -2915,6 +3022,10 @@ def summarize(session, args, node):
                              default=None),
                          max([r['cov_aa'] for r in node.rows if r.get('cov_aa') is not None],
                              default=None)],
+        'recover_events': node.recover_events,
+        'recover_refused': node.recover_failed,
+        'recover_seconds': round(float(node.recover_seconds), 3),
+        'recover_last': node.recover_last,
         'tracks_seen': ob.Track._next_id - 1,
         'lat_err_max_m': max(node.lat_abs) if node.lat_abs else None,
         'lat_err_mean_m': diaglib.mean(node.lat_abs) if node.lat_abs else None,

@@ -332,6 +332,10 @@ race:
       min_interval_s: 3.0
       max_move_m: 0.05
       max_events: 20
+      place_tol_m: 0.5
+      max_fail_at_place: 3
+      max_fix_m: 0.25
+      max_fix_rad: 0.20
     amcl:
       min_particles: 500
       max_particles: 2000
