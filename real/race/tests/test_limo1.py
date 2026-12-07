@@ -196,20 +196,25 @@ def t_8_the_limo1_profile_degrades_a_gazebo_scan():
     check('the LIMO1 field of view fits inside the simulated one',
           (want[0] >= src_min, want[-1] <= src_min + src_inc * (src_n - 1)), (True, True))
     blocked = list(range(prof['blocked_from'], prof['blocked_from'] + prof['blocked_count']))
-    out = srl.degrade(src, src_min, src_inc, 0.2, 8.0, want,
-                      [False] * prof['beams'], blocked,
-                      prof['range_min'], prof['range_max'])
+    out, far = srl.degrade(src, src_min, src_inc, 0.2, 8.0, want,
+                           [False] * prof['beams'], blocked,
+                           prof['range_min'], prof['range_max'])
     check('the output has the LIMO1 beam count', len(out), prof['beams'])
+    check('and a reach mask of the same length', len(far), prof['beams'])
+    check('a 4 m return is inside the simulated reach', int(far.sum()), 0)
     check('the chassis beams come back as 0.0', [out[i] for i in blocked], [0.0] * 3)
     kept = [v for i, v in enumerate(out) if i not in blocked]
     check('every other beam carries the range', sorted(set(kept)), [4.0])
     check('the chassis window is the one measured on PRO',
           (round(math.degrees(want[blocked[0]]), 0),
            round(math.degrees(want[blocked[-1]]), 0)), (-57.0, -55.0))
-    far = srl.degrade([40.0] * src_n, src_min, src_inc, 0.2, 8.0, want,
-                      [False] * prof['beams'], [], prof['range_min'], prof['range_max'])
+    over, over_far = srl.degrade([40.0] * src_n, src_min, src_inc, 0.2, 8.0, want,
+                                 [False] * prof['beams'], [],
+                                 prof['range_min'], prof['range_max'])
     check('a return past the simulated range becomes 0.0, as on the car',
-          sorted(set(far)), [0.0])
+          sorted(set(over.tolist())), [0.0])
+    check('and every such beam is marked out of reach',
+          int(over_far.sum()), prof['beams'])
 
 
 def t_9_the_race_node_checks_the_car_itself():
