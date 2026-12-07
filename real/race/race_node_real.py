@@ -54,7 +54,7 @@ CSV_COLS = ['t', 'lap', 'mode', 'state', 'map_x', 'map_y', 'map_yaw', 'tf_age',
             'v_cmd', 'v_meas', 'avoiding', 'obs_cells', 'obs_offset', 'speed_cap',
             'gt_x', 'gt_y', 'gt_yaw', 'loc_err_m', 'loc_err_yaw',
             'align_dx', 'align_dy', 'align_dyaw', 'align_q', 'yaw_sigma',
-            'cov_xx', 'cov_yy', 'cov_aa',
+            'cov_xx', 'cov_yy', 'cov_aa', 'cov_xy',
             'detect_range', 'n_tracks', 'n_static', 'n_dynamic', 'obs_clear',
             'wall_clear', 'dyn_action', 'dyn_clear', 'progress_m',
             'scan_ms', 'plan_ms', 'loop_dt', 'idx_jump',
@@ -1607,6 +1607,7 @@ class RaceNodeReal(Node):
         if not hasattr(self, '_amcl_sub'):
             from geometry_msgs.msg import PoseWithCovarianceStamped
             self._amcl_cov = None
+            self._amcl_cov_xy = None
             self._amcl_sub = self.create_subscription(
                 PoseWithCovarianceStamped, '/amcl_pose', self._on_amcl, LATCHED)
         return self._amcl_cov
@@ -1614,6 +1615,7 @@ class RaceNodeReal(Node):
     def _on_amcl(self, msg):
         c = msg.pose.covariance
         self._amcl_cov = (float(c[0]), float(c[7]), float(c[35]))
+        self._amcl_cov_xy = float(c[1])
         self.amcl_count += 1
         w = time.time()
         if self.amcl_last_wall is not None:
@@ -2496,6 +2498,9 @@ class RaceNodeReal(Node):
         cov = self.localization_cov()
         if cov is not None and not all(math.isfinite(v) for v in cov):
             cov = None
+        cxy = getattr(self, '_amcl_cov_xy', None)
+        if cxy is not None and not math.isfinite(cxy):
+            cxy = None
         self.rows.append({
             't': round(self.run_time(), 4), 'lap': self.lap_count, 'mode': self.args.mode,
             'state': self.state, 'stop_reasons': ';'.join(self.stop_reasons),
@@ -2523,6 +2528,7 @@ class RaceNodeReal(Node):
             'cov_xx': None if cov is None else round(cov[0], 5),
             'cov_yy': None if cov is None else round(cov[1], 5),
             'cov_aa': None if cov is None else round(cov[2], 5),
+            'cov_xy': None if cov is None or cxy is None else round(cxy, 5),
             'detect_range': round(float(self.cur_detect_range), 3),
             'n_tracks': self.n_tracks, 'n_static': self.n_static,
             'n_dynamic': self.n_dynamic,
