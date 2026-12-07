@@ -183,6 +183,8 @@ def main():
                     help='seconds to wait for a scan before matching it against the map')
     ap.add_argument('--hold', action='store_true',
                     help='keep the nodes running until Ctrl+C instead of only checking')
+    ap.add_argument('--odom-frame', default='odom',
+                    help='odometry frame AMCL corrects against')
     ap.add_argument('--settle', type=float, default=20.0,
                     help='seconds to wait for map -> base_link to appear (default 20)')
     args = ap.parse_args()
@@ -236,7 +238,7 @@ def main():
         if k.startswith('initial_cov'):
             continue
         amcl_params += p(k, v)
-    amcl_params += p('odom_frame_id', 'odom') + p('base_frame_id', 'base_link')
+    amcl_params += p('odom_frame_id', args.odom_frame) + p('base_frame_id', 'base_link')
     amcl_params += p('global_frame_id', 'map') + p('scan_topic', scan_topic)
     amcl_params += p('tf_broadcast', True) + p('set_initial_pose', True)
     amcl_params += p('initial_pose.x', pose[0]) + p('initial_pose.y', pose[1])
