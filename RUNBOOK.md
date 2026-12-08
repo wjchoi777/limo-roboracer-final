@@ -1,6 +1,6 @@
 # LIMO 실차 런북
 
-## 멈췄을 때 재출발 (5줄)
+## 연습 중 멈췄을 때 재출발 (5줄)
 
 1. 주행 창에 `stop` -> 바퀴가 서는 것을 본다.
 2. 차를 손으로 통로 가운데, 진행 방향으로 놓는다.
@@ -8,7 +8,7 @@
 4. `/scan` 점이 맵 벽에 겹치고 주행 창의 지도 일치 값이 **0.14 m 이하**인지 본다 (아니면 3 반복).
 5. `clear` -> `go`. `halted` 가 찍혔으면 Ctrl+C 로 주행만 끝내고 5절 명령을 다시 실행한다.
 
-자세한 설명은 5-1 절. 아래는 처음부터 하는 절차다.
+자세한 설명은 5-1 절. 시험에서 개입이 필요하면 심판 지시에 따른다.
 
 공식 맵 지원과 `docker/Dockerfile.pro`가 반영된 체크아웃을 사용한다.
 PRO에서는 로봇 호스트에서 bringup을, 로봇의 Docker에서 매핑·주행을 실행한다.
@@ -45,10 +45,11 @@ timeout 900s sudo docker pull wj7777/limo_race:real-v3.6
 
 **PRO · 호스트**
 
-노트북 창 1에서 `ssh -t wego@IP 'tmux new -A -s limo-bringup'`로 접속한다.
+PRO 시험에서는 로봇에 연결된 화면에서 창 1을 연다.
 
 ```bash
-source ~/wego_ws/install/setup.bash && ros2 launch ~/Documents/limo-roboracer-final/real/launch/bringup.launch.py
+source ~/wego_ws/install/setup.bash &&
+ROS_LOCALHOST_ONLY=1 ros2 launch ~/Documents/limo-roboracer-final/real/launch/bringup.launch.py
 ```
 
 **LIMO1 · 조교 Docker**
@@ -67,12 +68,11 @@ source /home/agilex/Documents/limo_basic_ws/install/setup.bash && ros2 launch re
 PPT의 `/dev/ttyTHS1`, `/dev/ttyUSB0`, `/dev/bus/usb` 옵션을 실제 장치 이름과 맞춘다.
 조교 이미지·드라이버 워크스페이스는 우리가 지우지 않는다.
 
-## 3. 우리 컨테이너 · 노트북 SSH
+## 3. 우리 컨테이너
 
-실습실 Wi-Fi는 기기 간 통신이 막히므로 **노트북과 로봇을 같은 폰 핫스팟**에 연결한다.
-PRO는 노트북 창 2에서 `ssh -t wego@IP 'tmux new -A -s limo-race'`로 접속한다.
-두 세션이 로봇에서 돌기 때문에 SSH가 끊겨도 프로세스가 유지된다. 같은 SSH 명령으로 다시 붙는다.
-`tmux`가 없으면 로봇 화면에서 터미널 두 개를 직접 연다.
+PRO 시험에서는 로봇 화면에서 창 2를 열어 로봇에서 직접 실행한다. 이 상태에서는 노트북 Wi-Fi가
+끊겨도 bringup과 주행 컨테이너가 계속 동작한다. 파일을 옮길 때 기기 간 연결이 막히면
+노트북과 로봇을 같은 핫스팟에 연결한다.
 
 ```bash
 cd ~/Documents/limo-roboracer-final &&
@@ -80,7 +80,7 @@ source ~/wego_ws/install/setup.bash &&
 sudo docker run --rm -it --pull=never --network host --ipc host --privileged \
   --user "$(id -u):$(id -g)" -v "$HOME:$HOME" -w "$PWD" \
   -e "HOME=$HOME" -e "ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0}" \
-  -e "ROS_LOCALHOST_ONLY=${ROS_LOCALHOST_ONLY:-0}" \
+  -e ROS_LOCALHOST_ONLY=1 \
   -e "RMW_IMPLEMENTATION=${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}" \
   limo-race-pro:humble bash --norc
 ```
@@ -91,7 +91,8 @@ PRO 컨테이너 안에서 실행한다.
 source /opt/ros/humble/setup.bash && source "$HOME/wego_ws/install/setup.bash"
 ```
 
-로봇 로그인 계정의 UID/GID, ROS 도메인·localhost·RMW 설정을 넘기고 host 네트워크와 IPC를 공유한다.
+로봇 로그인 계정의 UID/GID와 ROS 도메인·RMW 설정을 넘기고 host 네트워크와 IPC를 공유한다.
+Bringup, 주행 컨테이너, RViz 모두 localhost 통신을 사용한다.
 Bringup에서 별도 RMW 값을 지정했다면 컨테이너에도 같은 값을 넣는다. Docker는 로컬 이미지를 사용한다.
 
 **LIMO1**은 노트북에서 `ssh -t agilex@IP 'tmux new -A -s limo-race'`로 접속한다.
@@ -163,16 +164,24 @@ PASS는 기존 길이·차체 여유 기준과 그 실행에서 **채택한 곡�
 
 조교가 제공한 ROS 맵 YAML과 YAML이 가리키는 PGM을 `real/race/maps/exam/`에 둔다.
 YAML 파일 이름은 `map.yaml`로 하고 `image`에는 같은 폴더의 PGM 파일 이름을 쓴다.
+노트북에 맵을 받았다면 해당 폴더에서 `IP`와 이미지 파일 이름을 실제 값으로 바꿔 실행한다.
+
+```bash
+timeout 30s ssh wego@IP 'mkdir -p ~/Documents/limo-roboracer-final/real/race/maps/exam' &&
+timeout 120s scp map.yaml map.pgm wego@IP:Documents/limo-roboracer-final/real/race/maps/exam/
+```
+
 주행 launch를 띄우기 전에 창 2의 컨테이너에서 아래를 실행한다.
 
 ```bash
 timeout 300s python3 real/race/precompute_real.py --map-name exam --rviz-start
 ```
 
-로봇 호스트의 창 3에서 RViz를 연다.
+RViz가 설치된 로봇 호스트의 창 3에서 실행한다.
 
 ```bash
-source ~/wego_ws/install/setup.bash && rviz2 -d ~/Documents/limo-roboracer-final/real/launch/real.rviz
+source ~/wego_ws/install/setup.bash &&
+ROS_LOCALHOST_ONLY=1 rviz2 -d ~/Documents/limo-roboracer-final/real/launch/real.rviz
 ```
 
 맵이 보이면 **2D Pose Estimate**로 실제 출발 표시를 클릭하고 주행 방향으로 드래그한다.
@@ -185,7 +194,7 @@ source ~/wego_ws/install/setup.bash && rviz2 -d ~/Documents/limo-roboracer-final
 timeout --foreground -s INT 30m ros2 launch real/launch/race.launch.py map_name:=exam
 ```
 
-주행 위치를 보정하려면 같은 RViz의 **2D Pose Estimate**로 정지한 차의 자리와 방향을 다시 찍는다.
+시험 전 위치 보정은 같은 RViz의 **2D Pose Estimate**로 정지한 차의 자리와 방향을 다시 찍는다.
 맵이나 출발 위치를 바꿨으면 경로 준비 명령부터 다시 실행한다.
 
 ## 5. 주행
@@ -203,12 +212,15 @@ ros2 launch real/launch/race.launch.py
 **터미널 1의 bringup을 종료한 뒤 같은 bringup 명령으로 다시 켠다.**
 그 다음 주행 launch를 다시 실행한다.
 
-**출발 준비 완료** 후 주행을 띄운 **SSH 창에서 `go`**를 입력한다. 준비 중 입력한 `go`는
-예약될 수 있다. 일찍 입력했으면 Ctrl+C로 주행 launch를 종료하고 다시 켠다.
+**출발 준비 완료**와 **심판의 출발 신호**를 확인한 뒤 주행 창에서 `go`를 입력한다. 준비 중 입력한
+`go`는 예약될 수 있다. 일찍 입력했으면 Ctrl+C로 주행 launch를 종료하고 다시 켠다.
 정지는 `stop`, 비상정지 후 재출발은 `clear` → `go`, 정지 상태에서 위치 재설정은 `pose`다.
 종료는 Ctrl+C 한 번이다. 기종은 보드에서 판별하고 판별 실패 시 출발하지 않는다.
 
-### 5-1. 중간에 멈춘 뒤 다시 출발하기
+### 5-1. 연습 중 중간에 멈춘 뒤 다시 출발하기
+
+시험 주행 중 재배치·포즈 보정·재출발은 심판 지시에 따른다. 수업 OT 자료는 사람의 개입을 받은 랩의
+기록을 무효로 하고, 트랙 이탈·재위치추정용 초기 자세·심판의 중지 선언을 예외 사유로 제시한다.
 
 1. 같은 창에서 `stop`을 쳐 비상정지를 건다. 바퀴가 선 것을 보고 다음으로 넘어간다.
 2. 차를 손으로 트랙 통로 가운데, **진행 방향**으로 놓는다.
