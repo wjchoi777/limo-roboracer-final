@@ -59,6 +59,18 @@ def stop(pf):
         pass
 
 
+def stop_localization(procs):
+    previous = {sig: signal.signal(sig, signal.SIG_IGN) for sig in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        for pf in reversed(procs):
+            stop(pf)
+        if rclpy.ok():
+            rclpy.shutdown()
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+
+
 class LocCheck(Node):
     def __init__(self, use_sim_time):
         super().__init__('amcl_bringup_check')
@@ -355,10 +367,7 @@ def main():
         print('interrupted (%s), stopping the localization nodes' % (exc or 'Ctrl+C'))
         return 130
     finally:
-        for pf in reversed(procs):
-            stop(pf)
-        if rclpy.ok():
-            rclpy.shutdown()
+        stop_localization(procs)
 
 
 def write_md(session, r):

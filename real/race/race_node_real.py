@@ -2388,7 +2388,8 @@ class RaceNodeReal(Node):
                 self.kappa_prev=self.lat_i=0.
                 if now-getattr(self,'_actual_guard_log',0.)>1.:
                     self._actual_guard_log=now
-                    self.log('holding: final command trajectory is unsafe or timed out (%s)' % prefix)
+                    self.log('holding: final command trajectory %s (%s)'
+                             % ('timed out' if timed_out else 'is unsafe', prefix))
 
         v_cmd = self.publish_cmd(float(v_cmd), float(kappa))
         if abs(v_cmd) < 1e-6:

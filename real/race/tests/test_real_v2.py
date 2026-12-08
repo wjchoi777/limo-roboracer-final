@@ -286,6 +286,45 @@ class DriverOverlay(unittest.TestCase):
         self.assertIn('LIMO_DRIVER_WS=', res.stdout.splitlines())
 
 
+class ProContainer(unittest.TestCase):
+    def test_uses_the_local_image_with_the_robot_account_and_ros_transport(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            setup = home / 'wego_ws/install/setup.bash'
+            setup.parent.mkdir(parents=True)
+            setup.write_text('export ROS_DOMAIN_ID=19 ROS_LOCALHOST_ONLY=1 RMW_IMPLEMENTATION=rmw_fastrtps_cpp\n')
+            sudo = home / 'sudo'
+            sudo.write_text('#!/usr/bin/env bash\n'
+                            'if [[ "$*" == "docker image inspect $TEST_IMAGE" ]]; then exit 0; fi\n'
+                            'if [[ "$*" == "docker image inspect "* ]]; then exit 1; fi\n'
+                            'printf "%s\\n" "$@"\n')
+            sudo.chmod(0o755)
+            for local in ('limo-race-pro:humble', 'wj7777/limo_race:real-v3.6', ''):
+                with self.subTest(image=local):
+                    env = dict(os.environ, HOME=str(home), PATH=f'{home}:{os.environ["PATH"]}',
+                               TEST_IMAGE=local)
+                    env.pop('LIMO_PRO_IMAGE', None)
+                    res = subprocess.run(['bash', str(RACE.parents[1] / 'docker/pro.sh'), 'true'],
+                                         env=env, capture_output=True, text=True, timeout=10)
+                    if not local:
+                        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+                        self.assertNotIn('run', res.stdout)
+                        self.assertIn('RUNBOOK.md', res.stderr)
+                        continue
+                    self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                    passed = res.stdout.splitlines()
+                    self.assertIn(local, passed)
+                    self.assertIn('--pull=never', passed)
+                    self.assertNotIn('--name', passed)
+                    self.assertEqual(passed[passed.index('--ipc') + 1], 'host')
+                    self.assertEqual(passed[passed.index('--network') + 1], 'host')
+                    self.assertIn(f'{os.getuid()}:{os.getgid()}', passed)
+                    self.assertIn('ROS_LOCALHOST_ONLY=1', passed)
+                    self.assertIn('ROS_DOMAIN_ID=19', passed)
+                    self.assertIn('RMW_IMPLEMENTATION=rmw_fastrtps_cpp', passed)
+                    self.assertIn('source "$HOME/wego_ws/install/setup.bash"', res.stdout)
+
+
 class ManualModeConfirmed(unittest.TestCase):
     def cfg(self, require=True):
         return {'race': {'selfcheck': {'require_limo_status': require, 'battery_min_v': 10.}},
@@ -434,6 +473,23 @@ class KillSwitchToggle(unittest.TestCase):
 
 class InitialPoseTool(unittest.TestCase):
     TOOL = RACE / 'tools' / 'set_initialpose.py'
+
+    def test_amcl_cleanup_finishes_all_children_after_repeated_stop_signals(self):
+        import launch_amcl as la
+        signals = (signal.SIGINT, signal.SIGTERM)
+        previous = {sig: signal.getsignal(sig) for sig in signals}
+
+        def stop_child(_):
+            for sig in signals:
+                self.assertEqual(signal.getsignal(sig), signal.SIG_IGN)
+                signal.raise_signal(sig)
+
+        with patch.object(la, 'stop', side_effect=stop_child) as stop, \
+                patch.object(la.rclpy, 'ok', return_value=False):
+            la.stop_localization(['map server', 'amcl', 'lifecycle'])
+        self.assertEqual([call.args[0] for call in stop.call_args_list],
+                         ['lifecycle', 'amcl', 'map server'])
+        self.assertEqual({sig: signal.getsignal(sig) for sig in signals}, previous)
 
     def run_tool(self, *args, timeout=40):
         env = dict(os.environ, ROS_DOMAIN_ID='219', ROS_LOCALHOST_ONLY='1')

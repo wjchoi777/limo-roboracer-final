@@ -10,25 +10,33 @@
 
 자세한 설명은 5-1 절. 아래는 처음부터 하는 절차다.
 
-배포: GitHub `main`, 태그 `real-final-6`. 이미지: `wj7777/limo_race:real-v3.6`.
-**실제 라이다 수신·매핑 품질·실차 주행 검증은 현장에서 남아 있다.**
-로봇 화면에서는 이미지 받기와 bringup, 노트북 SSH에서는 우리 Docker와 매핑·주행을 실행한다.
+공식 맵 지원과 `docker/pro.sh`가 반영된 체크아웃을 사용한다.
+PRO에서는 로봇 호스트에서 bringup을, 로봇의 Docker에서 매핑·주행을 실행한다.
 코드는 `~/Documents`에 두고, 의존성 설치는 컨테이너 안에서만 한다.
 
-## 1. 받기 · 로봇 화면, 터미널 1
+## 1. 새 차량 준비 · 처음 한 번
 
 ```bash
-sudo docker pull wj7777/limo_race:real-v3.6
+cd ~/Documents && timeout 120s env GIT_TERMINAL_PROMPT=0 GIT_EDITOR=true \
+  git clone --depth 1 --branch main https://github.com/wjchoi777/limo-roboracer-final.git
 ```
 
+PRO에 주행 이미지가 없다면 로봇에서 경량 이미지 하나를 빌드한다.
+ROS Humble Core 기반이며 제공 맵 주행·위치추정·C++ 자동 빌드에 필요한 패키지를 넣는다.
+
 ```bash
-cd ~/Documents && git clone --single-branch --branch main https://github.com/wjchoi777/limo-roboracer-final.git
+cd ~/Documents/limo-roboracer-final &&
+timeout 900s sudo docker build -t limo-race-pro:humble -f docker/Dockerfile.pro docker
 ```
 
-LIMO1에서 조교 이미지가 없으면 다음도 실행한다.
+이미 받은 `wj7777/limo_race:real-v3.6`는 PRO에서 재사용할 수 있다. 검증된 ARM64 이미지
+tar를 가져왔다면 로봇에서 `timeout 600s sudo docker load -i limo-race-pro-arm64.tar`로 넣는다.
+
+LIMO1은 조교 이미지와 주행 이미지를 받는다.
 
 ```bash
-sudo docker pull yspark98/limo1_humble:latest
+timeout 900s sudo docker pull yspark98/limo1_humble:latest &&
+timeout 900s sudo docker pull wj7777/limo_race:real-v3.6
 ```
 
 ## 2. Bringup · 로봇 화면, 터미널 1
@@ -36,6 +44,8 @@ sudo docker pull yspark98/limo1_humble:latest
 리모컨을 끈 상태에서 실행하고 이 터미널을 그대로 둔다. 우리 bringup은 카메라를 켜지 않는다.
 
 **PRO · 호스트**
+
+노트북 창 1에서 `ssh -t wego@IP 'tmux new -A -s limo-bringup'`로 접속한다.
 
 ```bash
 source ~/wego_ws/install/setup.bash && ros2 launch ~/Documents/limo-roboracer-final/real/launch/bringup.launch.py
@@ -60,28 +70,25 @@ PPT의 `/dev/ttyTHS1`, `/dev/ttyUSB0`, `/dev/bus/usb` 옵션을 실제 장치 �
 ## 3. 우리 컨테이너 · 노트북 SSH
 
 실습실 Wi-Fi는 기기 간 통신이 막히므로 **노트북과 로봇을 같은 폰 핫스팟**에 연결한다.
-노트북에서 PRO는 `ssh wego@로봇IP`, LIMO1은 `ssh agilex@로봇IP`로 접속한다.
+PRO는 노트북 창 2에서 `ssh -t wego@IP 'tmux new -A -s limo-race'`로 접속한다.
+두 세션이 로봇에서 돌기 때문에 SSH가 끊겨도 프로세스가 유지된다. 같은 SSH 명령으로 다시 붙는다.
+`tmux`가 없으면 로봇 화면에서 터미널 두 개를 직접 연다.
 
-**tmux는 선택이다.** SSH 접속 후 `tmux new -s limo`로 연 뒤 작업할 수 있다.
-이 세션을 썼다면 SSH 재접속 후 `tmux attach -t limo`로 돌아간다.
+```bash
+cd ~/Documents/limo-roboracer-final && bash docker/pro.sh
+```
+
+PRO 스크립트가 로봇 로그인 계정의 UID/GID, ROS 도메인·localhost·RMW 설정을 넘기고,
+host 네트워크와 IPC를 공유한다. Humble과 `wego_ws`를 직접 source한다. 로컬 이미지로 실행한다.
+
+**LIMO1**은 노트북에서 `ssh -t agilex@IP 'tmux new -A -s limo-race'`로 접속한다.
 
 ```bash
 sudo docker run -it --rm --name limo_race --network host --privileged -v "$HOME:$HOME" -w "$HOME/Documents/limo-roboracer-final" wj7777/limo_race:real-v3.6 bash
 ```
 
-Docker 안에 들어갈 때마다 source한다.
-
-**PRO:**
-
 ```bash
-source /opt/ros/humble/setup.bash
-source /home/wego/wego_ws/install/setup.bash
-```
-
-**LIMO1:**
-
-```bash
-source /opt/ros/humble/setup.bash
+source /opt/ros/humble/setup.bash &&
 source /home/agilex/Documents/limo_basic_ws/install/setup.bash
 ```
 
@@ -96,15 +103,13 @@ cat /proc/device-tree/model || cat /sys/firmware/devicetree/base/model
 아무것도 안 나오면 이 창에서 `export LIMO_MODEL=PRO`(LIMO1은 `export LIMO_MODEL=LIMO1`)를
 실행한 뒤 매핑·주행 launch를 띄운다. `docker run` 명령에는 아무 옵션도 더하지 않는다.
 
-다른 SSH 창에서 같은 컨테이너에 들어가는 명령:
+LIMO1에서 다른 SSH 창으로 같은 컨테이너에 들어갈 때는 `sudo docker exec -it limo_race bash` 후
+LIMO1의 두 setup을 source한다.
 
-```bash
-sudo docker exec -it limo_race bash
-```
+## 4. 직접 매핑할 때
 
-이 창에서도 해당 기종의 위 source 명령을 다시 실행한다.
-
-## 4. 매핑
+PRO에서 직접 매핑할 경우 최초 빌드 명령에 `--build-arg PRO_MAPPING=1`을 추가하거나, 이미 받은
+`wj7777/limo_race:real-v3.6`를 `LIMO_PRO_IMAGE=wj7777/limo_race:real-v3.6 bash docker/pro.sh`로 연다.
 
 ```bash
 ros2 launch real/launch/mapping.launch.py
@@ -117,7 +122,8 @@ ros2 launch real/launch/mapping.launch.py
 `map_traj.npy`로 같은 폴더의 `global_path.npz`를 새로 생성한다.
 새 매핑 시작 시 이전 산출물은 그 폴더의 `previous/`에 보관하고 출발 허가를 무효화한다.
 맵 저장·궤적 저장·경로 생성에 실패하거나 WARN이면 이전 경로로 출발할 수 없다.
-경로 생성이 중단된 경우에도 이번 매핑이 정상 저장됐을 때만 경로 계산을 재개할 수 있다.
+경로 생성이 중단된 경우에도 이번 매핑이 정상 저장됐을 때만 `ros2 launch real/launch/mapping.launch.py path_only:=true`로 다시 계산할 수 있다.
+기본 후보가 모두 탈락하면 기록한 한 바퀴 가까이에서 후보를 한 번 더 만들고 같은 기준으로 검사한다.
 
 로그는 매 실행마다 새 `logs/run_날짜_시각_고유값/` 폴더에 저장한다.
 터미널에 출력되는 폴더의 `mapping_real.md`, `precompute_real.md`와 JSON 보고서를 확인한다.
@@ -175,7 +181,8 @@ ros2 launch real/launch/race.launch.py
 **터미널 1의 bringup을 종료한 뒤 같은 bringup 명령으로 다시 켠다.**
 그 다음 주행 launch를 다시 실행한다.
 
-**출발 준비 완료** 후 주행을 띄운 **SSH 창에서 `go`**를 입력한다.
+**출발 준비 완료** 후 주행을 띄운 **SSH 창에서 `go`**를 입력한다. 준비 중 입력한 `go`는
+예약될 수 있다. 일찍 입력했으면 Ctrl+C로 주행 launch를 종료하고 다시 켠다.
 정지는 `stop`, 비상정지 후 재출발은 `clear` → `go`, 정지 상태에서 위치 재설정은 `pose`다.
 종료는 Ctrl+C 한 번이다. 기종은 보드에서 판별하고 판별 실패 시 출발하지 않는다.
 
@@ -214,18 +221,16 @@ LIMO1은 다음을 쓴다.
 scp -r agilex@로봇IP:~/Documents/limo-roboracer-final/logs ~/limo-logs
 ```
 
-우리 컨테이너에서 `exit`로 나온 뒤, **로봇 호스트**에서 정리한다.
-다른 `docker exec` 창이 아닌 처음 `docker run`으로 연 셸을 종료해야 `--rm` 컨테이너가 끝난다.
-
-```bash
-sudo docker rmi wj7777/limo_race:real-v3.6 && sudo rm -rf ~/Documents/limo-roboracer-final
-```
+우리 컨테이너를 연 셸에서 `exit`를 실행하고, 로봇 호스트의 bringup은 Ctrl+C로 종료한다.
+같은 차량에서 재실행할 때는 로컬 이미지와 로그를 재사용한다.
 
 ## 안 될 때
 
-- 매핑이 WARN·FAIL이면 해당 실행 보고서를 확인하고 다시 매핑한다. `--force`로 우회하지 않는다.
+- `/scan`이 없으면 먼저 bringup이 켜져 있는지 본다. PRO에서는 창 2를 `bash docker/pro.sh`로 열고 확인한다.
+- 매핑이 WARN·FAIL이면 해당 실행 보고서를 확인한다. 맵·궤적은 저장됐고 경로만 실패했으면 `path_only:=true`로 다시 계산한다.
 - 이전 경로·변경된 맵이라는 출발 거부가 나오면 새 매핑을 정상 종료하고 PASS를 확인한다.
-- 위치가 안 잡히면 정지 상태에서 RViz의 **2D Pose Estimate**로 실제 위치를 찍는다.
+- 위치추정이 오래 걸리면 차를 출발 표시와 방향에 맞추고 지도 일치가 0.14 m 이하인지 확인한다. 정지 상태에서 `pose`를 쓰거나 RViz의 **2D Pose Estimate**로 실제 자리와 방향을 찍는다.
+- `blocked`·`rejoin_blocked`가 반복되면 `stop`으로 정지시키고 Ctrl+C로 로그를 저장한다. `race_raw.csv`와 `race_node_real.json`에서 위치추정, 경로 검사 탈락, 계산 시간 초과를 구분한다.
 - `control_mode=3`이면 리모컨을 끄고 터미널 1의 bringup을 다시 띄운다.
 - `limo_msgs`를 못 읽으면 우리 Docker 안에서 해당 기종의 드라이버 workspace source를 확인한다.
 - LIMO1 장치가 안 잡히면 PPT의 장치 옵션으로 조교 컨테이너를 다시 연다.
