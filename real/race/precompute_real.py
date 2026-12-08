@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'diag'))
 import diaglib
 import racelib as rl
 import map_session
+import official_map
 
 MAPS_DIR = os.path.join(HERE, 'maps')
 
@@ -145,23 +146,33 @@ def main():
     ap.add_argument('--time-budget', type=float, default=None,
                     help='seconds to finish in; the fallback candidate set is skipped past it')
     ap.add_argument('--seed-mode', choices=['traj', 'ridge', 'radial'], default=None)
+    ap.add_argument('--official-start', nargs=3, type=float, metavar=('X', 'Y', 'YAW'),
+                    help='prepare the supplied map using its start in map metres and radians')
     ap.add_argument('--points', type=int, default=None, help='path points override')
     args = ap.parse_args()
     if args.timeout is None:
         args.timeout = 1800.0
     session = diaglib.Session(args, 'precompute_real%s' % (' --fast' if args.fast else ''))
-    if not session.sim:
-        map_session.request_build(os.path.join(MAPS_DIR, args.map_name))
-
     cfg = session.cfg
     map_dir = os.path.join(MAPS_DIR, args.map_name)
     map_yaml = args.map_yaml or os.path.join(map_dir, 'map.yaml')
     traj_npy = args.traj or os.path.join(map_dir, 'map_traj.npy')
     out_npz = args.out or os.path.join(map_dir, 'global_path.npz')
     generation = None
+    official_start = None
+    if session.sim and args.official_start is not None:
+        print('PATH BUILD REFUSED: --official-start requires the real-car map workflow')
+        return 1
     if not session.sim:
         try:
+            if args.official_start is not None:
+                map_session.register_official(map_dir, args.official_start)
             generation = map_session.begin_build(map_dir)
+            state = map_session.read(map_dir)
+            if state.get('source') == 'official':
+                if args.seed_mode is not None or args.traj is not None:
+                    raise ValueError('the official map generates its own route from the saved start')
+                official_start = np.asarray(state['official_start'], dtype=float)
             expected = (os.path.join(map_dir, 'map.yaml'),
                         os.path.join(map_dir, 'map_traj.npy'),
                         os.path.join(map_dir, 'global_path.npz'))
@@ -200,26 +211,44 @@ def main():
 
     t0 = time.time()
     print('loading map %s' % map_yaml)
-    free_mask, occ_mask, res, origin, image_path = rl.load_map(map_yaml)
+    try:
+        free_mask, occ_mask, res, origin, image_path = rl.load_map(map_yaml)
+        if not math.isfinite(res) or res <= 0 or not np.isfinite(origin).all():
+            raise ValueError('map resolution and origin must be finite, with positive resolution')
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
+        print('PATH BUILD REFUSED: %s' % exc)
+        return 1
     print('map %dx%d cells, resolution %.3f m, origin (%.2f, %.2f), free %d, occupied %d'
           % (free_mask.shape[1], free_mask.shape[0], res, origin[0], origin[1],
              int(free_mask.sum()), int(occ_mask.sum())))
-    start_hint = _start_hint(traj_npy)
+    start_hint = _start_hint(traj_npy) if official_start is None else official_start[:2]
+    hole_fill = (float(cfg.get('race', {}).get('map', {}).get('hole_fill_max_m2', 1.2))
+                 if official_start is None else 0.0)
     drivable = rl.drivable_mask(
         free_mask, occ_mask, res, origin, start_hint,
-        hole_fill_max_m2=float(cfg.get('race', {}).get('map', {}).get('hole_fill_max_m2', 1.2)),
+        hole_fill_max_m2=hole_fill,
         log=print)
     free_mask = drivable
     field = rl.WallField(drivable, res, origin, max_dist=4.0)
     print('wall distance field built in %.2f s (max clearance inside the corridor %.2f m)'
           % (time.time() - t0, float(field.clear.max())))
 
-    seed_mode = args.seed_mode or str(pc.get('seed_mode', 'traj'))
-    if not session.sim and seed_mode != 'traj':
+    seed_mode = ('official' if official_start is not None
+                 else args.seed_mode or str(pc.get('seed_mode', 'traj')))
+    if not session.sim and seed_mode not in ('traj', 'official'):
         print('PATH BUILD REFUSED: use this mapping trajectory for a real-car path')
         return 1
     seed_pts = None
     seed_used = None
+    if seed_mode == 'official':
+        try:
+            seed_pts, inner_point, turns = official_map.center_loop(field, occ_mask, official_start)
+        except ValueError as exc:
+            print('PATH BUILD REFUSED: %s' % exc)
+            return 1
+        seed_used = 'official'
+        limits['length_ref'] = float(rl.path_curvature(seed_pts)[1].sum())
+        limits['length_ref_label'] = 'official map centre loop'
     if seed_mode == 'traj':
         seed_pts = rl.traj_seed(traj_npy, field, log=print)
         if seed_pts is not None:
@@ -294,25 +323,32 @@ def main():
     cands = []
     timings = {}
 
-    def run_set(vs, tag):
+    def failures(sc):
+        checked = rl.candidate_fails(sc, limits)
+        if sc.get('official_problem'):
+            checked.append(sc['official_problem'])
+        return checked
+
+    def run_set(vs, tag, widen_override=None):
         if not vs:
             return []
         ts = time.time()
         results = None
+        use_widen = widen if widen_override is None else widen_override
         if int(pc.get('parallel', 1)) and len(vs) > 1:
             try:
                 ctx = mp.get_context('fork')
                 with ctx.Pool(processes=min(len(vs), mp.cpu_count()),
                               initializer=_init_pool,
                               initargs=(seed_pts, field, free_mask, pc, limits, n_out,
-                                        cap, widen)) as pool:
+                                        cap, use_widen)) as pool:
                     results = pool.map(_worker, vs)
             except Exception as exc:
                 print('parallel build failed (%s: %s), running serially'
                       % (type(exc).__name__, exc))
                 results = None
         if results is None:
-            _init_pool(seed_pts, field, free_mask, pc, limits, n_out, cap, widen)
+            _init_pool(seed_pts, field, free_mask, pc, limits, n_out, cap, use_widen)
             results = [_worker(v) for v in vs]
         timings[tag] = time.time() - ts
         out = []
@@ -322,7 +358,11 @@ def main():
                       % (sm, rr, resu[1] if resu else 'no result'))
                 continue
             data, sc = resu
-            bad = rl.candidate_fails(sc, limits)
+            if official_start is not None:
+                sc['official_problem'] = official_map.path_problem(
+                    data['path_xy'], field, official_start, inner_point, turns)
+                sc['corridor_widening'] = use_widen
+            bad = failures(sc)
             print('candidate seed_smooth=%2d recenter=%d: len=%.2f m  max|kappa|=%.2f  '
                   'body clearance=%.4f m  n<8cm=%d  path clearance=%.3f m  est=%.2f s  %s'
                   % (sm, rr, sc['length'], sc['maxk'], sc['minclr'], sc['n_lt08'],
@@ -336,7 +376,7 @@ def main():
     wc = float(pc.get('center_weight', 0.0))
 
     def pick(cs, only_ok):
-        sel = [c for c in cs if not rl.candidate_fails(c[1], limits)] if only_ok else list(cs)
+        sel = [c for c in cs if not failures(c[1])] if only_ok else list(cs)
         if not sel:
             return None
         return min(sel, key=lambda c: rl.candidate_rank(c[1], wc))
@@ -380,11 +420,14 @@ def main():
             if best is None and fallback:
                 cands += run_set(fallback, 'widen fallback')
                 best = pick(cands, True)
+        if best is None and not budget_hit and official_start is not None:
+            cands += run_set([(int(pc.get('seed_smooth', 15)), 0)], 'official centre', False)
+            best = pick(cands, True)
         if best is None:
             best = pick(cands, False)
             if best is not None:
                 verdict = 'WARN'
-                fails = rl.candidate_fails(best[1], limits)
+                fails = failures(best[1])
                 warnings.append('no candidate met every limit, saving the best ranked one anyway')
                 warnings += fails
     if best is None:
@@ -392,6 +435,7 @@ def main():
         return 1
 
     data, sc, sm, rr = best
+    widen = sc.get('corridor_widening', widen)
     sc['n_overk'] = int((np.abs(data['path_kappa']) > cap).sum())
     print('chosen candidate: seed_smooth=%d recenter=%d (body clearance %.4f m, max|kappa| %.2f)'
           % (sm, rr, sc['minclr'], sc['maxk']))
@@ -452,7 +496,7 @@ def main():
         'kappa_window_m': float(pc.get('precheck_window_m', 0.18)),
         'candidates': [{'seed_smooth': c[2], 'recenter_rounds': c[3],
                         'score': {k: v for k, v in c[1].items() if k != 'msgs'},
-                        'fails': rl.candidate_fails(c[1], limits)} for c in cands],
+                        'fails': failures(c[1])} for c in cands],
         'timings_s': timings, 'total_s': total, 'out': out_npz,
         'limits': limits,
     }

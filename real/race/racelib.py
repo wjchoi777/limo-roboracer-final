@@ -962,10 +962,11 @@ def candidate_fails(sc, limits):
         lo = ref * float(limits.get('length_ratio_min', 0.85))
         hi = ref * float(limits.get('length_ratio_max', 1.20))
         if not (lo <= sc['length'] <= hi):
-            out.append('length %.2f m outside %.2f-%.2f m (%.0f-%.0f%% of the %.2f m mapping lap)'
+            out.append('length %.2f m outside %.2f-%.2f m (%.0f-%.0f%% of the %.2f m %s)'
                        % (sc['length'], lo, hi,
                           100 * float(limits.get('length_ratio_min', 0.85)),
-                          100 * float(limits.get('length_ratio_max', 1.20)), ref))
+                          100 * float(limits.get('length_ratio_max', 1.20)), ref,
+                          limits.get('length_ref_label', 'mapping lap')))
     steer_cap = float(limits.get('kappa_steer_cap', 2.16))
     if sc['maxk'] > steer_cap:
         out.append('max |kappa| %.2f over the steering limit %.2f' % (sc['maxk'], steer_cap))

@@ -24,11 +24,12 @@ def setup(context, *a, **k):
     exam_log = lo.truthy(LaunchConfiguration('exam_log').perform(context))
 
     mdir = lo.map_dir(repo, map_name)
+    official_start = None
     if not sim:
         try:
-            lo.map_session(repo).require_ready(mdir)
+            official_start = lo.map_session(repo).require_ready(mdir).get('official_start')
         except (OSError, ValueError, RuntimeError) as exc:
-            raise RuntimeError('출발 거부: %s\n다음 행동: ros2 launch real/launch/mapping.launch.py' % exc)
+            raise RuntimeError('출발 거부: %s\n다음 행동: RUNBOOK.md의 맵 준비 절차를 확인한다.' % exc)
     for need, what in (('map.yaml', '맵이'), ('global_path.npz', '전역 경로가')):
         if not os.path.isfile(os.path.join(mdir, need)):
             raise RuntimeError(
@@ -42,6 +43,8 @@ def setup(context, *a, **k):
     base = lo.common_args(run_cfg, map_name, sim) + ['--logdir', logdir]
     amcl_cmd = [sys.executable, '-u', lo.script(repo, 'real', 'race', 'localization',
                                                 'launch_amcl.py'), '--hold'] + base
+    if official_start is not None:
+        amcl_cmd += ['--initial-pose=' + ','.join(map(str, official_start))]
     race_cmd = [sys.executable, '-u', lo.script(repo, 'real', 'race', 'race_node_real.py'),
                 '--laps', '0', '--stall-timeout', '0', '--timeout', timeout] + base
     if speed_cap:

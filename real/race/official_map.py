@@ -1,0 +1,143 @@
+from collections import defaultdict
+import math
+
+import numpy as np
+
+import racelib as rl
+
+
+def center_loop(field, occupied, start):
+    free = field.free
+    if not field.is_free(*start[:2]):
+        raise ValueError('the supplied start is outside the known free track')
+    if free[0].any() or free[-1].any() or free[:, 0].any() or free[:, -1].any():
+        raise ValueError('the start corridor reaches the map edge')
+
+    labels, count = rl.label_components(~free, diagonal=False)
+    border = np.r_[labels[0], labels[-1], labels[:, 0], labels[:, -1]]
+    holes = np.setdiff1d(np.arange(1, count + 1), border)
+    if len(holes) != 1:
+        raise ValueError('the map must show one closed track around a single inner boundary')
+    inner = labels == holes[0]
+    wall = np.argwhere(inner & occupied)
+    if not len(wall):
+        raise ValueError('the inner boundary is unobserved')
+    row, col = wall[0]
+    inside = rl.pixel_to_world(col, row, *_geometry(field))
+    outer = ~free & ~inner
+    max_clear = float(field.clear[free].max())
+    radius = (max(free.shape) if max_clear >= field.max_dist
+              else int(math.ceil(max_clear / field.resolution)) + 2)
+    signed = _distance(~outer, radius) - _distance(~inner, radius)
+    signed[free] += 1e-6
+    poly = _trace_zero(signed, field)
+
+    _, ds, _ = rl.path_curvature(poly)
+    points = max(40, int(float(ds.sum()) / field.resolution))
+    poly = rl.resample_closed(poly, points)
+    win = max(3, int(round(0.45 / field.resolution)))
+    loop = rl.resample_closed(poly, points, smooth_win=win, smooth_iters=10)
+    idx = int(np.argmin(np.linalg.norm(loop - start[:2], axis=1)))
+    tangent, _ = rl.compute_normals(loop)
+    forward = np.array([math.cos(start[2]), math.sin(start[2])])
+    if np.dot(tangent[idx], forward) < 0:
+        loop = loop[::-1]
+        idx = len(loop) - 1 - idx
+    loop = np.roll(loop, -idx, axis=0)
+    turns = _winding(loop, inside)
+    problem = path_problem(loop, field, start, inside, turns)
+    if problem:
+        raise ValueError(problem)
+    return loop, inside, turns
+
+
+def _geometry(field):
+    return field.shape[0], field.resolution, field.origin
+
+
+def _distance(mask, radius):
+    if mask.shape[0] > mask.shape[1]:
+        return rl.edt_px(mask.T, min(radius, mask.shape[0])).T
+    return rl.edt_px(mask, min(radius, mask.shape[1]))
+
+
+def _trace_zero(signed, field):
+    side = signed > 0
+    top_left = side[:-1, :-1]
+    boundary = ((top_left != side[1:, :-1]) | (top_left != side[:-1, 1:])
+                | (top_left != side[1:, 1:]))
+    graph = defaultdict(list)
+    for row, col in np.argwhere(boundary):
+        edges = ((row, col, 0), (row, col + 1, 1), (row + 1, col, 0), (row, col, 1))
+        crossings = [edge for edge in edges
+                     if side[edge[0], edge[1]] != side[edge[0] + edge[2], edge[1] + 1 - edge[2]]]
+        if len(crossings) != 2:
+            raise ValueError('the middle of the mapped track contains a junction')
+        a, b = crossings
+        graph[a].append(b)
+        graph[b].append(a)
+    if not graph or any(len(neighbors) != 2 for neighbors in graph.values()):
+        raise ValueError('the middle of the mapped track does not form a closed loop')
+    first = next(iter(graph))
+    prev, edge = None, first
+    xy = []
+    while not xy or edge != first:
+        row, col, axis = edge
+        a, b = signed[row, col], signed[row + axis, col + 1 - axis]
+        frac = a / (a - b)
+        xy.append(rl.pixel_to_world(col + (1 - axis) * frac, row + axis * frac,
+                                    *_geometry(field)))
+        u, v = graph[edge]
+        prev, edge = edge, v if u == prev else u
+    if len(xy) != len(graph):
+        raise ValueError('the map contains more than one middle loop')
+    return np.asarray(xy)
+
+
+def _winding(loop, inside):
+    offsets = loop - inside
+    angles = np.arctan2(offsets[:, 1], offsets[:, 0])
+    step = np.roll(angles, -1) - angles
+    return int(round(float(np.arctan2(np.sin(step), np.cos(step)).sum()) / (2 * math.pi)))
+
+
+def path_problem(loop, field, start, inside, turns):
+    if not np.isfinite(loop).all():
+        return 'the official route contains non-finite coordinates'
+    following = np.roll(loop, -1, axis=0)
+    edges = following - loop
+    lengths = np.linalg.norm(edges, axis=1)
+    if len(loop) < 20 or np.any(lengths < 1e-6):
+        return 'the official route is degenerate'
+    units = edges / lengths[:, None]
+    projection = np.clip(np.sum((start[:2] - loop) * units, axis=1), 0, lengths)
+    offsets = loop + projection[:, None] * units - start[:2]
+    idx = int(np.argmin(np.linalg.norm(offsets, axis=1)))
+    forward = np.array([math.cos(start[2]), math.sin(start[2])])
+    if np.linalg.norm(offsets[idx]) > 0.50 or np.dot(units[idx], forward) < math.cos(math.pi / 4):
+        return 'the official route does not pass the supplied start in its driving direction'
+    if abs(turns) != 1 or _winding(loop, inside) != turns:
+        return 'the official route does not circle the inner boundary once'
+    if _crosses_itself(loop, following):
+        return 'the official route crosses itself'
+    for point, edge, length in zip(loop, edges, lengths):
+        step = np.linspace(0., 1., max(2, int(math.ceil(2 * length / field.resolution)) + 1))
+        if (field.clearance_pts(point + step[:, None] * edge) <= 0).any():
+            return 'the official route leaves known free space'
+    return None
+
+
+def _crosses_itself(start, end):
+    lo, hi = np.minimum(start, end), np.maximum(start, end)
+    overlap = (np.maximum(lo[:, None], lo[None]) <= np.minimum(hi[:, None], hi[None])).all(axis=2)
+    pairs = np.triu(overlap, k=2)
+    pairs[0, -1] = False
+    a, b = np.nonzero(pairs)
+
+    def side(i, point):
+        dx, dy = (end[i] - start[i]).T
+        px, py = (point - start[i]).T
+        return dx * py - dy * px
+
+    return bool(((side(a, start[b]) * side(a, end[b]) <= 0)
+                 & (side(b, start[a]) * side(b, end[a]) <= 0)).any())

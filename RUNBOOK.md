@@ -140,6 +140,26 @@ PASS는 기존 길이·차체 여유 기준과 그 실행에서 **채택한 곡�
 랩을 못 채운다. 경고가 나오면 출발 전에 조교에게 통로 폭을 확인하고, 가능하면 넓은 쪽으로 코스를
 잡는다. 같은 줄은 `mapping_real.md` 에도 남는다.
 
+### 4-1. 시험 제공 맵으로 경로 준비
+
+조교가 제공한 ROS 맵 YAML과 YAML이 가리키는 PGM을 `real/race/maps/exam/`에 둔다.
+YAML 파일 이름은 `map.yaml`로 하고 `image`에는 같은 폴더의 PGM 파일 이름을 쓴다.
+아래 `X Y YAW`는 출발 표시의 맵 좌표(m)와 주행 방향(rad)으로 바꾼다.
+
+```bash
+timeout 300s python3 real/race/precompute_real.py --map-name exam --official-start X Y YAW
+```
+
+내벽이 지도에 표시된 단일 폐루프에서 통로 중앙을 기준으로 경로를 만든다. 갈림길로 인해
+폐루프가 여러 개이거나 통로가 열린 맵이면 출발을 거부한다. `PASS` 후 RViz에서 경로와
+출발 방향을 확인한다. 실제 차를 표시 위치와 방향에 맞춘 뒤 같은 맵 이름으로 주행을 띄운다.
+
+```bash
+timeout --foreground -s INT 30m ros2 launch real/launch/race.launch.py map_name:=exam
+```
+
+맵이나 출발 위치를 바꿨으면 경로 준비 명령부터 다시 실행한다.
+
 ## 5. 주행
 
 ```bash

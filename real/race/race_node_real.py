@@ -2749,9 +2749,10 @@ class RaceNodeReal(Node):
 def load_bundle(session, args):
     cfg = session.cfg
     map_dir = os.path.join(MAPS_DIR, args.map_name)
+    official_start = None
     if not session.sim:
         try:
-            map_session.require_ready(map_dir)
+            official_start = map_session.require_ready(map_dir).get('official_start')
         except (OSError, ValueError, RuntimeError) as exc:
             print('REFUSING TO START: %s' % exc)
             raise SystemExit(2)
@@ -2818,9 +2819,10 @@ def load_bundle(session, args):
         if not args.force:
             raise SystemExit(2)
         print('  --force given, continuing anyway')
-    drivable = rl.drivable_mask(
-        free, occ, res, origin, None,
-        hole_fill_max_m2=float(cfg.get('race', {}).get('map', {}).get('hole_fill_max_m2', 1.2)))
+    start_hint = None if official_start is None else official_start[:2]
+    hole_fill = (float(cfg.get('race', {}).get('map', {}).get('hole_fill_max_m2', 1.2))
+                 if official_start is None else 0.0)
+    drivable = rl.drivable_mask(free, occ, res, origin, start_hint, hole_fill_max_m2=hole_fill)
     field = rl.WallField(drivable, res, origin, max_dist=4.0)
     out = {k: np.asarray(v, dtype=np.float64) for k, v in data.items()}
     out['meta'] = meta

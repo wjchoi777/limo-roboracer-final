@@ -153,6 +153,69 @@ class MapSessionTests(unittest.TestCase):
             self.assertNotEqual(first, second)
             self.assertEqual(Path(first).stat().st_mode & 0o777, 0o755)
 
+    def build_official(self, free, yaw=1.5707963267948966):
+        self.directory.mkdir(exist_ok=True)
+        rl.save_pgm(self.directory / 'map.pgm', free * 255)
+        (self.directory / 'map.yaml').write_text(
+            'image: map.pgm\nresolution: 0.05\norigin: [-4,-4,0]\n')
+        code = ('import precompute_real\n'
+                'precompute_real.MAPS_DIR = %r\n'
+                'raise SystemExit(precompute_real.main())\n' % self.tmp.name)
+        return subprocess.run(
+            [sys.executable, '-c', code, '--model', 'PRO', '--fast',
+             '--map-name', self.directory.name, '--official-start', '2', '0', str(yaw),
+             '--logdir', str(Path(self.tmp.name) / 'logs')],
+            cwd=str(RACE.parents[1]), env={**os.environ, 'PYTHONPATH': str(RACE)},
+            capture_output=True, text=True, timeout=20)
+
+    def test_official_map_builds_a_checked_route_without_a_recording(self):
+        import race_node_real as rn
+        grid = -4 + (np.arange(160) + .5) * .05
+        radius = np.hypot(grid[:, None], grid[None, :])
+        free = ((radius > 1.4) & (radius < 2.6)) | (radius > 2.8)
+        for direction in (1, -1):
+            with self.subTest(direction=direction):
+                yaw = direction * np.pi / 2
+                result = self.build_official(free, yaw)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(ms.require_ready(self.directory)['official_start'], [2., 0., yaw])
+                self.assertFalse((self.directory / 'map_traj.npy').exists())
+                path, meta = rl.load_global_path(self.directory / 'global_path.npz')
+                self.assertEqual(meta['seed'], 'official')
+                xy = path['path_xy']
+                idx = np.linalg.norm(xy - [2., 0.], axis=1).argmin()
+                self.assertGreater(direction * np.sin(path['path_heading'][idx]), .9)
+        with patch.object(rn, 'MAPS_DIR', self.tmp.name):
+            bundle = rn.load_bundle(SimpleNamespace(sim=False, cfg={}),
+                                    SimpleNamespace(map_name=self.directory.name, path_npz=None,
+                                                    map_yaml=None, force=False, sim=False))
+        self.assertTrue(np.all(bundle['field'].clearance_pts(bundle['path_xy']) > 0.))
+        (self.directory / 'start_pose.yaml').write_text('race_initial: [2,0,0]\n')
+        with self.assertRaisesRegex(RuntimeError, 'official start pose changed'):
+            ms.require_ready(self.directory)
+
+    def test_official_map_rejects_an_open_room_and_an_ambiguous_loop(self):
+        grid = -4 + (np.arange(160) + .5) * .05
+        x, y = np.meshgrid(grid, grid)
+        room = x*x + y*y < 2.6**2
+        islands = (np.hypot(x - .8, y) < .4) | (np.hypot(x + .8, y) < .4)
+        for free in (room, room & ~islands):
+            result = self.build_official(free)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn('single inner boundary', result.stdout)
+            with self.assertRaises(RuntimeError):
+                ms.require_ready(self.directory)
+
+    def test_official_map_still_requires_clearance_pass(self):
+        grid = -4 + (np.arange(160) + .5) * .05
+        radius = np.hypot(grid[:, None], grid[None, :])
+        result = self.build_official((radius > 1.875) & (radius < 2.125))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('clearance', result.stdout)
+        self.assertEqual(ms.read(self.directory)['verdict'], 'WARN')
+        with self.assertRaises(RuntimeError):
+            ms.require_ready(self.directory)
+
 
 if __name__ == '__main__':
     unittest.main()

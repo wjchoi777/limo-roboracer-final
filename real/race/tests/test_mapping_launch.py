@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import numpy as np
 from launch import LaunchContext
 from launch.actions import DeclareLaunchArgument, ExecuteProcess, RegisterEventHandler
 from launch.utilities import perform_substitutions
@@ -100,6 +101,27 @@ class MappingLaunchTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, '출발 거부'):
                     RACING.setup(default_context(RACING))
             factory.assert_not_called()
+
+    def test_race_seeds_amcl_at_the_passed_official_map_start(self):
+        import map_session
+        from test_map_session import inputs
+        with tempfile.TemporaryDirectory() as directory:
+            inputs(directory)
+            map_session.register_official(directory, [-1.0, 2.0, -1.57])
+            generation = map_session.begin_build(directory)
+            output = Path(directory) / 'global_path.npz'
+            np.savez(output, meta_verdict='PASS')
+            map_session.finish_build(directory, generation, dict(verdict='PASS', out=output))
+            context = default_context(RACING)
+            context.launch_configurations['map_name'] = 'exam'
+            with patch.object(RACING.lo, 'map_dir', return_value=directory), \
+                    patch.object(RACING.lo, 'logdir', return_value=directory), \
+                    patch.object(RACING.rc, 'start'), \
+                    patch.object(RACING, 'ExecuteProcess', side_effect=ExecuteProcess) as factory:
+                RACING.setup(context)
+            amcl = factory.call_args_list[0].kwargs['cmd']
+            self.assertIn('--initial-pose=-1.0,2.0,-1.57', amcl)
+            self.assertEqual(amcl[amcl.index('--map-name') + 1], 'exam')
 
 
 if __name__ == '__main__':
