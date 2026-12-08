@@ -329,18 +329,19 @@ def main():
             checked.append(sc['official_problem'])
         return checked
 
-    def run_set(vs, tag, widen_override=None):
+    def run_set(vs, tag, widen_override=None, path_override=None):
         if not vs:
             return []
         ts = time.time()
         results = None
         use_widen = widen if widen_override is None else widen_override
+        profile = pc if path_override is None else path_override
         if int(pc.get('parallel', 1)) and len(vs) > 1:
             try:
                 ctx = mp.get_context('fork')
                 with ctx.Pool(processes=min(len(vs), mp.cpu_count()),
                               initializer=_init_pool,
-                              initargs=(seed_pts, field, free_mask, pc, limits, n_out,
+                              initargs=(seed_pts, field, free_mask, profile, limits, n_out,
                                         cap, use_widen)) as pool:
                     results = pool.map(_worker, vs)
             except Exception as exc:
@@ -348,7 +349,7 @@ def main():
                       % (type(exc).__name__, exc))
                 results = None
         if results is None:
-            _init_pool(seed_pts, field, free_mask, pc, limits, n_out, cap, use_widen)
+            _init_pool(seed_pts, field, free_mask, profile, limits, n_out, cap, use_widen)
             results = [_worker(v) for v in vs]
         timings[tag] = time.time() - ts
         out = []
@@ -361,7 +362,7 @@ def main():
             if official_start is not None:
                 sc['official_problem'] = official_map.path_problem(
                     data['path_xy'], field, official_start, inner_point, turns)
-                sc['corridor_widening'] = use_widen
+            sc['corridor_widening'] = use_widen
             bad = failures(sc)
             print('candidate seed_smooth=%2d recenter=%d: len=%.2f m  max|kappa|=%.2f  '
                   'body clearance=%.4f m  n<8cm=%d  path clearance=%.3f m  est=%.2f s  %s'
@@ -422,6 +423,12 @@ def main():
                 best = pick(cands, True)
         if best is None and not budget_hit and official_start is not None:
             cands += run_set([(int(pc.get('seed_smooth', 15)), 0)], 'official centre', False)
+            best = pick(cands, True)
+        if best is None and not budget_hit and not session.sim and seed_used == 'traj':
+            centre_profile = path_cfg(cfg, True)
+            print('no candidate met the limits, retrying near the recorded lap')
+            cands += run_set([(int(centre_profile.get('seed_smooth', 15)), 0)],
+                             'recorded lap', False, centre_profile)
             best = pick(cands, True)
         if best is None:
             best = pick(cands, False)
