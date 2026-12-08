@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
@@ -153,20 +154,89 @@ class MapSessionTests(unittest.TestCase):
             self.assertNotEqual(first, second)
             self.assertEqual(Path(first).stat().st_mode & 0o777, 0o755)
 
-    def build_official(self, free, yaw=1.5707963267948966):
+    def write_official_map(self, image):
         self.directory.mkdir(exist_ok=True)
-        rl.save_pgm(self.directory / 'map.pgm', free * 255)
+        rl.save_pgm(self.directory / 'map.pgm', image)
         (self.directory / 'map.yaml').write_text(
             'image: map.pgm\nresolution: 0.05\norigin: [-4,-4,0]\n')
+
+    def official_command(self, *args):
         code = ('import precompute_real\n'
                 'precompute_real.MAPS_DIR = %r\n'
                 'raise SystemExit(precompute_real.main())\n' % self.tmp.name)
+        return [sys.executable, '-u', '-c', code, '--model', 'PRO', '--fast',
+                '--map-name', self.directory.name, '--logdir', str(Path(self.tmp.name) / 'logs'),
+                *args]
+
+    def build_official(self, free, yaw=1.5707963267948966):
+        self.write_official_map(free * 255)
         return subprocess.run(
-            [sys.executable, '-c', code, '--model', 'PRO', '--fast',
-             '--map-name', self.directory.name, '--official-start', '2', '0', str(yaw),
-             '--logdir', str(Path(self.tmp.name) / 'logs')],
+            self.official_command('--official-start', '2', '0', str(yaw)),
             cwd=str(RACE.parents[1]), env={**os.environ, 'PYTHONPATH': str(RACE)},
             capture_output=True, text=True, timeout=20)
+
+    def test_rviz_pose_builds_and_saves_the_official_route_without_typed_coordinates(self):
+        import rclpy
+        from geometry_msgs.msg import PoseWithCovarianceStamped
+        from nav_msgs.msg import OccupancyGrid
+        from rclpy.qos import DurabilityPolicy, QoSProfile
+
+        grid = -4 + (np.arange(160) + .5) * .05
+        radius = np.hypot(grid[:, None], grid[None, :])
+        image = np.where((radius > 1.4) & (radius < 2.6), 255, 0)
+        image[0, 1] = 205
+        self.write_official_map(image)
+        rclpy.init()
+        self.addCleanup(rclpy.try_shutdown)
+        node = rclpy.create_node('official_map_test_rviz')
+        self.addCleanup(node.destroy_node)
+        maps = []
+        qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        node.create_subscription(OccupancyGrid, '/map', maps.append, qos)
+        poses = node.create_publisher(PoseWithCovarianceStamped, '/initialpose', 10)
+
+        with subprocess.Popen(self.official_command('--rviz-start'), cwd=str(RACE.parents[1]),
+                              env={**os.environ, 'PYTHONPATH': str(RACE)}, text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
+            try:
+                until = time.monotonic() + 8.0
+                while not (maps and poses.get_subscription_count()) and time.monotonic() < until:
+                    if proc.poll() is not None:
+                        self.fail(proc.communicate(timeout=2)[0])
+                    rclpy.spin_once(node, timeout_sec=0.05)
+                self.assertTrue(maps and poses.get_subscription_count())
+                preview = maps[0]
+                self.assertEqual(preview.header.frame_id, 'map')
+                self.assertEqual((preview.info.width, preview.info.height), (160, 160))
+                self.assertEqual(preview.data[159 * 160 + 1], -1)
+                start = PoseWithCovarianceStamped()
+                start.header.frame_id = 'odom'
+                start.pose.pose.position.x = 2.0
+                start.pose.pose.orientation.z = float(np.sin(np.pi / 4))
+                start.pose.pose.orientation.w = float(np.cos(np.pi / 4))
+                poses.publish(start)
+                start.header.frame_id = 'map'
+                poses.publish(start)
+                log, _ = proc.communicate(timeout=15)
+                self.assertEqual(proc.returncode, 0, log)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=5)
+        self.assertIn('Fixed Frame', log)
+        self.assertIn('RViz 시작 자세', log)
+        np.testing.assert_allclose(ms.require_ready(self.directory)['official_start'],
+                                   [2., 0., np.pi / 2])
+
+    def test_rviz_selection_cannot_authorize_a_map_changed_during_preview(self):
+        self.write_official_map(np.full((8, 8), 255))
+        image = self.directory / 'map.pgm'
+        expected = {'map.pgm': ms.digest(image)}
+        rl.save_pgm(image, np.zeros((8, 8)))
+        with self.assertRaisesRegex(RuntimeError, 'changed while picking the start'):
+            ms.register_official(self.directory, [0., 0., 0.], expected)
+        with self.assertRaises(RuntimeError):
+            ms.require_ready(self.directory)
 
     def test_official_map_builds_a_checked_route_without_a_recording(self):
         import race_node_real as rn

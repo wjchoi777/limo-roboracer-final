@@ -146,8 +146,11 @@ def main():
     ap.add_argument('--time-budget', type=float, default=None,
                     help='seconds to finish in; the fallback candidate set is skipped past it')
     ap.add_argument('--seed-mode', choices=['traj', 'ridge', 'radial'], default=None)
-    ap.add_argument('--official-start', nargs=3, type=float, metavar=('X', 'Y', 'YAW'),
-                    help='prepare the supplied map using its start in map metres and radians')
+    pose = ap.add_mutually_exclusive_group()
+    pose.add_argument('--official-start', nargs=3, type=float, metavar=('X', 'Y', 'YAW'),
+                      help='prepare the supplied map using its start in map metres and radians')
+    pose.add_argument('--rviz-start', action='store_true',
+                      help='show the supplied map and read its start from RViz 2D Pose Estimate')
     ap.add_argument('--points', type=int, default=None, help='path points override')
     args = ap.parse_args()
     if args.timeout is None:
@@ -160,25 +163,36 @@ def main():
     out_npz = args.out or os.path.join(map_dir, 'global_path.npz')
     generation = None
     official_start = None
-    if session.sim and args.official_start is not None:
-        print('PATH BUILD REFUSED: --official-start requires the real-car map workflow')
+    if session.sim and (args.official_start is not None or args.rviz_start):
+        print('PATH BUILD REFUSED: an official start requires the real-car map workflow')
         return 1
     if not session.sim:
         try:
-            if args.official_start is not None:
-                map_session.register_official(map_dir, args.official_start)
-            generation = map_session.begin_build(map_dir)
-            state = map_session.read(map_dir)
-            if state.get('source') == 'official':
-                if args.seed_mode is not None or args.traj is not None:
-                    raise ValueError('the official map generates its own route from the saved start')
-                official_start = np.asarray(state['official_start'], dtype=float)
             expected = (os.path.join(map_dir, 'map.yaml'),
                         os.path.join(map_dir, 'map_traj.npy'),
                         os.path.join(map_dir, 'global_path.npz'))
             if tuple(map(os.path.realpath, (map_yaml, traj_npy, out_npz))) != tuple(map(os.path.realpath, expected)):
                 raise RuntimeError('use the current map directory for YAML, trajectory and output')
-        except (OSError, ValueError, RuntimeError) as exc:
+            start = args.official_start
+            expected_map = None
+            previous = map_session.read(map_dir)
+            if args.rviz_start or start is not None or previous.get('source') == 'official':
+                if args.seed_mode is not None or args.traj is not None:
+                    raise ValueError('the official map generates its own route from the saved start')
+            if args.rviz_start:
+                import rviz_start
+                directory, image = map_session.official_inputs(map_dir)
+                expected_map = {path.name: map_session.digest(path)
+                                for path in (directory / 'map.yaml', image)}
+                map_session.request_build(map_dir)
+                start = rviz_start.read_start(map_yaml, min(120., session.remaining()))
+            if start is not None:
+                map_session.register_official(map_dir, start, expected_map)
+            generation = map_session.begin_build(map_dir)
+            state = map_session.read(map_dir)
+            if state.get('source') == 'official':
+                official_start = np.asarray(state['official_start'], dtype=float)
+        except (OSError, ValueError, RuntimeError, KeyError, TypeError, ImportError) as exc:
             print('PATH BUILD REFUSED: %s' % exc)
             return 1
     if not os.path.isfile(map_yaml):

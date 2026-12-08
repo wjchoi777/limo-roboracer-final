@@ -102,13 +102,18 @@ def mapping_saved(directory, generation=None):
     return write(directory, state)
 
 
-def register_official(directory, start):
+def official_inputs(directory):
     directory, image = map_inputs(directory)
     if not image.is_file() or image.suffix.lower() != '.pgm':
         raise ValueError('the official map YAML must point to a PGM in its own directory')
     previous = read(directory)
     if previous.get('generation') and previous.get('source') != 'official':
         raise RuntimeError('use a separate map name for the official map')
+    return directory, image
+
+
+def register_official(directory, start, expected_map=None):
+    directory, _ = official_inputs(directory)
     if len(start) != 3 or not np.isfinite(start).all():
         raise ValueError('the official start pose needs three finite values')
     state = write(directory, dict(generation=uuid.uuid4().hex, source='official',
@@ -118,7 +123,11 @@ def register_official(directory, start):
         yaml.safe_dump({'frame': 'map', 'race_initial': list(start)}, file)
         temporary = file.name
     os.replace(temporary, directory / 'start_pose.yaml')
-    state.update(stage='mapped', mapping_complete=True, inputs=input_hashes(directory, list(start)))
+    inputs = input_hashes(directory, list(start))
+    if expected_map is not None and any(inputs.get(name) != checksum
+                                        for name, checksum in expected_map.items()):
+        raise RuntimeError('the official map changed while picking the start; try again')
+    state.update(stage='mapped', mapping_complete=True, inputs=inputs)
     return write(directory, state)
 
 
@@ -131,7 +140,7 @@ def request_build(directory):
 def begin_build(directory):
     state = request_build(directory)
     if state.get('source') == 'official' and not state.get('mapping_complete'):
-        raise RuntimeError('the official map needs to be prepared again with --official-start')
+        raise RuntimeError('prepare the official map again with --rviz-start or --official-start')
     if not state.get('mapping_complete'):
         raise RuntimeError('the latest mapping has not saved its map and trajectory; map again')
     if input_hashes(directory, state.get('official_start')) != state.get('inputs'):
