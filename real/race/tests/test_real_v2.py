@@ -11,6 +11,7 @@ import tempfile
 import time
 import types
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import yaml
@@ -150,6 +151,21 @@ class SpeedCap(unittest.TestCase):
 
 
 class LateVehicleStatus(unittest.TestCase):
+    def test_subscribes_and_logs_when_status_is_available_at_startup(self):
+        import rclpy
+        self.addCleanup(rclpy.try_shutdown)
+        topic_type = 'limo_msgs/msg/LimoStatus'
+        with patch.object(rn.RaceNodeReal, 'get_topic_names_and_types',
+                          return_value=[('/limo_status', [topic_type])]), \
+                patch.object(rn.RaceNodeReal, 'message_type_for', return_value=rn.String):
+            n = make_node(node_args())
+        try:
+            self.assertEqual(n.status_type, topic_type)
+            self.assertIn({'t': 0.0, 'msg': 'subscribed to /limo_status (%s)' % topic_type},
+                          n.events)
+        finally:
+            close_node(n)
+
     def make(self):
         n = S(status_type=None, cfg={'topics': {'limo_status': '/limo_status'}},
               created=[], logged=[], _status_retry_t=float('-inf'))

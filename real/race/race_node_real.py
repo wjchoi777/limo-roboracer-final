@@ -457,6 +457,7 @@ class RaceNodeReal(Node):
         self.state_lock = threading.Lock()
         self.out_lock = threading.Lock()
         self.halted = False
+        self.start_time = None
         self.events = []
         self.last_cmd = None
         self.last_scan_t = None
@@ -828,7 +829,6 @@ class RaceNodeReal(Node):
         self.state = 'wait'
         self.estop = False
         self.started = False
-        self.start_time = None
         self.lap_count = 0
         self.lap_start = None
         self.progress = 0
