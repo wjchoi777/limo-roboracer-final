@@ -25,8 +25,7 @@ PRO에 주행 이미지가 없다면 로봇에서 경량 이미지 하나를 빌
 ROS Humble Core 기반이며 제공 맵 주행·위치추정·C++ 자동 빌드에 필요한 패키지를 넣는다.
 
 ```bash
-cd ~/Documents/limo-roboracer-final &&
-timeout 900s sudo docker build -t limo-race-pro:humble -f docker/Dockerfile.pro docker
+cd ~/Documents/limo-roboracer-final && ./pro setup
 ```
 
 이미 받은 `wj7777/limo_race:real-v3.6`는 PRO에서 재사용할 수 있다. 검증된 ARM64 이미지
@@ -48,7 +47,7 @@ timeout 900s sudo docker pull wj7777/limo_race:real-v3.6
 노트북 창 1에서 `ssh -t wego@IP 'tmux new -A -s limo-bringup'`로 접속한다.
 
 ```bash
-source ~/wego_ws/install/setup.bash && ros2 launch ~/Documents/limo-roboracer-final/real/launch/bringup.launch.py
+cd ~/Documents/limo-roboracer-final && ./pro up
 ```
 
 **LIMO1 · 조교 Docker**
@@ -108,8 +107,8 @@ LIMO1의 두 setup을 source한다.
 
 ## 4. 직접 매핑할 때
 
-PRO에서 직접 매핑할 경우 최초 빌드 명령에 `--build-arg PRO_MAPPING=1`을 추가하거나, 이미 받은
-`wj7777/limo_race:real-v3.6`를 `LIMO_PRO_IMAGE=wj7777/limo_race:real-v3.6 bash docker/pro.sh`로 연다.
+PRO에서 직접 매핑할 경우 `timeout 900s sudo docker build --build-arg PRO_MAPPING=1 -t limo-race-pro:humble -f docker/Dockerfile.pro docker`로 빌드하거나,
+이미 받은 `wj7777/limo_race:real-v3.6`를 `LIMO_PRO_IMAGE=wj7777/limo_race:real-v3.6 bash docker/pro.sh`로 연다.
 
 ```bash
 ros2 launch real/launch/mapping.launch.py
@@ -150,21 +149,24 @@ PASS는 기존 길이·차체 여유 기준과 그 실행에서 **채택한 곡�
 
 조교가 제공한 ROS 맵 YAML과 YAML이 가리키는 PGM을 `real/race/maps/exam/`에 둔다.
 YAML 파일 이름은 `map.yaml`로 하고 `image`에는 같은 폴더의 PGM 파일 이름을 쓴다.
-아래 `X Y YAW`는 출발 표시의 맵 좌표(m)와 주행 방향(rad)으로 바꾼다.
+Bringup을 켜 두고 차를 출발 표시의 진행 방향에 맞춘다. 리모컨을 끈 뒤 **로봇 호스트 창 2**에서
+아래 `X Y YAW`를 출발 표시의 맵 좌표(m)와 주행 방향(rad)으로 바꿔 실행한다.
 
 ```bash
-timeout 300s python3 real/race/precompute_real.py --map-name exam --official-start X Y YAW
+cd ~/Documents/limo-roboracer-final && ./pro race X Y YAW
 ```
 
 내벽이 지도에 표시된 단일 폐루프에서 통로 중앙을 기준으로 경로를 만든다. 갈림길로 인해
-폐루프가 여러 개이거나 통로가 열린 맵이면 출발을 거부한다. `PASS` 후 RViz에서 경로와
-출발 방향을 확인한다. 실제 차를 표시 위치와 방향에 맞춘 뒤 같은 맵 이름으로 주행을 띄운다.
+폐루프가 여러 개이거나 통로가 열린 맵이면 출발을 거부한다. `PASS`면 주행 launch가 이어서 열린다.
+자세 보정이 필요하면 로봇 호스트 창 3에서 RViz를 열고 **2D Pose Estimate**로 차의 위치와 방향을 찍는다.
 
 ```bash
-timeout --foreground -s INT 30m ros2 launch real/launch/race.launch.py map_name:=exam
+cd ~/Documents/limo-roboracer-final && ./pro rviz
 ```
 
-맵이나 출발 위치를 바꿨으면 경로 준비 명령부터 다시 실행한다.
+출발 준비 완료와 출발 신호를 확인한 뒤 창 2에서 `go`를 입력한다. 같은 `PASS` 경로를 다시 쓸 때는
+`./pro race`를 실행한다. 맵이나 출발 위치를 바꿨으면 `./pro race X Y YAW`로 다시 준비한다.
+공식 맵 주행 명령의 컨테이너는 Ctrl+C로 주행이 종료되면 함께 닫힌다.
 
 ## 5. 주행
 
