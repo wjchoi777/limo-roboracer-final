@@ -17,8 +17,7 @@ PRO에서는 로봇 호스트에서 bringup을, 로봇의 Docker에서 매핑·�
 ## 1. 새 차량 준비 · 처음 한 번
 
 ```bash
-cd ~/Documents && timeout 120s env GIT_TERMINAL_PROMPT=0 GIT_EDITOR=true \
-  git clone --depth 1 --branch main https://github.com/wjchoi777/limo-roboracer-final.git
+cd ~/Documents && git clone --depth 1 https://github.com/wjchoi777/limo-roboracer-final.git
 ```
 
 PRO에 주행 이미지가 없다면 로봇에서 경량 이미지 하나를 빌드한다.
@@ -26,17 +25,17 @@ ROS Humble Core 기반이며 제공 맵 주행·위치추정·C++ 자동 빌드�
 
 ```bash
 cd ~/Documents/limo-roboracer-final &&
-timeout 900s sudo docker build -t limo-race-pro:humble -f docker/Dockerfile.pro docker
+sudo docker build -t limo-race-pro:humble -f docker/Dockerfile.pro docker
 ```
 
 이미 받은 `wj7777/limo_race:real-v3.6`는 PRO에서 재사용할 수 있다. 검증된 ARM64 이미지
-tar를 가져왔다면 로봇에서 `timeout 600s sudo docker load -i limo-race-pro-arm64.tar`로 넣는다.
+tar를 가져왔다면 로봇에서 `sudo docker load -i limo-race-pro-arm64.tar`로 넣는다.
 
 LIMO1은 조교 이미지와 주행 이미지를 받는다.
 
 ```bash
-timeout 900s sudo docker pull yspark98/limo1_humble:latest &&
-timeout 900s sudo docker pull wj7777/limo_race:real-v3.6
+sudo docker pull yspark98/limo1_humble:latest &&
+sudo docker pull wj7777/limo_race:real-v3.6
 ```
 
 ## 2. Bringup · 로봇 화면, 터미널 1
@@ -167,14 +166,14 @@ YAML 파일 이름은 `map.yaml`로 하고 `image`에는 같은 폴더의 PGM �
 노트북에 맵을 받았다면 해당 폴더에서 `IP`와 이미지 파일 이름을 실제 값으로 바꿔 실행한다.
 
 ```bash
-timeout 30s ssh wego@IP 'mkdir -p ~/Documents/limo-roboracer-final/real/race/maps/exam' &&
-timeout 120s scp map.yaml map.pgm wego@IP:Documents/limo-roboracer-final/real/race/maps/exam/
+ssh wego@IP 'mkdir -p ~/Documents/limo-roboracer-final/real/race/maps/exam' &&
+scp map.yaml map.pgm wego@IP:Documents/limo-roboracer-final/real/race/maps/exam/
 ```
 
 주행 launch를 띄우기 전에 창 2의 컨테이너에서 아래를 실행한다.
 
 ```bash
-timeout 300s python3 real/race/precompute_real.py --map-name exam --rviz-start
+python3 real/race/precompute_real.py --map-name exam --rviz-start
 ```
 
 RViz가 설치된 로봇 호스트의 창 3에서 실행한다.
@@ -191,7 +190,7 @@ ROS_LOCALHOST_ONLY=1 rviz2 -d ~/Documents/limo-roboracer-final/real/launch/real.
 맞추고 같은 맵 이름으로 주행을 띄운 뒤, RViz에서 경로와 출발 방향을 확인한다.
 
 ```bash
-timeout --foreground -s INT 30m ros2 launch real/launch/race.launch.py map_name:=exam
+ros2 launch real/launch/race.launch.py map_name:=exam
 ```
 
 시험 전 위치 보정은 같은 RViz의 **2D Pose Estimate**로 정지한 차의 자리와 방향을 다시 찍는다.
