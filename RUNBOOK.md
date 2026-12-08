@@ -10,7 +10,7 @@
 
 자세한 설명은 5-1 절. 아래는 처음부터 하는 절차다.
 
-공식 맵 지원과 `docker/pro.sh`가 반영된 체크아웃을 사용한다.
+공식 맵 지원과 `docker/Dockerfile.pro`가 반영된 체크아웃을 사용한다.
 PRO에서는 로봇 호스트에서 bringup을, 로봇의 Docker에서 매핑·주행을 실행한다.
 코드는 `~/Documents`에 두고, 의존성 설치는 컨테이너 안에서만 한다.
 
@@ -25,7 +25,8 @@ PRO에 주행 이미지가 없다면 로봇에서 경량 이미지 하나를 빌
 ROS Humble Core 기반이며 제공 맵 주행·위치추정·C++ 자동 빌드에 필요한 패키지를 넣는다.
 
 ```bash
-cd ~/Documents/limo-roboracer-final && ./pro setup
+cd ~/Documents/limo-roboracer-final &&
+timeout 900s sudo docker build -t limo-race-pro:humble -f docker/Dockerfile.pro docker
 ```
 
 이미 받은 `wj7777/limo_race:real-v3.6`는 PRO에서 재사용할 수 있다. 검증된 ARM64 이미지
@@ -47,7 +48,7 @@ timeout 900s sudo docker pull wj7777/limo_race:real-v3.6
 노트북 창 1에서 `ssh -t wego@IP 'tmux new -A -s limo-bringup'`로 접속한다.
 
 ```bash
-cd ~/Documents/limo-roboracer-final && ./pro up
+source ~/wego_ws/install/setup.bash && ros2 launch ~/Documents/limo-roboracer-final/real/launch/bringup.launch.py
 ```
 
 **LIMO1 · 조교 Docker**
@@ -74,11 +75,24 @@ PRO는 노트북 창 2에서 `ssh -t wego@IP 'tmux new -A -s limo-race'`로 접�
 `tmux`가 없으면 로봇 화면에서 터미널 두 개를 직접 연다.
 
 ```bash
-cd ~/Documents/limo-roboracer-final && bash docker/pro.sh
+cd ~/Documents/limo-roboracer-final &&
+source ~/wego_ws/install/setup.bash &&
+sudo docker run --rm -it --pull=never --network host --ipc host --privileged \
+  --user "$(id -u):$(id -g)" -v "$HOME:$HOME" -w "$PWD" \
+  -e "HOME=$HOME" -e "ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0}" \
+  -e "ROS_LOCALHOST_ONLY=${ROS_LOCALHOST_ONLY:-0}" \
+  -e "RMW_IMPLEMENTATION=${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}" \
+  limo-race-pro:humble bash --norc
 ```
 
-PRO 스크립트가 로봇 로그인 계정의 UID/GID, ROS 도메인·localhost·RMW 설정을 넘기고,
-host 네트워크와 IPC를 공유한다. Humble과 `wego_ws`를 직접 source한다. 로컬 이미지로 실행한다.
+PRO 컨테이너 안에서 실행한다.
+
+```bash
+source /opt/ros/humble/setup.bash && source "$HOME/wego_ws/install/setup.bash"
+```
+
+로봇 로그인 계정의 UID/GID, ROS 도메인·localhost·RMW 설정을 넘기고 host 네트워크와 IPC를 공유한다.
+Bringup에서 별도 RMW 값을 지정했다면 컨테이너에도 같은 값을 넣는다. Docker는 로컬 이미지를 사용한다.
 
 **LIMO1**은 노트북에서 `ssh -t agilex@IP 'tmux new -A -s limo-race'`로 접속한다.
 
@@ -107,8 +121,8 @@ LIMO1의 두 setup을 source한다.
 
 ## 4. 직접 매핑할 때
 
-PRO에서 직접 매핑할 경우 `timeout 900s sudo docker build --build-arg PRO_MAPPING=1 -t limo-race-pro:humble -f docker/Dockerfile.pro docker`로 빌드하거나,
-이미 받은 `wj7777/limo_race:real-v3.6`를 `LIMO_PRO_IMAGE=wj7777/limo_race:real-v3.6 bash docker/pro.sh`로 연다.
+PRO에서 직접 매핑할 경우 최초 빌드 명령에 `--build-arg PRO_MAPPING=1`을 추가하거나, 이미 받은
+`wj7777/limo_race:real-v3.6`를 위 `docker run`의 이미지 이름에 넣는다.
 
 ```bash
 ros2 launch real/launch/mapping.launch.py
@@ -149,24 +163,27 @@ PASS는 기존 길이·차체 여유 기준과 그 실행에서 **채택한 곡�
 
 조교가 제공한 ROS 맵 YAML과 YAML이 가리키는 PGM을 `real/race/maps/exam/`에 둔다.
 YAML 파일 이름은 `map.yaml`로 하고 `image`에는 같은 폴더의 PGM 파일 이름을 쓴다.
-Bringup을 켜 두고 차를 출발 표시의 진행 방향에 맞춘다. 리모컨을 끈 뒤 **로봇 호스트 창 2**에서
-아래 `X Y YAW`를 출발 표시의 맵 좌표(m)와 주행 방향(rad)으로 바꿔 실행한다.
+아래 `X Y YAW`는 출발 표시의 맵 좌표(m)와 주행 방향(rad)으로 바꾼다.
 
 ```bash
-cd ~/Documents/limo-roboracer-final && ./pro race X Y YAW
+timeout 300s python3 real/race/precompute_real.py --map-name exam --official-start X Y YAW
 ```
 
 내벽이 지도에 표시된 단일 폐루프에서 통로 중앙을 기준으로 경로를 만든다. 갈림길로 인해
-폐루프가 여러 개이거나 통로가 열린 맵이면 출발을 거부한다. `PASS`면 주행 launch가 이어서 열린다.
-자세 보정이 필요하면 로봇 호스트 창 3에서 RViz를 열고 **2D Pose Estimate**로 차의 위치와 방향을 찍는다.
+폐루프가 여러 개이거나 통로가 열린 맵이면 출발을 거부한다. `PASS` 후 RViz에서 경로와
+출발 방향을 확인한다. 실제 차를 표시 위치와 방향에 맞춘 뒤 같은 맵 이름으로 주행을 띄운다.
 
 ```bash
-cd ~/Documents/limo-roboracer-final && ./pro rviz
+timeout --foreground -s INT 30m ros2 launch real/launch/race.launch.py map_name:=exam
 ```
 
-출발 준비 완료와 출발 신호를 확인한 뒤 창 2에서 `go`를 입력한다. 같은 `PASS` 경로를 다시 쓸 때는
-`./pro race`를 실행한다. 맵이나 출발 위치를 바꿨으면 `./pro race X Y YAW`로 다시 준비한다.
-공식 맵 주행 명령의 컨테이너는 Ctrl+C로 주행이 종료되면 함께 닫힌다.
+필요하면 로봇 호스트의 별도 창에서 RViz를 띄우고 **2D Pose Estimate**로 차가 있는 자리와 방향을 찍는다.
+
+```bash
+source ~/wego_ws/install/setup.bash && rviz2 -d ~/Documents/limo-roboracer-final/real/launch/real.rviz
+```
+
+맵이나 출발 위치를 바꿨으면 경로 준비 명령부터 다시 실행한다.
 
 ## 5. 주행
 
@@ -228,7 +245,7 @@ scp -r agilex@로봇IP:~/Documents/limo-roboracer-final/logs ~/limo-logs
 
 ## 안 될 때
 
-- `/scan`이 없으면 먼저 bringup이 켜져 있는지 본다. PRO에서는 창 2를 `bash docker/pro.sh`로 열고 확인한다.
+- `/scan`이 없으면 먼저 bringup이 켜져 있는지 본다. PRO에서는 창 2의 `--user`, host IPC, ROS 설정이 창 1과 맞는지 확인한다.
 - 매핑이 WARN·FAIL이면 해당 실행 보고서를 확인한다. 맵·궤적은 저장됐고 경로만 실패했으면 `path_only:=true`로 다시 계산한다.
 - 이전 경로·변경된 맵이라는 출발 거부가 나오면 새 매핑을 정상 종료하고 PASS를 확인한다.
 - 위치추정이 오래 걸리면 차를 출발 표시와 방향에 맞추고 지도 일치가 0.14 m 이하인지 확인한다. 정지 상태에서 `pose`를 쓰거나 RViz의 **2D Pose Estimate**로 실제 자리와 방향을 찍는다.

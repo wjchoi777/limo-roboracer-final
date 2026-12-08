@@ -324,34 +324,6 @@ class ProContainer(unittest.TestCase):
                     self.assertIn('RMW_IMPLEMENTATION=rmw_fastrtps_cpp', passed)
                     self.assertIn('source "$HOME/wego_ws/install/setup.bash"', res.stdout)
 
-    def test_short_race_command_passes_the_pose_and_stops_if_preparation_fails(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            home = Path(tmp)
-            setup = home / 'wego_ws/install/setup.bash'
-            setup.parent.mkdir(parents=True)
-            setup.write_text('export RMW_IMPLEMENTATION=rmw_fastrtps_cpp\n')
-            scripts = {
-                'sudo': '[[ "$*" == "docker image inspect "* ]] || printf "%s\\0" "$@"',
-                'python3': 'printf "%s\\n" "$*"; exit "${PREP_RESULT:-0}"',
-                'ros2': 'printf "%s\\n" "$*"',
-            }
-            for name, body in scripts.items():
-                script = home / name
-                script.write_text('#!/usr/bin/env bash\n' + body + '\n')
-                script.chmod(0o755)
-            env = dict(os.environ, HOME=str(home), PATH=f'{home}:{os.environ["PATH"]}')
-            pro = RACE.parents[1] / 'pro'
-            cmd = subprocess.run([str(pro), 'race', '2', '-1.5', '-1.57'], env=env,
-                                 capture_output=True, text=True, timeout=10, check=True)
-            docker_args = cmd.stdout.rstrip('\0').split('\0')
-            payload = docker_args[docker_args.index('_') + 1:]
-            for status in (0, 1):
-                out = subprocess.run(payload, env=dict(env, PREP_RESULT=str(status)),
-                                     capture_output=True, text=True, timeout=10)
-                self.assertEqual(out.returncode, status, out.stderr)
-                self.assertIn('--map-name exam --official-start 2 -1.5 -1.57', out.stdout)
-                self.assertEqual('race.launch.py map_name:=exam' in out.stdout, status == 0)
-
 
 class ManualModeConfirmed(unittest.TestCase):
     def cfg(self, require=True):
