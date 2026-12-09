@@ -1197,17 +1197,23 @@ Cartographer 가 없다(제공 맵 주행 전용). 직접 매핑까지 하려면
 
 - `sp [맵폴더]` — 와이파이 켠 상태 1회. `git pull --ff-only`(실패해도 계속), 기종 이미지 `docker pull`
   (실패하면 그 기종 Dockerfile 로 빌드), 맵 폴더를 주면 `mc` 로 `maps/exam` 설치.
-- `rr [exam]` — 와이파이 끈 뒤 터미널 하나. `real/race/tools/exam_host.sh`(호스트) +
-  `exam_drive.sh`(컨테이너) 두 스크립트다. 단계: 기종 → 맵이름 → 와이파이 → 정리 → 이미지 →
+- `rr [exam]` — 터미널 하나. `real/race/tools/exam_host.sh`(호스트) +
+  `exam_drive.sh`(컨테이너) 두 스크립트다. 단계: 기종 → 맵이름 → 전송 → 정리 → 이미지 →
   bringup → 토픽대기 → 통신점검 → (exam 이면) RViz·경로계산 → 주행. 실패하면
   `rr 실패: [단계] 이유` 한 줄만 찍는다.
+- **`rr` 은 와이파이 상태를 보지도 바꾸지도 않는다**(2026-12-09 밤 요구). 와이파이가 켜져 있어도
+  그대로 출발한다. 규정대로 끄고 달릴 때는 `rr` 전에 `wf` 를 치거나 화면 메뉴에서 끈다.
 - 기종은 device-tree(`Orin`→PRO, `Nano`→LIMO1)로 정하고, 못 읽으면 **출발하지 않고** `LIMO_MODEL` 을
   요구한다. `sh` 함수에 `timeout` 을 직접 못 거는 버그를 테스트로 잡았다(`timeout limo_sc_docker …` 는
   `No such file or directory`) — `limo_sc_docker_t <초>` 래퍼를 쓴다.
 - PRO 는 bringup 을 호스트 백그라운드(12-08 검증 조합: `wego_ws` + `ROS_LOCALHOST_ONLY=1` + FastDDS),
   LIMO1 은 호스트에 ROS 가 없으므로 **주행과 같은 컨테이너 안**에서 돌려 컨테이너 간 통신을 아예 없앤다.
-- 전송은 환경변수로 덮을 수 있어 3-A 폴백이 한 줄이다
-  (`RMW_IMPLEMENTATION=rmw_cyclonedds_cpp ROS_LOCALHOST_ONLY=0 CYCLONEDDS_URI=… rr exam`).
+- 전송은 **셸 환경과 무관하게 고정**이다: 호스트 bringup·호스트 RViz·주행 컨테이너 셋 다 처음부터
+  `ROS_LOCALHOST_ONLY=1` + `rmw_fastrtps_cpp`(프로파일 파일 없음, 12-08 검증 조합)로 들어간다.
+  처음에는 `${ROS_LOCALHOST_ONLY:-1}` 식 기본값이었는데, 드라이런 테스트가 **셸에 남아 있던
+  `ROS_LOCALHOST_ONLY=0` 이 그대로 새는 것**을 잡아냈다(로봇 `.bashrc`·이전 창에서 흔히 생긴다).
+  이제 그런 값은 무시하고, 3-A 폴백만 이름 있는 값 하나로 고른다 — `LIMO_RR_TRANSPORT=cyclone_lo rr exam`
+  (그 외 값은 `[전송]` 단계에서 거부). `rr` 첫 줄이 그 실행의 전송 값을 찍는다.
 - `dds_check.py --map-server <map.yaml>` 가 추가됐다. map_server 를 띄워
   **`map_server/get_state`** 를 물어보고 죽이는데, 이게 컨테이너 안 `lifecycle_manager` 가 무한히
   기다리던 바로 그 서비스다. map_server 가 먼저 죽으면 종료코드까지 한 줄로 찍는다.

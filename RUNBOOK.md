@@ -52,7 +52,7 @@ Dockerfile 로 빌드), 받은 맵을 `real/race/maps/exam/map.yaml` + `map.pgm`
 | PRO | `wj7777/limo_race:pro-humble` | `docker/Dockerfile.pro` |
 | LIMO1 | `wj7777/limo_race:limo1-humble` | `docker/Dockerfile.limo1` |
 
-### 0-2. 와이파이 끈 뒤 — 로봇 화면 터미널 하나
+### 0-2. 주행 — 로봇 화면 터미널 하나
 
 제공 맵으로 달릴 때는 `exam` 을 붙인다. 직접 매핑한 `track` 으로 달릴 때는 아무것도 안 붙인다.
 
@@ -60,14 +60,20 @@ Dockerfile 로 빌드), 받은 맵을 `real/race/maps/exam/map.yaml` + `map.pgm`
 source ~/Documents/limo-roboracer-final/sc.sh && rr exam
 ```
 
-`rr` 는 한 창에서 끝까지 간다. 와이파이 끄기 → 남은 컨테이너·bringup·드라이버·`/dev/shm`
-찌꺼기 정리 → bringup → `/scan`·`/odom` 대기 → 통신 점검 → (필요하면) 경로 계산 → 주행.
+`rr` 는 한 창에서 끝까지 간다. 남은 컨테이너·bringup·드라이버·`/dev/shm` 찌꺼기 정리 →
+bringup → `/scan`·`/odom` 대기 → 통신 점검 → (필요하면) 경로 계산 → 주행.
 단계마다 `== rr [단계]` 한 줄이 찍히고, 막히면 `rr 실패: [단계] 이유` 한 줄만 찍고 멈춘다.
+
+**`rr` 은 와이파이 상태를 보지 않는다.** 호스트 bringup·주행 컨테이너·RViz 모두 처음부터
+`ROS_LOCALHOST_ONLY=1` + FastDDS 로 고정이라 경로가 로컬이고, 와이파이가 켜져 있어도 그대로 출발한다.
+규정대로 끄고 달릴 때는 `rr` 전에 `wf` 를 치거나 화면 오른쪽 위 네트워크 메뉴에서 끈다. 켜 둔 채로
+달려도 `rr` 은 막지 않는다. `rr` 첫 줄에 그 실행에서 쓰는 전송 값이 찍히므로 그 줄로 확인한다.
 
 | 단계 | PRO | LIMO1 |
 | --- | --- | --- |
 | 기종 판별 | device-tree `Orin` | device-tree `Nano` |
-| 와이파이 | `nmcli radio wifi off`, `disabled` 를 확인한다 | 같다 |
+| 와이파이 | 보지 않는다 (켜져 있어도 출발) | 같다 |
+| 전송 | `ROS_LOCALHOST_ONLY=1` + FastDDS 고정 | 같다 |
 | 정리 | 컨테이너 · 드라이버 프로세스 · `/dev/shm/fastrtps_*` | 같다 |
 | bringup | **호스트 백그라운드** (`wego_ws`, `ROS_LOCALHOST_ONLY=1`, FastDDS) | **주행과 같은 컨테이너 안** (`limo_basic_ws`, 카메라 없음) |
 | 컨테이너 간 통신 | 호스트 ↔ 컨테이너 (host network + host IPC) | 없음 — 한 컨테이너에서 전부 돈다 |
@@ -263,14 +269,12 @@ sudo docker run -it --rm --name limo_race --network host --privileged \
   -v "$HOME:$HOME" -w "$HOME/Documents/limo-roboracer-final" wj7777/limo_race:real-v3.6 bash
 ```
 
-`rr` 로 이 폴백을 쓸 때는 같은 창에서 전송만 바꿔 한 줄로 실행한다. `rr` 이 호스트 bringup과
-컨테이너에 같은 값을 넣는다.
+`rr` 로 이 폴백을 쓸 때는 값 하나만 준다. `rr` 이 호스트 bringup·RViz·컨테이너에 같은 전송을 넣는다.
+이 값을 주지 않으면 `rr` 은 셸 환경과 무관하게 `ROS_LOCALHOST_ONLY=1` + FastDDS 로 고정이다
+(셸에 남아 있는 `ROS_LOCALHOST_ONLY`·`RMW_IMPLEMENTATION` 은 무시한다).
 
 ```bash
-RMW_IMPLEMENTATION=rmw_cyclonedds_cpp ROS_LOCALHOST_ONLY=0 \
-CYCLONEDDS_URI=file://$HOME/Documents/limo-roboracer-final/real/config/dds/cyclonedds_lo.xml \
-FASTRTPS_DEFAULT_PROFILES_FILE=$HOME/Documents/limo-roboracer-final/real/config/dds/fastdds_lo.xml \
-rr exam
+LIMO_RR_TRANSPORT=cyclone_lo rr exam
 ```
 
 `--ipc host`도 `ROS_LOCALHOST_ONLY=1`도 쓰지 않는다. 대신 `real/config/dds/cyclonedds_lo.xml`이
@@ -461,7 +465,6 @@ scp -r agilex@로봇IP:~/Documents/limo-roboracer-final/logs ~/limo-logs
 - `limo_msgs`를 못 읽으면 우리 Docker 안에서 해당 기종의 드라이버 workspace source를 확인한다.
 - LIMO1 장치가 안 잡히면 PPT의 장치 옵션으로 조교 컨테이너를 다시 연다.
 - 와이파이 상태에 따라 토픽이 흔들리면 3-A 절로 바꾸고 `python3 real/diag/dds_check.py`로 판정한다.
-- `rr 실패: [와이파이]` 면 화면 오른쪽 위 네트워크 메뉴에서 끄고 다시 `rr`.
 - `rr 실패: [기종]` 이면 보드 문자열을 못 읽은 것이다. 그 창에서 `export LIMO_MODEL=PRO`(또는 `LIMO1`) 뒤 다시 `rr`.
 - `rr 실패: [이미지]` 면 그 기종 이미지가 로컬에 없다. 와이파이를 켜고 `sp` 를 한 번 돌린다.
 - `rr 실패: [토픽대기]` 면 bringup 로그의 마지막 줄, 리모컨, 라이다 USB 순서로 본다.

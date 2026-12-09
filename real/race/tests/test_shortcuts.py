@@ -166,12 +166,12 @@ class TwoCommands(unittest.TestCase):
         self.assertIn('real/race/tools/exam_host.sh', body)
         self.assertIn('"${1:-track}"', body)
 
-    def test_the_host_script_turns_the_wifi_off_and_clears_what_is_left(self):
-        self.assertIn('nmcli radio wifi off', HOST_SH)
-        for line in HOST_SH.splitlines():
-            if 'nmcli radio wifi' in line:
-                self.assertIn('LC_ALL=C', line, 'a translated nmcli answer would be misread')
-        self.assertIn('disabled', HOST_SH)
+    def test_the_host_script_never_looks_at_the_wifi(self):
+        self.assertNotIn('nmcli', HOST_SH)
+        self.assertNotIn('nmcli', DRIVE_SH)
+        self.assertIn('와이파이 상태는 보지 않는다', HOST_SH)
+
+    def test_the_host_script_clears_what_is_left(self):
         self.assertIn('rm -f "$EXAM_CONTAINER"', HOST_SH)
         self.assertIn('/dev/shm/fastrtps_*', HOST_SH)
         for pattern in ('real/launch/bringup.launch.py', 'race_node_real.py', 'limo_base',
@@ -184,8 +184,8 @@ class TwoCommands(unittest.TestCase):
         pro = HOST_SH[HOST_SH.index('if [ "$EXAM_MODEL" = PRO ]; then'):]
         self.assertIn('setsid env', pro)
         self.assertIn('real/launch/bringup.launch.py', pro)
-        self.assertIn('ROS_LOCALHOST_ONLY="${ROS_LOCALHOST_ONLY:-1}"', pro)
-        self.assertIn('RMW_IMPLEMENTATION:-rmw_fastrtps_cpp', pro)
+        self.assertIn('ROS_LOCALHOST_ONLY="$EXAM_LOCALHOST"', pro)
+        self.assertIn('RMW_IMPLEMENTATION="$EXAM_RMW"', pro)
         self.assertIn('--bringup', HOST_SH)
         self.assertIn('ros2 launch real/launch/bringup.launch.py', DRIVE_SH)
         self.assertIn('EXAM_RUN+=(--user', HOST_SH)
@@ -226,13 +226,36 @@ class TwoCommands(unittest.TestCase):
         self.assertEqual(res.returncode, 1)
         self.assertIn('rr 실패: [init] 모르는 옵션', res.stderr)
 
-    def test_the_fallback_transport_is_one_env_var_away(self):
-        for needle in ('ROS_LOCALHOST_ONLY:-1', 'RMW_IMPLEMENTATION:-rmw_fastrtps_cpp',
-                       'CYCLONEDDS_URI', 'FASTRTPS_DEFAULT_PROFILES_FILE'):
-            self.assertIn(needle, HOST_SH, needle)
+    def test_the_transport_is_pinned_and_ignores_the_shell(self):
+        self.assertNotIn('ROS_LOCALHOST_ONLY:-', HOST_SH)
+        self.assertNotIn('RMW_IMPLEMENTATION:-', HOST_SH)
+        self.assertIn('EXAM_RMW=rmw_fastrtps_cpp', HOST_SH)
+        self.assertIn('EXAM_LOCALHOST=1', HOST_SH)
+        for line in HOST_SH.splitlines():
+            if 'ROS_LOCALHOST_ONLY' in line and 'EXAM_LOCALHOST=1' not in line:
+                self.assertIn('$EXAM_LOCALHOST', line, line)
+            if 'RMW_IMPLEMENTATION' in line and 'EXAM_RMW=' not in line:
+                self.assertIn('$EXAM_RMW', line, line)
+
+    def test_an_unused_dds_profile_file_is_not_passed_as_an_empty_value(self):
+        self.assertNotIn('-e "CYCLONEDDS_URI=', HOST_SH)
+        self.assertNotIn('-e "FASTRTPS_DEFAULT_PROFILES_FILE=', HOST_SH)
+        self.assertIn('-u CYCLONEDDS_URI', HOST_SH)
+        self.assertIn('-u FASTRTPS_DEFAULT_PROFILES_FILE', HOST_SH)
+        self.assertIn('EXAM_DDS_ENV+=("CYCLONEDDS_URI=$EXAM_CYCLONE")', HOST_SH)
+
+    def test_the_fallback_transport_is_one_named_value(self):
+        self.assertIn('LIMO_RR_TRANSPORT', HOST_SH)
+        self.assertIn('cyclone_lo', HOST_SH)
+        self.assertIn('cyclonedds_lo.xml', HOST_SH)
+        self.assertIn('fastdds_lo.xml', HOST_SH)
         block = RUNBOOK[RUNBOOK.index('### 3-A.'):RUNBOOK.index('## 4.')]
+        self.assertIn('LIMO_RR_TRANSPORT=cyclone_lo', block)
         self.assertIn('rr exam', block)
-        self.assertIn('RMW_IMPLEMENTATION=rmw_cyclonedds_cpp', block)
+        res = bash('cd %s && LIMO_MODEL=PRO LIMO_RR_TRANSPORT=bogus '
+                   'timeout 30 bash real/race/tools/exam_host.sh exam' % REPO)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn('rr 실패: [전송]', res.stderr)
 
     def test_neither_script_touches_the_speed_or_the_gates(self):
         for text in (HOST_SH, DRIVE_SH):
@@ -246,11 +269,14 @@ class HostScriptDryRun(unittest.TestCase):
         'docker': '#!/usr/bin/env bash\nprintf "%s\\n" "$@" >> "$CALLS/docker"\nexit 0\n',
         'sudo': '#!/usr/bin/env bash\nexec "$@"\n',
         'pgrep': '#!/usr/bin/env bash\nexit 1\n',
-        'ros2': '#!/usr/bin/env bash\nprintf "%s\\n" "$@" >> "$CALLS/ros2"\nexec sleep 30\n',
+        'ros2': ('#!/usr/bin/env bash\nprintf "%s\\n" "$@" >> "$CALLS/ros2"\n'
+                 'printf "ROS_LOCALHOST_ONLY=%s RMW_IMPLEMENTATION=%s CYCLONEDDS_URI=%s\\n" '
+                 '"$ROS_LOCALHOST_ONLY" "$RMW_IMPLEMENTATION" "$CYCLONEDDS_URI" '
+                 '>> "$CALLS/ros2_env"\nexec sleep 30\n'),
         'rviz2': '#!/usr/bin/env bash\nprintf "%s\\n" "$@" >> "$CALLS/rviz2"\nexec sleep 30\n',
         'nmcli': ('#!/usr/bin/env bash\n'
-                  'if [ "$3" = off ]; then echo disabled > "$CALLS/wifi"; exit 0; fi\n'
-                  'cat "$CALLS/wifi" 2>/dev/null || echo enabled\n'),
+                  'printf "%s\\n" "$*" >> "$CALLS/nmcli"\n'
+                  'echo enabled\n'),
     }
 
     def run_host(self, model, map_name='exam'):
@@ -268,7 +294,9 @@ class HostScriptDryRun(unittest.TestCase):
         (ws / 'setup.bash').write_text('')
         env = dict(os.environ, HOME=str(root), PATH='%s:%s' % (stubs, os.environ['PATH']),
                    CALLS=str(calls), DISPLAY=':0', LIMO_MODEL=model,
-                   LIMO_DRIVER_WS=str(root / 'wego_ws'), LIMO_EXAM_LOGS=str(logs / 'run'))
+                   LIMO_DRIVER_WS=str(root / 'wego_ws'), LIMO_EXAM_LOGS=str(logs / 'run'),
+                   ROS_LOCALHOST_ONLY='0', RMW_IMPLEMENTATION='rmw_cyclonedds_cpp')
+        env.pop('LIMO_RR_TRANSPORT', None)
         res = subprocess.run(['bash', str(REPO / 'real/race/tools/exam_host.sh'), map_name],
                              cwd=str(REPO), env=env, capture_output=True, text=True, timeout=120)
         docker = (calls / 'docker').read_text() if (calls / 'docker').exists() else ''
@@ -277,7 +305,7 @@ class HostScriptDryRun(unittest.TestCase):
     def test_the_pro_run_keeps_the_bringup_on_the_host_and_the_drive_in_the_container(self):
         res, docker, calls = self.run_host('PRO')
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        self.assertEqual((calls / 'wifi').read_text().strip(), 'disabled')
+        self.assertFalse((calls / 'nmcli').exists(), 'rr must not touch the wifi')
         self.assertIn('bringup.launch.py', (calls / 'ros2').read_text())
         self.assertIn('real.rviz', (calls / 'rviz2').read_text())
         lines = docker.splitlines()
@@ -287,7 +315,38 @@ class HostScriptDryRun(unittest.TestCase):
             self.assertIn(needle, lines, needle)
         self.assertNotIn('--bringup', lines)
         self.assertIn('rm', lines)
-        self.assertIn('== rr [와이파이] 와이파이 disabled', res.stdout)
+        self.assertIn('ROS_LOCALHOST_ONLY=1', lines)
+        self.assertIn('RMW_IMPLEMENTATION=rmw_fastrtps_cpp', lines)
+        self.assertEqual(
+            (calls / 'ros2_env').read_text().strip().splitlines()[0],
+            'ROS_LOCALHOST_ONLY=1 RMW_IMPLEMENTATION=rmw_fastrtps_cpp CYCLONEDDS_URI=')
+
+    def test_no_empty_dds_profile_variable_reaches_the_container(self):
+        res, docker, calls = self.run_host('PRO', 'track')
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        lines = docker.splitlines()
+        self.assertFalse([l for l in lines if l.startswith('CYCLONEDDS_URI=')], lines)
+        self.assertFalse([l for l in lines if l.startswith('FASTRTPS_DEFAULT_PROFILES_FILE=')],
+                         lines)
+
+    def test_a_stray_transport_in_the_shell_is_ignored(self):
+        res, docker, calls = self.run_host('PRO', 'track')
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        lines = docker.splitlines()
+        self.assertIn('ROS_LOCALHOST_ONLY=1', lines)
+        self.assertIn('RMW_IMPLEMENTATION=rmw_fastrtps_cpp', lines)
+        self.assertNotIn('ROS_LOCALHOST_ONLY=0', lines)
+        self.assertNotIn('RMW_IMPLEMENTATION=rmw_cyclonedds_cpp', lines)
+        self.assertEqual(
+            (calls / 'ros2_env').read_text().strip().splitlines()[0],
+            'ROS_LOCALHOST_ONLY=1 RMW_IMPLEMENTATION=rmw_fastrtps_cpp CYCLONEDDS_URI=')
+
+    def test_the_wifi_being_on_does_not_stop_the_run(self):
+        res, docker, calls = self.run_host('PRO', 'track')
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertFalse((calls / 'nmcli').exists())
+        self.assertIn('wj7777/limo_race:pro-humble', docker.splitlines())
+        self.assertNotIn('와이파이를 끄지 못했다', res.stderr)
 
     def test_the_limo1_run_puts_the_bringup_and_rviz_inside_the_same_container(self):
         res, docker, calls = self.run_host('LIMO1')
@@ -296,6 +355,8 @@ class HostScriptDryRun(unittest.TestCase):
         self.assertFalse((calls / 'rviz2').exists(), 'LIMO1 RViz belongs in the container')
         lines = docker.splitlines()
         self.assertIn('wj7777/limo_race:limo1-humble', lines)
+        self.assertIn('ROS_LOCALHOST_ONLY=1', lines)
+        self.assertIn('RMW_IMPLEMENTATION=rmw_fastrtps_cpp', lines)
         self.assertIn('--bringup', lines)
         self.assertIn('--rviz', lines)
         self.assertNotIn('--user', lines)
@@ -458,12 +519,12 @@ class DayOrder(unittest.TestCase):
             self.assertGreater(nxt, at, 'out of order: %r' % needle)
             at = nxt
 
-    def test_the_wifi_goes_off_inside_the_drive_command(self):
+    def test_the_drive_command_does_not_depend_on_the_wifi(self):
         self.assertLess(self.at('sp'), self.at('rr'))
-        wifi_on = self.steps()[:self.at('rr')]
-        self.assertIn('와이파이 켠 상태', wifi_on)
+        self.assertIn('와이파이 켠 상태', self.steps()[:self.at('rr')])
         drive = self.steps()[self.at('rr'):]
-        self.assertIn('와이파이 끄기', drive)
+        self.assertIn('ROS_LOCALHOST_ONLY=1', drive)
+        self.assertIn('와이파이 상태를 보지 않는다', drive)
 
     def test_both_models_are_written_side_by_side(self):
         body = self.section()

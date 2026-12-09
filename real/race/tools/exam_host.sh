@@ -108,19 +108,34 @@ esac
 EXAM_STAGE=기종
 mkdir -p "$EXAM_LOGS" || die "로그 폴더를 만들 수 없다: $EXAM_LOGS"
 say "$EXAM_MODEL, 보드 \"$(board_string)\", 맵 $EXAM_MAP"
-
-EXAM_STAGE=와이파이
-if command -v nmcli >/dev/null 2>&1; then
-  if [ "$(LC_ALL=C timeout 20 nmcli radio wifi 2>/dev/null)" != disabled ]; then
-    LC_ALL=C timeout 30 nmcli radio wifi off >/dev/null 2>&1 \
-      || LC_ALL=C timeout 30 sudo nmcli radio wifi off >/dev/null 2>&1 || true
-  fi
-  EXAM_WIFI="$(LC_ALL=C timeout 20 nmcli radio wifi 2>/dev/null)"
-  [ "$EXAM_WIFI" = disabled ] || die "와이파이를 끄지 못했다 (지금 $EXAM_WIFI). 화면 오른쪽 위 네트워크 메뉴에서 끈 뒤 다시 rr"
-  say '와이파이 disabled'
+EXAM_STAGE=전송
+EXAM_RMW=rmw_fastrtps_cpp
+EXAM_LOCALHOST=1
+EXAM_CYCLONE=
+EXAM_FASTDDS=
+case "${LIMO_RR_TRANSPORT:-}" in
+  '') : ;;
+  cyclone_lo)
+    EXAM_RMW=rmw_cyclonedds_cpp
+    EXAM_LOCALHOST=0
+    EXAM_CYCLONE="file://$EXAM_REPO/real/config/dds/cyclonedds_lo.xml"
+    EXAM_FASTDDS="$EXAM_REPO/real/config/dds/fastdds_lo.xml"
+    ;;
+  *) die "모르는 LIMO_RR_TRANSPORT: ${LIMO_RR_TRANSPORT}. 쓸 수 있는 값은 cyclone_lo 하나다 (RUNBOOK 3-A)" ;;
+esac
+EXAM_DDS_ENV=()
+EXAM_DDS_UNSET=()
+if [ -n "$EXAM_CYCLONE" ]; then
+  EXAM_DDS_ENV+=("CYCLONEDDS_URI=$EXAM_CYCLONE")
 else
-  say 'nmcli 가 없다 — 와이파이가 꺼져 있는지 화면 메뉴에서 직접 확인한다'
+  EXAM_DDS_UNSET+=(-u CYCLONEDDS_URI)
 fi
+if [ -n "$EXAM_FASTDDS" ]; then
+  EXAM_DDS_ENV+=("FASTRTPS_DEFAULT_PROFILES_FILE=$EXAM_FASTDDS")
+else
+  EXAM_DDS_UNSET+=(-u FASTRTPS_DEFAULT_PROFILES_FILE)
+fi
+say "전송: ROS_LOCALHOST_ONLY=$EXAM_LOCALHOST, RMW=$EXAM_RMW — 셸 환경과 무관하게 고정, 와이파이 상태는 보지 않는다"
 
 EXAM_STAGE=정리
 dk rm -f "$EXAM_CONTAINER" >/dev/null 2>&1 || true
@@ -178,12 +193,10 @@ if [ "$EXAM_MODEL" = PRO ]; then
   OVERLAY_FUNCTIONS_ONLY=1 source "$EXAM_REPO/real/race/tools/overlay.sh"
   EXAM_DRIVER_WS="$(LIMO_MODEL=PRO limo_driver_ws 2>/dev/null)" \
     || die "드라이버 워크스페이스를 못 찾았다 (wego_ws/install/setup.bash). LIMO_DRIVER_WS=<경로> 를 주고 다시 rr"
-  setsid env -u ROS_DISTRO -u AMENT_PREFIX_PATH \
+  setsid env -u ROS_DISTRO -u AMENT_PREFIX_PATH "${EXAM_DDS_UNSET[@]+"${EXAM_DDS_UNSET[@]}"}" \
     LIMO_MODEL=PRO LIMO_DRIVER_WS="$EXAM_DRIVER_WS" \
-    ROS_LOCALHOST_ONLY="${ROS_LOCALHOST_ONLY:-1}" \
-    RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}" \
-    CYCLONEDDS_URI="${CYCLONEDDS_URI:-}" \
-    FASTRTPS_DEFAULT_PROFILES_FILE="${FASTRTPS_DEFAULT_PROFILES_FILE:-}" \
+    ROS_LOCALHOST_ONLY="$EXAM_LOCALHOST" RMW_IMPLEMENTATION="$EXAM_RMW" \
+    "${EXAM_DDS_ENV[@]+"${EXAM_DDS_ENV[@]}"}" \
     bash -c 'source "$LIMO_DRIVER_WS/install/setup.bash" && exec ros2 launch "$1" ' \
       _ "$EXAM_REPO/real/launch/bringup.launch.py" > "$EXAM_BRINGUP_LOG" 2>&1 &
   EXAM_BRINGUP_PID=$!
@@ -194,11 +207,9 @@ if [ "$EXAM_MODEL" = PRO ]; then
   if [ "$EXAM_MAP" = exam ] && [ ! -f "$EXAM_REPO/real/race/maps/exam/global_path.npz" ]; then
     EXAM_STAGE=RViz
     if command -v rviz2 >/dev/null 2>&1 && [ -n "${DISPLAY:-}" ]; then
-      setsid env LIMO_DRIVER_WS="$EXAM_DRIVER_WS" \
-        ROS_LOCALHOST_ONLY="${ROS_LOCALHOST_ONLY:-1}" \
-        RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}" \
-        CYCLONEDDS_URI="${CYCLONEDDS_URI:-}" \
-        FASTRTPS_DEFAULT_PROFILES_FILE="${FASTRTPS_DEFAULT_PROFILES_FILE:-}" \
+      setsid env "${EXAM_DDS_UNSET[@]+"${EXAM_DDS_UNSET[@]}"}" LIMO_DRIVER_WS="$EXAM_DRIVER_WS" \
+        ROS_LOCALHOST_ONLY="$EXAM_LOCALHOST" RMW_IMPLEMENTATION="$EXAM_RMW" \
+        "${EXAM_DDS_ENV[@]+"${EXAM_DDS_ENV[@]}"}" \
         bash -c 'source "$LIMO_DRIVER_WS/install/setup.bash" && exec rviz2 -d "$1"' \
           _ "$EXAM_REPO/real/launch/real.rviz" > "$EXAM_LOGS/rviz.log" 2>&1 &
       EXAM_RVIZ_PID=$!
@@ -222,11 +233,12 @@ EXAM_RUN=(run --rm --pull=never "${EXAM_TTY[@]}" --name "$EXAM_CONTAINER"
           -v "$HOME:$HOME" -v /tmp/.X11-unix:/tmp/.X11-unix -w "$EXAM_REPO"
           -e "HOME=$HOME" -e "ROS_LOG_DIR=$HOME/.ros/log" -e "DISPLAY=${DISPLAY:-:0}"
           -e "ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0}"
-          -e "ROS_LOCALHOST_ONLY=${ROS_LOCALHOST_ONLY:-1}"
-          -e "RMW_IMPLEMENTATION=${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}"
-          -e "CYCLONEDDS_URI=${CYCLONEDDS_URI:-}"
-          -e "FASTRTPS_DEFAULT_PROFILES_FILE=${FASTRTPS_DEFAULT_PROFILES_FILE:-}"
+          -e "ROS_LOCALHOST_ONLY=$EXAM_LOCALHOST"
+          -e "RMW_IMPLEMENTATION=$EXAM_RMW"
           -e "LIMO_MODEL=$EXAM_MODEL")
+for EXAM_PAIR in "${EXAM_DDS_ENV[@]+"${EXAM_DDS_ENV[@]}"}"; do
+  EXAM_RUN+=(-e "$EXAM_PAIR")
+done
 if [ "$EXAM_MODEL" = PRO ]; then
   EXAM_RUN+=(--user "$(id -u):$(id -g)")
 fi
