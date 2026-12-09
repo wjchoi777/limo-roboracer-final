@@ -9,7 +9,8 @@ REPO = Path(__file__).resolve().parents[3]
 SC = REPO / 'sc.sh'
 TEXT = SC.read_text()
 RUNBOOK = (REPO / 'RUNBOOK.md').read_text()
-SHORTCUTS = ('bu', 'ct', 'dc', 'mp', 'pt', 'rc', 'ep', 'er', 'wf', 'wn', 'sc')
+SHORTCUTS = ('bu', 'ct', 'dc', 'mc', 'mp', 'pt', 'rc', 'ep', 'er', 'rv', 'wf',
+             'wn', 'sc')
 SHADOWED = ('dc',)
 
 
@@ -87,6 +88,20 @@ class WhatTheyRun(unittest.TestCase):
         self.assertIn('real/launch/race.launch.py', body_of('rc'))
         self.assertIn('--map-name exam --rviz-start', body_of('ep'))
         self.assertIn('map_name:=exam', body_of('er'))
+
+    def test_rviz_runs_the_shipped_layout(self):
+        body = body_of('rv')
+        self.assertIn('real/launch/real.rviz', body)
+        self.assertIn('limo_sc_source_ros', body)
+        self.assertIn('command -v rviz2', body)
+
+    def test_the_map_copy_needs_a_source_and_calls_the_tool(self):
+        body = body_of('mc')
+        self.assertIn('real/race/tools/exam_map.py', body)
+        self.assertIn('[ $# -lt 1 ]', body)
+        res = bash('source %s && mc' % SC)
+        self.assertEqual(res.returncode, 2)
+        self.assertIn('쓰는 법', res.stderr)
 
     def test_the_wifi_shortcuts_are_host_only(self):
         self.assertIn("limo_sc_wifi off", body_of('wf'))

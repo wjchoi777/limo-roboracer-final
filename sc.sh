@@ -101,6 +101,23 @@ er() {
   ( cd "$LIMO_SC_REPO" && ros2 launch real/launch/race.launch.py map_name:=exam "$@" )
 }
 
+rv() {
+  if ! command -v rviz2 >/dev/null 2>&1; then
+    echo 'rviz2 가 없다. 로봇 호스트 터미널에서 실행한다' >&2
+    return 1
+  fi
+  ( limo_sc_source_ros
+    rviz2 -d "$LIMO_SC_REPO/real/launch/real.rviz" "$@" )
+}
+
+mc() {
+  if [ $# -lt 1 ]; then
+    echo '쓰는 법: mc <받은맵폴더>   (또는 mc <맵.yaml>)' >&2
+    return 2
+  fi
+  ( cd "$LIMO_SC_REPO" && python3 real/race/tools/exam_map.py "$@" )
+}
+
 wf() {
   limo_sc_wifi off
 }
@@ -123,8 +140,10 @@ sc() {
 bu  호스트 bringup (리모컨 끈 상태)
 ct  limo_race 컨테이너 (로봇 내부 통신, 안에서 자동 source)
 dc  통신 확인 10초 (/scan /tf /odometry/filtered)
+mc  받은 맵 폴더를 maps/exam/map.yaml + map.pgm 으로 복사
 mp  매핑        pt  경로만 다시 계산        rc  주행 (track)
 ep  시험 맵 경로 (--rviz-start)            er  시험 맵 주행 (map_name:=exam)
+rv  RViz (2D Pose Estimate 로 출발점 지정)
 wf  와이파이 끄기        wn  와이파이 켜기
 주행 창: go 로 출발, stop 비상정지, clear 해제, pose 위치 재설정
 HELP

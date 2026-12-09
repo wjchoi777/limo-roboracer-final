@@ -30,8 +30,10 @@ source ~/Documents/limo-roboracer-final/sc.sh
 | `bu` | 호스트 bringup (리모컨 끈 상태, 드라이버 ws 자동 source) |
 | `ct` | 기존 `limo_race` 를 지우고 로봇 내부 통신(3-A) 컨테이너 실행, 안에서 ROS·단축어 자동 source |
 | `dc` | 통신 확인 10초 (`/scan`, `/tf`, `/odometry/filtered`) |
+| `mc <받은맵폴더>` | 받은 맵을 `maps/exam/map.yaml` + `map.pgm` 으로 복사하고 `image:` 를 맞춘다 |
 | `mp` / `pt` / `rc` | 매핑 / 경로만 다시 계산 / 주행(`track`) |
 | `ep` / `er` | 시험 맵 경로(`--rviz-start`) / 시험 맵 주행(`map_name:=exam`) |
+| `rv` | RViz (`real.rviz` 로 2D Pose Estimate) |
 | `wf` / `wn` | 와이파이 끄기 / 켜기 (호스트 전용) |
 | `sc` | 단축어 목록 다시 보기 |
 
@@ -47,11 +49,14 @@ cd ~/Documents && git clone --depth 1 https://github.com/wjchoi777/limo-roborace
 sudo docker pull wj7777/limo_race:real-v3.6
 ```
 
-제공된 맵을 넣는다. **YAML 이름은 `map.yaml`**, `image:` 는 같은 폴더의 PGM 이름이어야 한다(4-1 절).
+제공된 맵은 USB·다운로드 폴더 경로만 주면 된다. 이름 변경과 `image:` 수정까지 `mc` 가 한다.
 
 ```bash
-mkdir -p ~/Documents/limo-roboracer-final/real/race/maps/exam && cp <받은맵>.yaml ~/Documents/limo-roboracer-final/real/race/maps/exam/map.yaml && cp <받은맵>.pgm ~/Documents/limo-roboracer-final/real/race/maps/exam/
+source ~/Documents/limo-roboracer-final/sc.sh && mc <받은맵폴더>
 ```
+
+`맵 YAML ... -> .../maps/exam/map.yaml` 두 줄과 `image: map.pgm` 이 찍히면 된 것이다.
+YAML 이 여러 개면 쓸 파일을 직접 준다(`mc <받은맵>.yaml`).
 
 ### 0-2. 로봇 화면, 터미널 1 — 와이파이 끄고 bringup
 
@@ -91,7 +96,7 @@ er
 ### 0-4. 로봇 화면, 터미널 3 — RViz (출발점 지정·확인용)
 
 ```bash
-source ~/Documents/limo-roboracer-final/sc.sh && rviz2 -d ~/Documents/limo-roboracer-final/real/launch/real.rviz
+source ~/Documents/limo-roboracer-final/sc.sh && rv
 ```
 
 **2D Pose Estimate** 로 실제 출발 표시를 찍고 주행 방향으로 드래그한다.
