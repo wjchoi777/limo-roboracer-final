@@ -119,7 +119,7 @@ if [ "$DRIVE_MAP" = exam ] && [ ! -f "$DRIVE_REPO/real/race/maps/exam/global_pat
   say 'RViz 에서 출발 표시를 찍고 주행 방향으로 드래그한다'
   timeout 1800 python3 real/race/precompute_real.py --map-name exam --rviz-start \
     2>&1 | tee "$DRIVE_LOGS/precompute.log"
-  grep -q 'PASS' "$DRIVE_LOGS/precompute.log" \
+  grep -qE '^ +PASS +-' "$DRIVE_LOGS/precompute.log" \
     || die "경로 계산이 PASS 가 아니다 — 위 거부 사유와 $DRIVE_LOGS/precompute.log 를 본다"
   stop_child "$DRIVE_RVIZ_PID"
   DRIVE_RVIZ_PID=""

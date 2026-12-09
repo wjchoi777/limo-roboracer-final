@@ -363,6 +363,26 @@ class DriveScriptDryRun(unittest.TestCase):
         self.assertNotIn('race.launch.py', (calls / 'ros2').read_text()
                          if (calls / 'ros2').exists() else '')
 
+    def test_a_warn_path_is_not_read_as_a_pass(self):
+        stub = ('#!/usr/bin/env bash\n'
+                'printf "%s\\n" "$@" >> "$CALLS/python3"\n'
+                'case "$*" in\n'
+                '  *dds_check*) echo "PASS: /scan, /tf, /odometry/filtered";;\n'
+                '  *precompute_real*)\n'
+                '    echo "  WARN  -  candidate saved for diagnostics. Driving requires PASS.";;\n'
+                'esac\n')
+        maps = REPO / 'real/race/maps/exam'
+        if (maps / 'map.yaml').exists():
+            self.skipTest('a real exam map is installed in this clone')
+        maps.mkdir(parents=True, exist_ok=True)
+        (maps / 'map.yaml').write_text('image: map.pgm\nresolution: 0.05\norigin: [0, 0, 0]\n')
+        self.addCleanup(lambda: ((maps / 'map.yaml').unlink(),
+                                 maps.rmdir() if not any(maps.iterdir()) else None))
+        res, calls = self.run_drive(['--map', 'exam'], py_stub=stub)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn('rr 실패: [경로계산]', res.stderr)
+        self.assertFalse((calls / 'ros2').exists(), 'the race launch must not start')
+
     def test_topics_that_never_arrive_stop_at_the_wait_stage(self):
         stub = ('#!/usr/bin/env bash\n'
                 'printf "%s\\n" "$@" >> "$CALLS/python3"\n'
