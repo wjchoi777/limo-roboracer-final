@@ -437,6 +437,9 @@ def vehicle_status_issues(status, received_t, now, cfg, manual_mode=False):
     if (not manual_mode and getattr(status,'motion_mode',None)
             !=cfg.get('limo_status',{}).get('ackermann_motion_mode',1)):
         issues.append('wrong_motion_mode')
+    want_cm=cfg.get('limo_status',{}).get('command_control_mode',1)
+    if not manual_mode and getattr(status,'control_mode',want_cm)!=want_cm:
+        issues.append('remote_control_on')
     if getattr(status,'error_code',0):
         issues.append('vehicle_error')
     battery=getattr(status,'battery_voltage',None)
@@ -837,6 +840,11 @@ class RaceNodeReal(Node):
         self.state = 'wait'
         self.estop = False
         self.started = False
+        self.rc_estop_events = 0
+        self.restart_fix = 'passed'
+        self.restart_fix_t = 0.0
+        self.restart_fix_ok = 0
+        self.restart_fix_refused = 0
         self.lap_count = 0
         self.lap_start = None
         self.progress = 0
@@ -876,13 +884,15 @@ class RaceNodeReal(Node):
         cov = self.localization_cov()
         last = self.recover_last or {}
         return ('%s: scan %.1f / %.1f ms mean/max, plan_age max %.3f s, cov %s, align %s, '
-                'recovery %d ok / %d refused in %.1f s, pre-corner %d ok / %d refused%s'
+                'recovery %d ok / %d refused in %.1f s, pre-corner %d ok / %d refused, '
+                '리모컨 비상정지 %d회, 재정합 %d통과 / %d거부%s'
                 % (tag, self.scan_ms_sum / max(self.scan_ms_n, 1), self.scan_ms_max,
                    self.plan_age_max,
                    'none' if cov is None else '%.4f/%.4f/%.4f' % cov,
                    getattr(self.aligner, 'cpp_backend', 'python'),
                    self.recover_events, self.recover_failed, self.recover_seconds,
                    self.pre_fix_events, self.pre_fix_refused,
+                   self.rc_estop_events, self.restart_fix_ok, self.restart_fix_refused,
                    '' if not last else ' (last %s at %.3f m)'
                    % (last.get('fix'), last.get('cost', float('nan')))))
 
@@ -969,13 +979,59 @@ class RaceNodeReal(Node):
             self.lat_i = 0.
             self.last_ctl = None
             self._publish_twist(0.0, 0.0)
+        if not want:
+            self.restart_fix = 'pending'
         self.log('estop %s from %s; clear 로 해제한 뒤 go 를 다시 친다'
                  % ('ENGAGED' if want else 'released', source))
 
     def on_estop(self, msg):
         self.set_estop(msg.data, '/race/estop')
 
+    def remote_blocked(self):
+        if self.session.sim or self.manual_mode or self.status is None:
+            return None
+        want = int(self.cfg.get('limo_status', {}).get('command_control_mode', 1))
+        cm = getattr(self.status, 'control_mode', None)
+        if cm == want:
+            return None
+        return ('control_mode=%s: 리모컨을 끄면 1 로 돌아온다(bringup 재시작 불필요), 그 다음 go'
+                % cm)
+
+    def restart_pose_fix(self, force=False):
+        if self.restart_fix == 'passed':
+            return True
+        now = time.time()
+        if not force and now - self.restart_fix_t < 1.0:
+            return False
+        self.restart_fix_t = now
+        pose = self.pose
+        if pose is None or not getattr(self, 'scan_usable', False):
+            if force:
+                self.log('출발 거부: 재정합에 쓸 스캔·자세가 아직 없다. 잠시 뒤 go 를 다시 친다')
+            return False
+        prop, why, cost = self.verified_reseed_pose(pose, prefer_refine=True)
+        if prop is None:
+            if self.restart_fix != 'failed' or force:
+                self.restart_fix_refused += 1
+                self.log('출발 거부: 정지 자세 재정합 실패 (%s). 차를 통로 가운데 진행 방향으로 '
+                         '놓고 go 를 다시 친다' % why)
+            self.restart_fix = 'failed'
+            return False
+        self.reseed_pose(prop)
+        self.restart_fix = 'passed'
+        self.restart_fix_ok += 1
+        self.log('정지 자세 재정합 통과: 지도 일치 %.3f m (한계 %.3f), %s — go 로 출발한다'
+                 % (cost, self.match_max, why))
+        return True
+
     def request_go(self, source='keyboard'):
+        blocked = self.remote_blocked()
+        if blocked is not None:
+            self.log('go from %s ignored: %s' % (source, blocked))
+            return False
+        if self.initialized and not self.estop and not self.halted \
+                and not self.started and not self.restart_pose_fix(force=True):
+            return False
         pending = False
         with self.out_lock:
             can_start = not (self.started or self.estop or self.halted or not self.initialized)
@@ -1548,7 +1604,7 @@ class RaceNodeReal(Node):
                 notes.append('control_mode=%s (commands accepted)' % cm)
             else:
                 fails.append('control_mode=%s, not %s: the driver ignores our commands. '
-                             '다음 행동: 리모컨을 끄고 bringup 을 다시 띄운다'
+                             '다음 행동: 리모컨을 끈다. 끄면 같은 bringup 에서 1 로 돌아온다'
                              % (cm, want_cm))
             bv = getattr(self.status, 'battery_voltage', None)
             bmin = float(self.sck.get('battery_min_v', 10.0))
@@ -2098,6 +2154,8 @@ class RaceNodeReal(Node):
 
         if not self.started or self.estop:
             self.state = 'estop' if self.estop else 'wait'
+            if not self.estop and self.initialized and not self.halted:
+                self.restart_pose_fix()
             self.halt()
             self.record(pose, age, 0.0, 0.0, 0.0, 0.0)
             return
@@ -2134,6 +2192,12 @@ class RaceNodeReal(Node):
         if not math.isfinite(self.v_meas):
             quality.append('odom_nonfinite')
         if quality:
+            if 'remote_control_on' in quality and not self.estop:
+                self.rc_estop_events += 1
+                self.set_estop(True, source='리모컨')
+                self.log('리모컨 비상정지 %d회: control_mode=%s. 리모컨을 끄고 clear 다음 go'
+                         % (self.rc_estop_events,
+                            getattr(self.status, 'control_mode', None)))
             if quality != getattr(self, '_last_quality_stop', None):
                 self.log('holding, input quality: %s; covariance=%r, odom_age=%r'
                          % (','.join(quality),cov,None if self.last_odom_t is None

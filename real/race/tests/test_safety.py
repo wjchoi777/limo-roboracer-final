@@ -326,11 +326,26 @@ class FakeNode(object):
     _publish_twist = rn.RaceNodeReal._publish_twist
     request_stop = rn.RaceNodeReal.request_stop
     request_go = rn.RaceNodeReal.request_go
+    remote_blocked = rn.RaceNodeReal.remote_blocked
+    restart_pose_fix = rn.RaceNodeReal.restart_pose_fix
     halt = rn.RaceNodeReal.halt
 
     def __init__(self):
         import threading
+        import types as _types
         self.out_lock = threading.Lock()
+        self.session = _types.SimpleNamespace(sim=False)
+        self.manual_mode = False
+        self.status = None
+        self.cfg = {}
+        self.restart_fix = 'passed'
+        self.restart_fix_t = 0.0
+        self.restart_fix_ok = 0
+        self.restart_fix_refused = 0
+        self.pose = (0.0, 0.0, 0.0)
+        self.scan_usable = True
+        self.match_max = 0.14
+        self.reseeded = []
         self.halted = False
         self.finished = False
         self.estop = False
@@ -344,6 +359,12 @@ class FakeNode(object):
 
     def log(self, m):
         self.logged.append(m)
+
+    def verified_reseed_pose(self, pose, prefer_refine=False):
+        return (pose, 'fixture match', 0.05)
+
+    def reseed_pose(self, pose):
+        self.reseeded.append(tuple(pose))
 
 
 def t_2_the_last_command_after_a_stop_request_is_zero():

@@ -426,6 +426,13 @@ class RemoteGoAndState(unittest.TestCase):
             self.assertFalse(n.estop)
             self.assertFalse(n.started)
             n.on_go(S(data=True))
+            self.assertFalse(n.started)
+            self.assertTrue(any('출발 거부' in m for m in (e['msg'] for e in n.events)))
+            n.pose = (0., 0., 0.)
+            n.scan_usable = True
+            n.verified_reseed_pose = lambda pose, prefer_refine=False: (pose, 'test match', .05)
+            n.reseed_pose = lambda pose: None
+            n.on_go(S(data=True))
             self.assertTrue(n.started)
             n.kb.lines = ['e']
             n.handle_keys()
@@ -474,6 +481,10 @@ class KillSwitchToggle(unittest.TestCase):
             self.assertEqual(n.last_cmd, (0., 0.))
             n.on_estop(S(data=False))
             self.assertFalse(n.started)
+            n.pose = (0., 0., 0.)
+            n.scan_usable = True
+            n.verified_reseed_pose = lambda pose, prefer_refine=False: (pose, 'test match', .05)
+            n.reseed_pose = lambda pose: None
             n.on_go(S(data=True))
             self.assertTrue(n.started)
             n.publish_cmd(.5, .1)
