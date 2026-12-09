@@ -102,11 +102,12 @@ er() {
 }
 
 rv() {
-  if ! command -v rviz2 >/dev/null 2>&1; then
-    echo 'rviz2 가 없다. 로봇 호스트 터미널에서 실행한다' >&2
-    return 1
-  fi
-  ( limo_sc_source_ros
+  (
+    limo_sc_source_ros || return
+    if ! command -v rviz2 >/dev/null 2>&1; then
+      echo 'rviz2 가 없다. 로봇 호스트 터미널에서 실행한다' >&2
+      return 1
+    fi
     rviz2 -d "$LIMO_SC_REPO/real/launch/real.rviz" "$@" )
 }
 

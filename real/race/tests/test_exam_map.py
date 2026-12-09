@@ -11,10 +11,12 @@ import yaml
 
 REPO = Path(__file__).resolve().parents[3]
 TOOL = REPO / 'real/race/tools/exam_map.py'
-sys.path[:0] = [str(REPO / 'real/race/tools')]
+sys.path[:0] = [str(REPO / 'real/race/tools'), str(REPO / 'real/race')]
 import exam_map
+import racelib
 
 HEADER = 'P5\n4 4\n255\n'
+PGM = HEADER.encode() + b'\xff' * 16
 META = {'image': 'exam_track.pgm', 'resolution': 0.05, 'origin': [-3.1, -2.0, 0.0],
         'negate': 0, 'occupied_thresh': 0.65, 'free_thresh': 0.25, 'mode': 'trinary'}
 
@@ -24,7 +26,7 @@ def source_dir(tmp, meta=None, image='exam_track.pgm', write_image=True):
     src.mkdir()
     (src / 'exam-2026.yaml').write_text(yaml.safe_dump(META if meta is None else meta))
     if write_image:
-        (src / image).write_text(HEADER)
+        (src / image).write_bytes(PGM)
     return src
 
 
@@ -42,7 +44,7 @@ class Copy(unittest.TestCase):
             dest = Path(tmp) / 'real/race/maps/exam'
             self.assertTrue((dest / 'map.yaml').is_file())
             self.assertTrue((dest / 'map.pgm').is_file())
-            self.assertEqual((dest / 'map.pgm').read_text(), HEADER)
+            self.assertEqual((dest / 'map.pgm').read_bytes(), PGM)
 
     def test_the_image_key_is_rewritten_and_the_rest_is_kept(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -53,15 +55,15 @@ class Copy(unittest.TestCase):
                         'free_thresh', 'mode'):
                 self.assertEqual(out[key], META[key], key)
 
-    def test_a_png_keeps_its_extension(self):
+    def test_a_png_is_refused_for_the_exam_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             meta = dict(META, image='track.png')
             src = source_dir(tmp, meta=meta, image='track.png')
-            self.assertEqual(run(src, tmp).returncode, 0)
+            res = run(src, tmp)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn('PGM', res.stderr)
             dest = Path(tmp) / 'real/race/maps/exam'
-            self.assertTrue((dest / 'map.png').is_file())
-            self.assertEqual(yaml.safe_load((dest / 'map.yaml').read_text())['image'],
-                             'map.png')
+            self.assertFalse((dest / 'map.yaml').exists())
 
     def test_a_yaml_file_can_be_named_directly(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -77,6 +79,16 @@ class Copy(unittest.TestCase):
             self.assertEqual(
                 yaml.safe_load((Path(tmp) / 'real/race/maps/exam/map.yaml').read_text())['image'],
                 'map.pgm')
+
+    def test_an_absolute_image_path_does_not_override_the_provided_pgm(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old = Path(tmp) / 'old.pgm'
+            old.write_bytes(HEADER.encode() + b'\0' * 16)
+            src = source_dir(tmp, meta=dict(META, image=str(old)))
+            result = run(src, tmp)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            dest = Path(tmp) / 'real/race/maps/exam'
+            self.assertEqual((dest / 'map.pgm').read_bytes(), PGM)
 
     def test_another_map_name_is_possible(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -144,8 +156,9 @@ class LoaderAgreement(unittest.TestCase):
             dest = Path(tmp) / 'real/race/maps/exam'
             meta = yaml.safe_load((dest / 'map.yaml').read_text())
             self.assertTrue((dest / meta['image']).is_file())
-            self.assertEqual(len(meta['origin']), 3)
-            self.assertGreater(float(meta['resolution']), 0.0)
+            free, _, resolution, origin, _ = racelib.load_map(dest / 'map.yaml')
+            self.assertTrue(free.all())
+            self.assertEqual((resolution, origin), (.05, (-3.1, -2.0)))
 
     def test_the_helper_reports_both_source_paths(self):
         with tempfile.TemporaryDirectory() as tmp:

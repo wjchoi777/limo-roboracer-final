@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The robot-screen shortcuts in sc.sh: names, what they run, and the day order."""
 import re
+import shlex
 import subprocess
 from pathlib import Path
 import unittest
@@ -11,7 +12,7 @@ TEXT = SC.read_text()
 RUNBOOK = (REPO / 'RUNBOOK.md').read_text()
 SHORTCUTS = ('bu', 'ct', 'dc', 'mc', 'mp', 'pt', 'rc', 'ep', 'er', 'rv', 'wf',
              'wn', 'sc')
-SHADOWED = ('dc',)
+SHADOWED = ('dc', 'mc')
 
 
 def bash(script):
@@ -49,7 +50,7 @@ class Names(unittest.TestCase):
         res = bash('for n in %s; do command -v $n >/dev/null 2>&1 && echo $n; done'
                    % ' '.join(SHORTCUTS))
         hidden = tuple(res.stdout.split())
-        self.assertEqual(hidden, SHADOWED, 'unexpected PATH collision: %r' % (hidden,))
+        self.assertFalse(set(hidden) - set(SHADOWED), 'unexpected PATH collision: %r' % (hidden,))
         for name in SHADOWED:
             self.assertTrue('`%s` 를 가린다' % name in RUNBOOK,
                             'RUNBOOK does not say that %s is shadowed' % name)
@@ -94,6 +95,16 @@ class WhatTheyRun(unittest.TestCase):
         self.assertIn('real/launch/real.rviz', body)
         self.assertIn('limo_sc_source_ros', body)
         self.assertIn('command -v rviz2', body)
+
+    def test_rv_finds_rviz_after_sourcing_ros(self):
+        res = bash(f'''source {shlex.quote(str(SC))}
+            PATH=/nonexistent
+            limo_sc_source_ros() {{
+              rviz2() {{ printf '%s\n' "$@"; }}
+            }}
+            rv''')
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(res.stdout.splitlines(), ['-d', str(REPO / 'real/launch/real.rviz')])
 
     def test_the_map_copy_needs_a_source_and_calls_the_tool(self):
         body = body_of('mc')

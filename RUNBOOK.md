@@ -38,6 +38,7 @@ source ~/Documents/limo-roboracer-final/sc.sh
 | `sc` | 단축어 목록 다시 보기 |
 
 단축어 `dc` 는 계산기 `dc` 를 가린다. 그 터미널에서 계산기가 필요하면 `/usr/bin/dc` 로 부른다.
+Midnight Commander가 설치돼 있으면 `mc` 는 파일 관리자 `mc` 를 가린다. 파일 관리자는 `/usr/bin/mc` 로 부른다.
 
 ### 0-1. 와이파이 켠 상태
 
@@ -49,14 +50,14 @@ cd ~/Documents && git clone --depth 1 https://github.com/wjchoi777/limo-roborace
 sudo docker pull wj7777/limo_race:real-v3.6
 ```
 
-제공된 맵은 USB·다운로드 폴더 경로만 주면 된다. 이름 변경과 `image:` 수정까지 `mc` 가 한다.
+받은 YAML과 PGM을 같은 폴더에 두고 그 경로를 지정한다. `mc`가 파일 이름과 `image` 값을 맞춘다.
 
 ```bash
-source ~/Documents/limo-roboracer-final/sc.sh && mc <받은맵폴더>
+source ~/Documents/limo-roboracer-final/sc.sh && mc "$HOME/Downloads/exam-map"
 ```
 
 `맵 YAML ... -> .../maps/exam/map.yaml` 두 줄과 `image: map.pgm` 이 찍히면 된 것이다.
-YAML 이 여러 개면 쓸 파일을 직접 준다(`mc <받은맵>.yaml`).
+YAML이 여러 개면 쓸 YAML 파일의 경로를 지정한다.
 
 ### 0-2. 로봇 화면, 터미널 1 — 와이파이 끄고 bringup
 

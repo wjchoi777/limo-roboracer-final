@@ -6,9 +6,6 @@ import sys
 
 import yaml
 
-IMAGE_EXT = ('.pgm', '.png', '.pgm.gz')
-
-
 def find_yaml(src):
     if os.path.isfile(src):
         if not src.endswith(('.yaml', '.yml')):
@@ -29,16 +26,16 @@ def find_yaml(src):
 def find_image(yaml_path, meta):
     base = os.path.dirname(os.path.abspath(yaml_path))
     named = meta.get('image')
-    if named:
-        candidate = named if os.path.isabs(named) else os.path.join(base, named)
-        if os.path.isfile(candidate):
+    if isinstance(named, str):
+        candidate = os.path.join(base, os.path.basename(named))
+        if candidate.lower().endswith('.pgm') and os.path.isfile(candidate):
             return candidate
     images = sorted(os.path.join(base, n) for n in os.listdir(base)
-                    if n.endswith(IMAGE_EXT))
+                    if n.lower().endswith('.pgm') and os.path.isfile(os.path.join(base, n)))
     if len(images) == 1:
         return images[0]
     if not images:
-        raise SystemExit('맵 이미지를 못 찾았다 (image: %r, %s 안에 pgm/png 없음)'
+        raise SystemExit('맵 이미지를 못 찾았다 (image: %r, %s 안에 PGM 파일 없음)'
                          % (named, base))
     raise SystemExit('이미지가 여러 개다, YAML 의 image 값을 맞춘 뒤 다시 실행한다: %s'
                      % ', '.join(os.path.basename(i) for i in images))
@@ -54,8 +51,7 @@ def copy_map(src, dest_dir):
         if key not in meta:
             raise SystemExit('맵 YAML 에 %s 가 없다: %s' % (key, yaml_path))
     image_path = find_image(yaml_path, meta)
-    ext = '.pgm.gz' if image_path.endswith('.pgm.gz') else os.path.splitext(image_path)[1]
-    image_name = 'map' + ext
+    image_name = 'map.pgm'
     os.makedirs(dest_dir, exist_ok=True)
     out_image = os.path.join(dest_dir, image_name)
     out_yaml = os.path.join(dest_dir, 'map.yaml')
