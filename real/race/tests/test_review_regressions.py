@@ -546,7 +546,7 @@ class ReviewRegressions(unittest.TestCase):
             pose = (*path['path_xy'][0], float(path['path_heading'][0]))
             angles = np.linspace(-np.pi, np.pi, 721)
             bearing = math.atan2(y - pose[1], x - pose[0]) - pose[2]
-            hit = abs(angles - bearing) <= .025
+            hit = np.argsort(abs(angles - bearing))[:3]
             start = rn.time.time()
             n.localization_cov = lambda: None
 
@@ -557,7 +557,7 @@ class ReviewRegressions(unittest.TestCase):
                 msg.range_min, msg.range_max = .05, 8.
                 ranges = np.full(len(angles), 4.)
                 if present:
-                    ranges[hit] = math.hypot(x - pose[0], y - pose[1]) - .025
+                    ranges[hit] = math.hypot(x - pose[0], y - pose[1]) - .10
                 if occluded:
                     ranges[hit] = .5
                 msg.ranges = ranges.tolist()

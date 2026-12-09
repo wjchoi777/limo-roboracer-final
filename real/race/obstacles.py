@@ -324,9 +324,13 @@ class MappedObstacles:
         self.points = [box_outline(x, y, sx, sy, n=4) for x, y, sx, sy in boxes]
         self.free_scans = [0] * len(self.boxes)
         self.hit_padding = resolution / 2
+        self.near_padding = resolution * 1.5
+        self.near_hits = [np.empty((0, 2)) for _ in self.boxes]
 
     def update(self, laser_pose, angles, ranges, range_min, range_max, returns,
-               *, padding, max_distance):
+               *, padding, max_distance, obstacle_returns=None):
+        if obstacle_returns is None:
+            obstacle_returns = returns[:0]
         active = []
         for i, (x, y, hx, hy) in enumerate(self.boxes):
             radius = math.hypot(hx, hy)
@@ -336,14 +340,24 @@ class MappedObstacles:
                 continue
             hit = ((np.abs(returns[:, 0] - x) <= hx + self.hit_padding)
                    & (np.abs(returns[:, 1] - y) <= hy + self.hit_padding)).any()
-            if hit:
+            nearby = obstacle_returns[(np.abs(obstacle_returns[:, 0] - x) <= hx + self.near_padding)
+                                      & (np.abs(obstacle_returns[:, 1] - y) <= hy + self.near_padding)]
+            if len(nearby):
+                self.near_hits[i] = nearby
+            if hit or len(nearby):
                 self.free_scans[i] = 0
             elif self.free_scans[i] < 2:
+                extent = self.near_hits[i]
+                if len(extent):
+                    radius = max(radius, float(np.linalg.norm(extent - [x, y], axis=1).max()))
                 free = _clear_scan_cone(laser_pose, angles, ranges, range_min, range_max,
                                         x, y, radius + padding)
                 self.free_scans[i] = self.free_scans[i] + 1 if free else 0
             if self.free_scans[i] < 2:
                 active.append(self.points[i])
+                active.append(self.near_hits[i])
+            else:
+                self.near_hits[i] = returns[:0].copy()
         return np.vstack(active) if active else np.empty((0, 2))
 
 

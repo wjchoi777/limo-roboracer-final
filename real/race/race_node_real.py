@@ -1152,6 +1152,7 @@ class RaceNodeReal(Node):
         self.scan_near_m = float(r[valid_all].min()) if bool(valid_all.any()) else 0.0
         clusters = []
         pts = np.empty((0, 2))
+        cand = pts
         corrected_laser_pose = lp
         if np.any(ok):
             lx, ly, lyaw = lp
@@ -1189,7 +1190,8 @@ class RaceNodeReal(Node):
             corrected_laser_pose, ang, r, msg.range_min, msg.range_max, scan_t, padding=free_padding)
         mapped_pts = self.mapped_obstacles.update(
             corrected_laser_pose, ang, r, msg.range_min, msg.range_max, pts,
-            padding=free_padding, max_distance=self.cur_detect_range + self.planner.ramp_in_m)
+            padding=free_padding, max_distance=self.cur_detect_range + self.planner.ramp_in_m,
+            obstacle_returns=cand)
         tracks = self.tracker.tracks
         if pose is not None:
             for tr in tracks:

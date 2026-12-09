@@ -101,6 +101,29 @@ class TrackingCollisionTests(unittest.TestCase):
         self.assertEqual(len(update(np.full(101, 3.))), 0)
         self.assertGreater(len(update(np.full(101, .96), np.array([[.96, 0.]]))), 0)
 
+    def test_mapped_obstacle_reappears_from_sparse_returns_outside_original_cells(self):
+        memory = ob.MappedObstacles([(2., 0., .1, .1)], .05)
+        angles = np.linspace(-1., 1., 201)
+        clear = np.full(len(angles), 4.)
+        empty = np.empty((0, 2))
+
+        def update(ranges, returns=empty, obstacle_returns=empty):
+            return memory.update((0., 0., 0.), angles, ranges, .05, 8., returns,
+                                 padding=.2, max_distance=4., obstacle_returns=obstacle_returns)
+
+        self.assertGreater(len(update(clear)), 0)
+        self.assertEqual(len(update(clear)), 0)
+        points = np.array([[1.9, -.02], [1.9, 0.], [1.9, .02]])
+        ranges = clear.copy()
+        ranges[99:102] = 1.9
+        self.assertEqual(ob.cluster_points(points, .05, 1, 4), [])
+        self.assertEqual(len(update(ranges, points)), 0)
+        active = update(ranges, points, points)
+        np.testing.assert_array_equal(active[-3:], points)
+        np.testing.assert_array_equal(update(np.full(len(angles), 1.0))[-3:], points)
+        self.assertGreater(len(update(clear)), 0)
+        self.assertEqual(len(update(clear)), 0)
+
     def test_mover_has_a_safety_hypothesis_before_static_displacement_gate(self):
         t=ob.Tracker({})
         for i in range(7):t.step([cluster(.5,.4-.03*i)],i*.1)
