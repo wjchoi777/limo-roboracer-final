@@ -119,6 +119,45 @@ cat /proc/device-tree/model || cat /sys/firmware/devicetree/base/model
 LIMO1에서 다른 SSH 창으로 같은 컨테이너에 들어갈 때는 `sudo docker exec -it limo_race bash` 후
 LIMO1의 두 setup을 source한다.
 
+### 3-A. 와이파이와 무관한 폴백 전송 (12-08 절차가 안 될 때만)
+
+위 3절 명령이 현장에서 검증된 기본이다. 그 명령이 `--ipc host`·UID/GID 조합에서 다시
+깨질 때(컨테이너가 `no /scan`, 호스트 EKF `Failed to meet update rate`, 또는 CycloneDDS가
+`lo is not multicast-capable`·`Failed to find a free participant index`로 시작조차 못 할 때)만
+아래로 바꾼다. 오늘 로봇에 있는 `wj7777/limo_race:real-v3.6`을 그대로 쓴다.
+
+```bash
+sudo docker run -it --rm --name limo_race --network host --privileged \
+  -e RMW_IMPLEMENTATION=rmw_cyclonedds_cpp -e ROS_LOCALHOST_ONLY=0 \
+  -e CYCLONEDDS_URI=file://$HOME/Documents/limo-roboracer-final/real/config/dds/cyclonedds_lo.xml \
+  -e FASTRTPS_DEFAULT_PROFILES_FILE=$HOME/Documents/limo-roboracer-final/real/config/dds/fastdds_lo.xml \
+  -v "$HOME:$HOME" -w "$HOME/Documents/limo-roboracer-final" wj7777/limo_race:real-v3.6 bash
+```
+
+`--ipc host`도 `ROS_LOCALHOST_ONLY=1`도 쓰지 않는다. 대신 `real/config/dds/cyclonedds_lo.xml`이
+인터페이스를 `127.0.0.1`로 고정하고 멀티캐스트를 끄고 `Peer 127.0.0.1` 유니캐스트로
+호스트 FastDDS(`.bashrc`의 `ROS_LOCALHOST_ONLY=1`)를 찾는다. 와이파이를 뽑아도 경로가 같다.
+컨테이너를 FastDDS로 돌려야 하면 같은 명령에서 `-e RMW_IMPLEMENTATION=rmw_fastrtps_cpp`만 바꾼다
+(`fastdds_lo.xml`이 공유 메모리 전송을 끄고 `127.0.0.1`만 쓴다). 호스트 `.bashrc`와 수업 ws는 건드리지 않는다.
+
+통신 확인은 컨테이너 안에서 30초면 된다. 세 토픽이 전부 `OK`여야 한다.
+
+```bash
+python3 real/diag/dds_check.py --seconds 10
+```
+
+**SSH가 끊겨도 주행이 유지되는 순서**: bringup(터미널 1)·이 컨테이너(창 2)·RViz는 모두 로봇 화면에서
+띄우고, 노트북 SSH는 `sudo docker exec -it limo_race bash` 후 `ros2 topic hz /scan` 같은 보기용으로만
+쓴다. 주행 launch와 `go`는 로봇 화면 창에서 입력한다.
+
+**끊겼을 때 복구**: SSH만 끊긴 경우 주행은 계속되므로 다시 접속해 `docker exec`로 들어간다
+(`--rm`이라 컨테이너를 다시 만들면 주행이 사라진다). 실수로 SSH 창에서 주행을 띄웠다가 끊겼으면
+로봇 화면에서 `sudo docker ps`로 컨테이너를 확인하고 `docker exec`로 들어가
+`ros2 topic pub --once /race/estop std_msgs/Bool "{data: true}"`로 세운 뒤 3절부터 다시 시작한다.
+세 토픽이 전부 `MISSING`이면 호스트 bringup이 죽은 것이므로 터미널 1에서 2절 명령을 다시 실행한다.
+`CYCLONEDDS_URI`가 비어 있거나 파일 경로가 틀리면 Cyclone이 시작하지 못하므로
+컨테이너에서 `echo $CYCLONEDDS_URI`와 그 파일 존재를 먼저 확인한다.
+
 ## 4. 직접 매핑할 때
 
 PRO에서 직접 매핑할 경우 최초 빌드 명령에 `--build-arg PRO_MAPPING=1`을 추가하거나, 이미 받은
@@ -282,6 +321,7 @@ scp -r agilex@로봇IP:~/Documents/limo-roboracer-final/logs ~/limo-logs
 - `control_mode=3`이면 리모컨을 끄고 터미널 1의 bringup을 다시 띄운다.
 - `limo_msgs`를 못 읽으면 우리 Docker 안에서 해당 기종의 드라이버 workspace source를 확인한다.
 - LIMO1 장치가 안 잡히면 PPT의 장치 옵션으로 조교 컨테이너를 다시 연다.
+- 와이파이 상태에 따라 토픽이 흔들리면 3-A 절로 바꾸고 `python3 real/diag/dds_check.py`로 판정한다.
 
 일반 매핑·path_only·주행 launch 구성과 검사 스위트로 배포 전 검증한다.
 기존 맵·경로로 주행하거나 전체 주행 시뮬을 반복하는 검증은 하지 않는다.

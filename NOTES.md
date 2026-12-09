@@ -1117,3 +1117,56 @@ Q1 평균 38~41 → 41.3 ms 로 측정 한계 안이다 — 정렬 범위 확대
   정지가 반복돼 0랩이었다. 최종 명령 검사 로그는 충돌 검사 탈락과 시간 초과를 따로 찍는다.
 - Ctrl+C 종료에서 중복 SIGINT가 AMCL 정리를 끊던 경우를 처리했다. 주행 완주 원인을 분석할 때는 해당 실행의
   `race_raw.csv`와 `race_node_real.json`을 함께 본다.
+
+
+## 19. 와이파이와 무관한 폴백 전송 (2026-12-09)
+
+18절의 12-08 현장 절차(`--ipc host` + 로그인 계정 UID/GID + FastDDS `ROS_LOCALHOST_ONLY=1`,
+이미지 `limo-race-pro:humble`)가 **기본이고 그대로 둔다**. 이 절은 그 조합이 다시 깨질 때 쓰는
+폴백이고, x86 에서만 검증했다. 호스트 `.bashrc`·수업 ws·주행 코드는 바꾸지 않았다.
+
+### 19-1. 확인한 사실
+
+- 이미지 `wj7777/limo_race:real-v3.6` 의 `Config.Env` 에 `RMW_IMPLEMENTATION=rmw_cyclonedds_cpp`
+  가 박혀 있고, 같은 이미지에 `librmw_fastrtps_cpp.so` 와 `libfastrtps.so.2.6.2` 도 함께 있다.
+  그래서 `-e RMW_IMPLEMENTATION=rmw_fastrtps_cpp` 한 줄로 전송을 바꿀 수 있다
+  (arm64 이미지는 실행하지 않고 `docker create` + `docker cp` 로 확인. 이 호스트에는 qemu binfmt 가 없다).
+- 호스트는 `~/.bashrc` 의 `export ROS_LOCALHOST_ONLY=1` + 기본 FastDDS 로 이미 `127.0.0.1` 만 쓴다.
+  그래서 폴백도 컨테이너만 묶는다. 환경변수 대신 DDS 설정 파일로 묶으므로 컨테이너는
+  `ROS_LOCALHOST_ONLY=0` 인데도 와이파이를 타지 않는다.
+
+### 19-2. x86 검증 (lo 만 살아 있는 상태)
+
+netns 를 공유하는 두 컨테이너로 구조를 재현했다. `lo_host` 가 호스트 bringup 역할
+(FastDDS + `ROS_LOCALHOST_ONLY=1`, `/scan` 249 beams · `/tf` · `/odometry/filtered` 10 Hz),
+구독측은 `--network container:lo_host` 로 **같은 netns, 다른 IPC·`/dev/shm`** 에 띄웠다.
+`ip link set eth0 down` 으로 eth0 을 내려(`state DOWN` 확인) 경로를 `lo` 로만 남겼다.
+판정은 `real/diag/dds_check.py --seconds 12` (세 토픽 각 5 개 이상).
+
+| 컨테이너 설정 | 결과 | 첫 수신 |
+| --- | --- | --- |
+| Cyclone + `cyclonedds_lo.xml`, `ROS_LOCALHOST_ONLY=0` | **PASS** 112/111/111 | 1.00 s |
+| FastDDS + `fastdds_lo.xml`, `ROS_LOCALHOST_ONLY=0` | **PASS** 121/120/120 | 0.08 s |
+| Cyclone + `ROS_LOCALHOST_ONLY=1` (설정 파일 없음) | PASS 111/110/110, `lo is not multicast-capable: disabling multicast` 경고 | 1.05 s |
+| FastDDS + `ROS_LOCALHOST_ONLY=1` (설정 파일 없음) | PASS 90/90/90 | 0.41 s |
+
+- **현장에서 본 두 실패(Cyclone 시작 불가, FastDDS 공유 메모리)는 x86 에서 재현되지 않았다.**
+  차이는 참가자 수(발행 1 개 대 실차 bringup 5 개 노드), arm64 Jetson, 실차 `/dev/shm` 의 root
+  소유 찌꺼기다. 그래서 이 절은 폴백이고, 실차 검증은 남아 있다.
+- 처음 쓴 `cyclonedds_lo.xml` 은 노드 생성이 **실패**했다(`rmw_create_node: failed to create domain`).
+  원인은 `Internal/MinimumSocketReceiveBufferSize` 1 MB 요구가 컨테이너 소켓 상한(425984 B)을
+  넘은 것이다. 그 블록을 지우니 PASS. **Cyclone 설정에 소켓 버퍼 요구를 넣지 않는다.**
+
+### 19-3. 남긴 파일
+
+- `real/config/dds/cyclonedds_lo.xml`: 인터페이스 `127.0.0.1`(`multicast="false"`),
+  `AllowMulticast false`, `EnableMulticastLoopback false`, `ParticipantIndex auto`,
+  `MaxAutoParticipantIndex 60`, `Peer 127.0.0.1`, `Domain id="any"`.
+- `real/config/dds/fastdds_lo.xml`: `useBuiltinTransports false`(공유 메모리 전송 제거),
+  `127.0.0.1` 화이트리스트 UDPv4 하나, 초기 피어 `127.0.0.1`, `is_default_profile="true"`.
+- `real/diag/dds_check.py`: 세 토픽 수신 판정 + 쓰인 전송 설정 한 줄 출력. RUNBOOK 3-A 절 명령.
+- `docker/run_robot.sh`: 두 설정 파일을 항상 함께 넘기고 재사용 컨테이너 검사에
+  `CYCLONEDDS_URI`·`FASTRTPS_DEFAULT_PROFILES_FILE` 도 포함한다.
+- 검사 스위트 `real/race/tests/test_dds_lo.py` (23 개째): 두 XML 의 주소가 전부 루프백인지,
+  멀티캐스트가 꺼져 있는지, RUNBOOK 3 절의 12-08 명령이 그대로 남아 있고 3-A 폴백이
+  `real-v3.6` 이미지로 바로 실행되는지 고정한다.
