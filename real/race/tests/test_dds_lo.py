@@ -151,5 +151,39 @@ class CheckTool(unittest.TestCase):
         self.assertIn('ROS_LOCALHOST_ONLY=0', line)
 
 
+class MapServerProbe(unittest.TestCase):
+    def test_the_command_is_the_one_the_race_launch_uses(self):
+        cmd = dds_check.map_server_cmd('/m/map.yaml')
+        self.assertEqual(cmd[:4], ['ros2', 'run', 'nav2_map_server', 'map_server'])
+        self.assertIn('__node:=map_server', cmd)
+        self.assertIn('yaml_filename:=/m/map.yaml', cmd)
+        self.assertIn('topic_name:=map', cmd)
+        self.assertIn('frame_id:=map', cmd)
+        self.assertNotIn('use_sim_time:=true', cmd)
+        self.assertIn('use_sim_time:=true', dds_check.map_server_cmd('/m/map.yaml', sim=True))
+
+    def test_the_exam_map_wins_over_the_mapped_one(self):
+        both = {'/r/real/race/maps/exam/map.yaml', '/r/real/race/maps/track/map.yaml'}
+        self.assertEqual(dds_check.resolve_map_yaml('/r', exists=both.__contains__),
+                         '/r/real/race/maps/exam/map.yaml')
+        only_track = {'/r/real/race/maps/track/map.yaml'}
+        self.assertEqual(dds_check.resolve_map_yaml('/r', exists=only_track.__contains__),
+                         '/r/real/race/maps/track/map.yaml')
+        self.assertIsNone(dds_check.resolve_map_yaml('/r', exists=lambda p: False))
+
+    def test_the_service_the_lifecycle_manager_waits_for_is_the_one_checked(self):
+        self.assertEqual(dds_check.GET_STATE, '/map_server/get_state')
+        launch = (REPO / 'real/race/localization/launch_amcl.py').read_text()
+        self.assertIn("node_names:=['map_server','amcl']", launch)
+        self.assertIn('OK', dds_check.service_line(True, 'state=unconfigured', 1.0))
+        self.assertIn('MISSING', dds_check.service_line(False, 'the service never appeared', None))
+
+    def test_no_map_is_reported_instead_of_starting_anything(self):
+        ok, detail, took = dds_check.probe_map_server(None)
+        self.assertFalse(ok)
+        self.assertIn('no map.yaml', detail)
+        self.assertIsNone(took)
+
+
 if __name__ == '__main__':
     unittest.main()
