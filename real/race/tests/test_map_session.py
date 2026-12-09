@@ -344,6 +344,28 @@ class MapSessionTests(unittest.TestCase):
                     self.assertEqual(blocked, 'the official route leaves known free space')
                     self.assertGreaterEqual(field.clearance_pts(path['path_xy']).min(), .15)
 
+    def test_official_planning_filters_only_small_isolated_occupied_components(self):
+        free = np.ones((40, 40), dtype=bool)
+        free[[0, -1], :] = False
+        free[:, [0, -1]] = False
+        free[3, 3] = False
+        free[5:7, 6:10] = False
+        free[8:11, 8:11] = False
+        free[1, 20] = False
+        free[15, 15:17] = False
+        occupied = ~free
+        occupied[15, 16] = False
+        raw = rl.WallField(free, .05, (-1., -1.), max_dist=1.)
+        inner_point = rl.pixel_to_world(3, 3, *official_map._geometry(raw))
+        planning, report = official_map.ignore_small_occupied_islands(raw, occupied, inner_point)
+        expected = free.copy()
+        expected[5:7, 6:10] = True
+        np.testing.assert_array_equal(planning.free, expected)
+        np.testing.assert_array_equal(raw.free, free)
+        self.assertEqual(len(report), 1)
+        self.assertAlmostEqual(report[0]['area_m2'], .02)
+        np.testing.assert_allclose(report[0]['xy_m'], [-.6, .7])
+
     def test_official_map_rejects_fork_figure_eight_and_large_unknown_hole(self):
         grid = -5.5 + (np.arange(220) + .5) * .05
         x, y = np.meshgrid(grid, grid)

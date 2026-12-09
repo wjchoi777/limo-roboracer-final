@@ -6,6 +6,32 @@ import numpy as np
 import racelib as rl
 
 
+def ignore_small_occupied_islands(field, occupied, inner_point):
+    labels, count = rl.label_components(~field.free)
+    sizes = rl.component_sizes(labels, count)
+    observed = np.bincount(labels[occupied], minlength=count + 1)
+    areas = sizes * field.resolution ** 2
+    candidates = (areas <= .02 + 1e-12) & (sizes == observed)
+    candidates[np.r_[labels[0], labels[-1], labels[:, 0], labels[:, -1]]] = False
+    col, row = rl.world_to_pixel(*inner_point, *_geometry(field))
+    candidates[labels[round(row), round(col)]] = False
+    candidates[0] = False
+    if not candidates.any():
+        return field, []
+
+    ignored = candidates[labels]
+    rows, cols = np.nonzero(ignored)
+    island_ids = labels[ignored]
+    total_x = np.bincount(island_ids, weights=cols, minlength=count + 1)
+    total_y = np.bincount(island_ids, weights=rows, minlength=count + 1)
+    report = []
+    for island in np.flatnonzero(candidates):
+        x, y = rl.pixel_to_world(total_x[island] / sizes[island],
+                                 total_y[island] / sizes[island], *_geometry(field))
+        report.append({'area_m2': float(areas[island]), 'xy_m': [float(x), float(y)]})
+    return rl.WallField(field.free | ignored, field.resolution, field.origin, field.max_dist), report
+
+
 def center_loop(field, occupied, start, body_area_m2=0.322 * 0.220):
     if not field.is_free(*start[:2]):
         raise ValueError('the supplied start is outside the known free track')

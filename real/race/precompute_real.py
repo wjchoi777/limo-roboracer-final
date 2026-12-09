@@ -244,6 +244,7 @@ def main(argv=None, *, maps_dir=None):
         log=print)
     free_mask = drivable
     field = rl.WallField(drivable, res, origin, max_dist=4.0)
+    ignored_islands = []
     print('wall distance field built in %.2f s (max clearance inside the corridor %.2f m)'
           % (time.time() - t0, float(field.clear.max())))
 
@@ -261,6 +262,11 @@ def main(argv=None, *, maps_dir=None):
         except ValueError as exc:
             print('PATH BUILD REFUSED: %s' % exc)
             return 1
+        field, ignored_islands = official_map.ignore_small_occupied_islands(field, occ_mask, inner_point)
+        free_mask = field.free
+        if ignored_islands:
+            print('official planning ignored %d occupied islands of at most 0.02 m²'
+                  % len(ignored_islands))
         seed_used = 'official'
         limits['length_ref'] = float(rl.path_curvature(seed_pts)[1].sum())
         limits['length_ref_label'] = 'official map centre loop'
@@ -477,6 +483,9 @@ def main(argv=None, *, maps_dir=None):
         return 1
 
     data, sc, sm, rr = best
+    if ignored_islands:
+        data['left_b'], data['right_b'] = rl.track_bounds(
+            data['path_xy'], data['path_normals'], drivable, res, origin, max_width=2.0, step=0.02)
     widen = sc.get('corridor_widening', widen)
     sc['n_overk'] = int((np.abs(data['path_kappa']) > cap).sum())
     print('chosen candidate: seed_smooth=%d recenter=%d (body clearance %.4f m, max|kappa| %.2f)'
@@ -522,6 +531,8 @@ def main(argv=None, *, maps_dir=None):
         'map_name': args.map_name, 'fast': bool(args.fast),
         'time_budget_s': args.time_budget, 'budget_exceeded': budget_hit,
         'seed': seed_used, 'seed_length_m': limits['length_ref'],
+        'ignored_occupied_island_count': len(ignored_islands),
+        'ignored_occupied_islands': ignored_islands,
         'points': n_out, 'kappa_cap': cap, 'verdict': verdict, 'warnings': warnings,
         'kappa_cap_base': base_cap, 'kappa_cap_relaxed': relaxed_cap,
         'kappa_cap_source': cap_source, 'kappa_precheck': precheck,
@@ -618,6 +629,13 @@ def write_report(session, r):
     if r['time_budget_s']:
         L.append('- time budget %s s, exceeded: %s' % (f(r['time_budget_s'], 0),
                                                        r['budget_exceeded']))
+        L.append('')
+    if r['seed'] == 'official':
+        L.append('- Occupied islands ignored during planning: %d'
+                 % r['ignored_occupied_island_count'])
+        for island in r['ignored_occupied_islands']:
+            L.append('  - (%.3f, %.3f) m, area %.4f m²'
+                     % (*island['xy_m'], island['area_m2']))
         L.append('')
     pk = r.get('kappa_precheck')
     if pk:
