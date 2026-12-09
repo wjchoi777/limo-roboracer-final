@@ -385,6 +385,7 @@ def main(argv=None, *, maps_dir=None):
                 sc['official_problem'] = official_map.path_problem(
                     data['path_xy'], field, official_start, inner_point, turns)
             sc['corridor_widening'] = use_widen
+            sc['candidate_set'] = tag
             bad = failures(sc)
             print('candidate seed_smooth=%2d recenter=%d: len=%.2f m  max|kappa|=%.2f  '
                   'body clearance=%.4f m  n<8cm=%d  path clearance=%.3f m  est=%.2f s  %s'
@@ -402,6 +403,8 @@ def main(argv=None, *, maps_dir=None):
         sel = [c for c in cs if not failures(c[1])] if only_ok else list(cs)
         if not sel:
             return None
+        if only_ok and official_start is not None:
+            return min(sel, key=lambda c: (c[1]['est'], rl.candidate_rank(c[1], wc)))
         return min(sel, key=lambda c: rl.candidate_rank(c[1], wc))
 
     best = pick(cands, True)
@@ -432,12 +435,13 @@ def main(argv=None, *, maps_dir=None):
                     cands += run_set(centre_variant, tag, False,
                                      seed_override=seed_pts + shift * local_normals)
                 best = pick(cands, True)
-                if best is None and args.time_budget and time.time() - t0 > args.time_budget:
+                if args.time_budget and time.time() - t0 > args.time_budget:
                     budget_hit = True
                     warnings.append('time budget %.0f s used while trying official offsets'
                                     % args.time_budget)
-        if best is None and not budget_hit and fallback:
-            print('no candidate met the limits, trying the fallback set')
+        if not budget_hit and fallback:
+            print('comparing with the fallback set' if best is not None else
+                  'no candidate met the limits, trying the fallback set')
             cands += run_set(fallback, 'fallback')
             best = pick(cands, True)
         if best is None and not budget_hit and not widen and precheck is not None \
@@ -540,7 +544,7 @@ def main(argv=None, *, maps_dir=None):
         'kappa_cap_source': cap_source, 'kappa_precheck': precheck,
         'corridor_widening': widen,
         'widen_when_over_cap': int(pc.get('widen_when_over_cap', 1)),
-        'chosen': {'seed_smooth': sm, 'recenter_rounds': rr},
+        'chosen': {'seed_smooth': sm, 'recenter_rounds': rr, 'candidate_set': sc['candidate_set']},
         'score': {k: v for k, v in sc.items() if k != 'msgs'},
         'length_m': float(ds.sum()), 'ideal_lap_s': est,
         'speed_min': float(speed.min()), 'speed_max': float(speed.max()),
@@ -670,8 +674,9 @@ def write_report(session, r):
     L.append('## chosen path')
     L.append('')
     sc = r['score']
-    L.append('- candidate seed_smooth=%s recenter=%s' % (r['chosen']['seed_smooth'],
-                                                         r['chosen']['recenter_rounds']))
+    L.append('- candidate %s, seed_smooth=%s recenter=%s'
+             % (r['chosen']['candidate_set'], r['chosen']['seed_smooth'],
+                r['chosen']['recenter_rounds']))
     L.append('- length %s m, ideal lap %s s, speed %s..%s m/s'
              % (f(r['length_m'], 2), f(r['ideal_lap_s'], 2), f(r['speed_min']), f(r['speed_max'])))
     L.append('- per-point max |kappa| %s 1/m (the gated value), points over the cap %s'
@@ -686,12 +691,12 @@ def write_report(session, r):
     L.append('')
     L.append('## candidates')
     L.append('')
-    L.append('| seed_smooth | recenter | length m | max kappa | body clr m | n<8cm | path clr m | est s | verdict |')
-    L.append('|---|---|---|---|---|---|---|---|---|')
+    L.append('| set | seed_smooth | recenter | length m | max kappa | body clr m | n<8cm | path clr m | est s | verdict |')
+    L.append('|---|---|---|---|---|---|---|---|---|---|')
     for c in r['candidates']:
         s = c['score']
-        L.append('| %s | %s | %s | %s | %s | %s | %s | %s | %s |'
-                 % (c['seed_smooth'], c['recenter_rounds'], f(s['length'], 2), f(s['maxk'], 2),
+        L.append('| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |'
+                 % (s['candidate_set'], c['seed_smooth'], c['recenter_rounds'], f(s['length'], 2), f(s['maxk'], 2),
                     f(s['minclr'], 4), s['n_lt08'], f(s['pathclr'], 3), f(s['est'], 2),
                     'ok' if not c['fails'] else c['fails'][0]))
     L.append('')

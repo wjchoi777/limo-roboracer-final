@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Fresh temporary artifacts only; no ROS nodes, existing maps or driving."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -385,6 +386,54 @@ class MapSessionTests(unittest.TestCase):
         self.assertTrue(0. < weights[15] < 1.)
         self.assertTrue(0. < weights[-15] < 1.)
         np.testing.assert_array_equal(weights[40:-40], 0.)
+
+    def test_official_rectangle_keeps_lap_time_with_specks_and_clearance_at_a_box(self):
+        origin = (-7., -5., 0.)
+        resolution = .05
+        x, y = np.meshgrid(origin[0] + (np.arange(280) + .5) * resolution,
+                           5. - (np.arange(200) + .5) * resolution)
+        free = (abs(x) < 6.) & (abs(y) < 4.) & ((abs(x) > 4.8) | (abs(y) > 2.8))
+
+        def square(cx, cy, side):
+            return (abs(x - cx) < side / 2) & (abs(y - cy) < side / 2)
+
+        spot = square(0., 3.4, .1)
+        box = square(0., 3.4, .3)
+        spots = spot | square(1.5, -3.4, .1) | square(5.4, -1., .1)
+        baseline = None
+        passing_counts = []
+        for name, mask, ignored in [('clean', free, 0), ('spot', free & ~spot, 1),
+                                    ('box', free & ~box, 0), ('spots', free & ~spots, 3)]:
+            with self.subTest(name=name):
+                self.write_official_map(mask * 255, origin)
+                map_bytes = (self.directory / 'map.pgm').read_bytes()
+                args = self.official_command('--official-start', '5.4', '0', str(np.pi / 2))
+                result = subprocess.run(args, cwd=str(RACE.parents[1]),
+                                        env={**os.environ, 'PYTHONPATH': str(RACE)},
+                                        capture_output=True, text=True, timeout=45)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                ms.require_ready(self.directory)
+                self.assertEqual((self.directory / 'map.pgm').read_bytes(), map_bytes)
+                report = json.loads((Path(self.tmp.name) / 'logs/precompute_real.json').read_text())
+                self.assertEqual(report['ignored_occupied_island_count'], ignored)
+                passing = [c['score']['est'] for c in report['candidates'] if not c['fails']]
+                passing_counts.append(len(passing))
+                self.assertAlmostEqual(report['ideal_lap_s'], min(passing))
+                metrics = np.array([report['length_m'], report['ideal_lap_s']])
+                if name == 'clean':
+                    baseline = metrics
+                elif ignored:
+                    np.testing.assert_allclose(metrics, baseline, rtol=.02)
+                else:
+                    route, _ = rl.load_global_path(self.directory / 'global_path.npz')
+                    field = rl.WallField(mask, resolution, origin)
+                    limits = report['limits']
+                    body = rl.body_clearances(field, route['path_xy'], route['path_heading'],
+                                              limits['body_length'], limits['body_width'])
+                    self.assertGreaterEqual(body.min(), limits['body_clear_min'])
+                    self.assertGreaterEqual(field.clearance_pts(route['path_xy']).min(),
+                                            limits['path_clear_min'])
+        self.assertGreater(max(passing_counts), 1)
 
     def test_official_map_rejects_fork_figure_eight_and_large_unknown_hole(self):
         grid = -5.5 + (np.arange(220) + .5) * .05
