@@ -86,6 +86,28 @@ def center_loop(field, occupied, start, body_area_m2=0.322 * 0.220):
     return loop, inside, turns
 
 
+def local_offset_weights(loop, field, limits, center_margin, transition_m=1.2):
+    _, _, headings = rl.path_curvature(loop)
+    body_clear = rl.body_clearances(field, loop, headings,
+                                    limits['body_length'], limits['body_width'])
+    blocked = ((field.clearance_pts(loop) < max(center_margin, limits['path_clear_min']))
+               | (body_clear < limits['body_clear_min']))
+    if not blocked.any():
+        return np.zeros(len(loop))
+
+    lengths = np.linalg.norm(np.roll(loop, -1, axis=0) - loop, axis=1)
+    arc = np.r_[0., np.cumsum(lengths[:-1])]
+    lap = lengths.sum()
+    blocked_arc = arc[blocked]
+    after = np.searchsorted(blocked_arc, arc)
+    before = blocked_arc[(after - 1) % len(blocked_arc)]
+    after = blocked_arc[after % len(blocked_arc)]
+    distance = np.minimum((arc - before) % lap, (after - arc) % lap)
+    plateau_m = limits['body_length'] / 2 + field.resolution
+    t = np.clip((distance - plateau_m) / transition_m, 0., 1.)
+    return (1. - t) ** 3 * (1. + 3. * t + 6. * t ** 2)
+
+
 def _geometry(field):
     return field.shape[0], field.resolution, field.origin
 

@@ -366,6 +366,26 @@ class MapSessionTests(unittest.TestCase):
         self.assertAlmostEqual(report[0]['area_m2'], .02)
         np.testing.assert_allclose(report[0]['xy_m'], [-.6, .7])
 
+    def test_official_offset_tapers_on_both_sides_of_the_lap_boundary(self):
+        grid = -5.5 + (np.arange(220) + .5) * .05
+        x, y = np.meshgrid(grid, -grid)
+        radius = np.hypot(x, y)
+        free = (radius > 2.95) & (radius < 4.15)
+        box = (abs(x - 3.55) < .15) & (abs(y) < .15)
+        angle = np.linspace(0, 2 * np.pi, 450, endpoint=False)
+        loop = 3.55 * np.stack([np.cos(angle), np.sin(angle)], axis=1)
+        limits = {'body_length': .322, 'body_width': .220, 'body_clear_min': .07,
+                  'path_clear_min': .15}
+        origin = (-5.5, -5.5, 0.)
+        clear = rl.WallField(free, .05, origin)
+        self.assertFalse(official_map.local_offset_weights(loop, clear, limits, .205).any())
+        blocked = rl.WallField(free & ~box, .05, origin)
+        weights = official_map.local_offset_weights(loop, blocked, limits, .205)
+        np.testing.assert_array_equal(weights[[0, 1, -1]], 1.)
+        self.assertTrue(0. < weights[15] < 1.)
+        self.assertTrue(0. < weights[-15] < 1.)
+        np.testing.assert_array_equal(weights[40:-40], 0.)
+
     def test_official_map_rejects_fork_figure_eight_and_large_unknown_hole(self):
         grid = -5.5 + (np.arange(220) + .5) * .05
         x, y = np.meshgrid(grid, grid)

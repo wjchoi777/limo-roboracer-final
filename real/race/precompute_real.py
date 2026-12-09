@@ -418,17 +418,19 @@ def main(argv=None, *, maps_dir=None):
         if not budget_hit and official_start is not None:
             offset = max(limits['half_width_plan'] + float(pc.get('safety_margin', 0.05)),
                          limits['body_width'] / 2 + limits['body_clear_min'])
-            if field.clearance_pts(seed_pts).min() < offset:
+            weights = official_map.local_offset_weights(seed_pts, field, limits, offset)
+            if weights.any():
                 centre_variant = [(int(pc.get('seed_smooth', 15)), 0)]
                 _, normals = rl.compute_normals(seed_pts)
-                for factor in (1., -1., 1.5, -1.5):
+                local_normals = weights[:, None] * normals
+                for factor in (1., -1., 1.5, -1.5, 2., -2.):
                     if args.time_budget and time.time() - t0 > args.time_budget:
                         break
                     shift = factor * offset
-                    tag = 'official offset %+.3f m' % shift
+                    tag = 'official local offset %+.3f m' % shift
                     print('no candidate met the limits, trying ' + tag)
                     cands += run_set(centre_variant, tag, False,
-                                     seed_override=seed_pts + shift * normals)
+                                     seed_override=seed_pts + shift * local_normals)
                 best = pick(cands, True)
                 if best is None and args.time_budget and time.time() - t0 > args.time_budget:
                     budget_hit = True
