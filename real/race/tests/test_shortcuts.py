@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """The robot-screen shortcuts in sc.sh: names, what they run, and the day order."""
+import os
 import re
 import shlex
 import subprocess
+import tempfile
 from pathlib import Path
 import unittest
 
@@ -10,8 +12,10 @@ REPO = Path(__file__).resolve().parents[3]
 SC = REPO / 'sc.sh'
 TEXT = SC.read_text()
 RUNBOOK = (REPO / 'RUNBOOK.md').read_text()
-SHORTCUTS = ('bu', 'ct', 'dc', 'mc', 'mp', 'pt', 'rc', 'ep', 'er', 'rv', 'wf',
-             'wn', 'sc')
+SHORTCUTS = ('sp', 'rr', 'bu', 'ct', 'dc', 'mc', 'mp', 'pt', 'rc', 'ep', 'er', 'rv',
+             'wf', 'wn', 'sc')
+HOST_SH = (REPO / 'real/race/tools/exam_host.sh').read_text()
+DRIVE_SH = (REPO / 'real/race/tools/exam_drive.sh').read_text()
 SHADOWED = ('dc', 'mc')
 
 
@@ -84,6 +88,7 @@ class WhatTheyRun(unittest.TestCase):
 
     def test_the_launch_shortcuts_use_the_shipped_launch_files(self):
         self.assertIn('real/diag/dds_check.py --seconds', body_of('dc'))
+        self.assertIn('--map-server', body_of('dc'))
         self.assertIn('real/launch/mapping.launch.py', body_of('mp'))
         self.assertIn('path_only:=true', body_of('pt'))
         self.assertIn('real/launch/race.launch.py', body_of('rc'))
@@ -128,6 +133,235 @@ class WhatTheyRun(unittest.TestCase):
                 self.assertNotIn(banned, body)
 
 
+class TwoCommands(unittest.TestCase):
+    def test_setup_pulls_the_image_for_the_board_and_falls_back_to_a_build(self):
+        body = body_of('sp')
+        self.assertIn('git pull --ff-only', body)
+        self.assertIn('limo_sc_docker pull', body)
+        self.assertIn('limo_sc_docker build', body)
+        self.assertIn('limo_sc_dockerfile', body)
+        self.assertIn('mc "$1"', body)
+        for line in body.splitlines():
+            if line.strip().startswith(('echo', 'printf')):
+                continue
+            for cmd in ('git pull', 'limo_sc_docker pull', 'limo_sc_docker build'):
+                if cmd in line:
+                    self.assertIn('timeout ', line, line)
+
+    def test_each_model_has_its_own_image_and_dockerfile(self):
+        res = bash('source %s && for m in PRO LIMO1; do '
+                   'LIMO_MODEL=$m limo_sc_image; LIMO_MODEL=$m limo_sc_dockerfile; done' % SC)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        out = res.stdout
+        self.assertIn('wj7777/limo_race:pro-humble', out)
+        self.assertIn('wj7777/limo_race:limo1-humble', out)
+        self.assertIn('docker/Dockerfile.pro', out)
+        self.assertIn('docker/Dockerfile.limo1', out)
+
+    def test_the_drive_command_is_one_script_and_takes_the_map_name(self):
+        body = body_of('rr')
+        self.assertIn('real/race/tools/exam_host.sh', body)
+        self.assertIn('"${1:-track}"', body)
+
+    def test_the_host_script_turns_the_wifi_off_and_clears_what_is_left(self):
+        self.assertIn('nmcli radio wifi off', HOST_SH)
+        self.assertIn('disabled', HOST_SH)
+        self.assertIn('rm -f "$EXAM_CONTAINER"', HOST_SH)
+        self.assertIn('/dev/shm/fastrtps_*', HOST_SH)
+        for pattern in ('real/launch/bringup.launch.py', 'race_node_real.py', 'limo_base',
+                        'ydlidar_ros2_driver_node', 'ekf_node'):
+            self.assertIn(pattern, HOST_SH)
+        self.assertIn('kill -INT "$pid"', HOST_SH)
+        self.assertIn('trap cleanup EXIT INT TERM', HOST_SH)
+
+    def test_the_bringup_sits_where_each_model_needs_it(self):
+        pro = HOST_SH[HOST_SH.index('if [ "$EXAM_MODEL" = PRO ]; then'):]
+        self.assertIn('setsid env', pro)
+        self.assertIn('real/launch/bringup.launch.py', pro)
+        self.assertIn('ROS_LOCALHOST_ONLY=1', pro)
+        self.assertIn('--bringup', HOST_SH)
+        self.assertIn('ros2 launch real/launch/bringup.launch.py', DRIVE_SH)
+        self.assertIn('EXAM_RUN+=(--user', HOST_SH)
+
+    def test_the_drive_script_waits_then_checks_both_the_topics_and_the_service(self):
+        self.assertIn('dds_check.py --seconds 5', DRIVE_SH)
+        self.assertIn('--map-server "$DRIVE_MAP_YAML"', DRIVE_SH)
+        self.assertIn('map_server/get_state', DRIVE_SH)
+        self.assertIn('precompute_real.py --map-name exam --rviz-start', DRIVE_SH)
+        self.assertIn('race.launch.py map_name:="$DRIVE_MAP"', DRIVE_SH)
+        self.assertIn('trap cleanup EXIT INT TERM', DRIVE_SH)
+
+    def test_the_path_is_only_computed_when_the_exam_map_has_none(self):
+        self.assertIn('[ "$DRIVE_MAP" = exam ] && [ ! -f '
+                      '"$DRIVE_REPO/real/race/maps/exam/global_path.npz" ]', DRIVE_SH)
+
+    def test_every_command_in_both_scripts_has_a_timeout(self):
+        for name, text in (('exam_host.sh', HOST_SH), ('exam_drive.sh', DRIVE_SH)):
+            for line in text.splitlines():
+                for cmd in ('python3 real/', 'nmcli radio', 'docker '):
+                    if cmd in line and 'timeout' not in line and 'EXAM_RUN' not in line \
+                            and not line.strip().startswith(('#', 'printf', 'say', 'die')) \
+                            and 'docker "${EXAM_RUN' not in line \
+                            and 'sudo docker "${EXAM_RUN' not in line:
+                        self.fail('%s: no timeout on %r' % (name, line.strip()))
+
+    def test_a_failure_names_the_stage_in_one_line(self):
+        for text in (HOST_SH, DRIVE_SH):
+            self.assertIn("rr 실패: [%s] %s", text)
+        res = bash('cd %s && LIMO_MODEL= timeout 30 bash real/race/tools/exam_host.sh exam'
+                   % REPO)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn('rr 실패: [기종]', res.stderr)
+        res = bash('cd %s && LIMO_MODEL=PRO timeout 30 bash real/race/tools/exam_host.sh nope'
+                   % REPO)
+        self.assertIn('rr 실패: [맵이름]', res.stderr)
+        res = bash('cd %s && timeout 30 bash real/race/tools/exam_drive.sh --bogus' % REPO)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn('rr 실패: [init] 모르는 옵션', res.stderr)
+
+    def test_neither_script_touches_the_speed_or_the_gates(self):
+        for text in (HOST_SH, DRIVE_SH):
+            for banned in ('speed_cap', 'cov_xy_max', 'match_max', 'reverse',
+                           'manual-mode-confirmed', '--force'):
+                self.assertNotIn(banned, text)
+
+
+class HostScriptDryRun(unittest.TestCase):
+    STUBS = {
+        'docker': '#!/usr/bin/env bash\nprintf "%s\\n" "$@" >> "$CALLS/docker"\nexit 0\n',
+        'sudo': '#!/usr/bin/env bash\nexec "$@"\n',
+        'pgrep': '#!/usr/bin/env bash\nexit 1\n',
+        'ros2': '#!/usr/bin/env bash\nprintf "%s\\n" "$@" >> "$CALLS/ros2"\nexec sleep 30\n',
+        'rviz2': '#!/usr/bin/env bash\nprintf "%s\\n" "$@" >> "$CALLS/rviz2"\nexec sleep 30\n',
+        'nmcli': ('#!/usr/bin/env bash\n'
+                  'if [ "$3" = off ]; then echo disabled > "$CALLS/wifi"; exit 0; fi\n'
+                  'cat "$CALLS/wifi" 2>/dev/null || echo enabled\n'),
+    }
+
+    def run_host(self, model, map_name='exam'):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        stubs, calls, logs = root / 'bin', root / 'calls', root / 'logs'
+        for d in (stubs, calls, logs):
+            d.mkdir()
+        for name, body in self.STUBS.items():
+            (stubs / name).write_text(body)
+            (stubs / name).chmod(0o755)
+        ws = root / 'wego_ws' / 'install'
+        ws.mkdir(parents=True)
+        (ws / 'setup.bash').write_text('')
+        env = dict(os.environ, HOME=str(root), PATH='%s:%s' % (stubs, os.environ['PATH']),
+                   CALLS=str(calls), DISPLAY=':0', LIMO_MODEL=model,
+                   LIMO_DRIVER_WS=str(root / 'wego_ws'), LIMO_EXAM_LOGS=str(logs / 'run'))
+        res = subprocess.run(['bash', str(REPO / 'real/race/tools/exam_host.sh'), map_name],
+                             cwd=str(REPO), env=env, capture_output=True, text=True, timeout=120)
+        docker = (calls / 'docker').read_text() if (calls / 'docker').exists() else ''
+        return res, docker, calls
+
+    def test_the_pro_run_keeps_the_bringup_on_the_host_and_the_drive_in_the_container(self):
+        res, docker, calls = self.run_host('PRO')
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual((calls / 'wifi').read_text().strip(), 'disabled')
+        self.assertIn('bringup.launch.py', (calls / 'ros2').read_text())
+        self.assertIn('real.rviz', (calls / 'rviz2').read_text())
+        lines = docker.splitlines()
+        self.assertIn('wj7777/limo_race:pro-humble', lines)
+        for needle in ('--network', 'host', '--ipc', '--privileged', '--user',
+                       '--model', 'PRO', '--map', 'exam'):
+            self.assertIn(needle, lines, needle)
+        self.assertNotIn('--bringup', lines)
+        self.assertIn('rm', lines)
+        self.assertIn('== rr [와이파이] 와이파이 disabled', res.stdout)
+
+    def test_the_limo1_run_puts_the_bringup_and_rviz_inside_the_same_container(self):
+        res, docker, calls = self.run_host('LIMO1')
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertFalse((calls / 'ros2').exists(), 'LIMO1 must not launch bringup on the host')
+        self.assertFalse((calls / 'rviz2').exists(), 'LIMO1 RViz belongs in the container')
+        lines = docker.splitlines()
+        self.assertIn('wj7777/limo_race:limo1-humble', lines)
+        self.assertIn('--bringup', lines)
+        self.assertIn('--rviz', lines)
+        self.assertNotIn('--user', lines)
+        drive = [l for l in lines if l.endswith('exam_drive.sh')]
+        self.assertEqual(len(drive), 1, lines)
+
+    def test_the_mapped_track_skips_the_exam_only_steps(self):
+        res, docker, calls = self.run_host('PRO', 'track')
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertFalse((calls / 'rviz2').exists())
+        self.assertIn('track', docker.splitlines())
+
+
+class DriveScriptDryRun(unittest.TestCase):
+    PY_STUB = ('#!/usr/bin/env bash\n'
+               'printf "%s\\n" "$@" >> "$CALLS/python3"\n'
+               'case "$*" in\n'
+               '  *dds_check*) echo "PASS: /scan, /tf, /odometry/filtered";;\n'
+               '  *precompute_real*) echo "  PASS  -  length 10.0 m";;\n'
+               '  *) exec /usr/bin/python3 "$@";;\n'
+               'esac\n')
+    ROS_STUB = ('#!/usr/bin/env bash\n'
+                'printf "%s\\n" "$@" >> "$CALLS/ros2"\n'
+                'case "$*" in *race.launch.py*) exit 0;; esac\n'
+                'exec sleep 30\n')
+
+    def run_drive(self, args, py_stub=None):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        stubs, calls, logs = root / 'bin', root / 'calls', root / 'logs'
+        for d in (stubs, calls, logs):
+            d.mkdir()
+        (stubs / 'python3').write_text(py_stub or self.PY_STUB)
+        (stubs / 'ros2').write_text(self.ROS_STUB)
+        for name in ('python3', 'ros2'):
+            (stubs / name).chmod(0o755)
+        ws = root / 'Documents' / 'limo_basic_ws' / 'install'
+        ws.mkdir(parents=True)
+        (ws / 'setup.bash').write_text('')
+        env = dict(os.environ, HOME=str(root), PATH='%s:%s' % (stubs, os.environ['PATH']),
+                   CALLS=str(calls), LIMO_MODEL='LIMO1',
+                   LIMO_DRIVER_WS=str(root / 'Documents' / 'limo_basic_ws'))
+        cmd = ['bash', str(REPO / 'real/race/tools/exam_drive.sh'),
+               '--logs', str(logs / 'run'), '--wait', '20'] + args
+        res = subprocess.run(cmd, cwd=str(REPO), env=env, capture_output=True, text=True,
+                             timeout=180)
+        return res, calls
+
+    def test_the_order_is_bringup_then_topics_then_the_service_then_driving(self):
+        res, calls = self.run_drive(['--map', 'sim_track', '--bringup'])
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        ros2 = (calls / 'ros2').read_text()
+        self.assertLess(ros2.index('bringup.launch.py'), ros2.index('race.launch.py'))
+        self.assertIn('map_name:=sim_track', ros2)
+        python3 = (calls / 'python3').read_text()
+        self.assertIn('--map-server', python3)
+        self.assertLess(python3.index('--seconds'), python3.index('--map-server'))
+        self.assertNotIn('precompute_real.py', python3)
+        for stage in ('[bringup]', '[토픽대기]', '[통신점검]', '[주행]'):
+            self.assertIn(stage, res.stdout, stage)
+
+    def test_a_missing_exam_map_stops_before_driving_with_one_line(self):
+        res, calls = self.run_drive(['--map', 'exam'])
+        self.assertEqual(res.returncode, 1)
+        self.assertIn('rr 실패: [통신점검]', res.stderr)
+        self.assertIn('sp <받은맵폴더>', res.stderr)
+        self.assertNotIn('race.launch.py', (calls / 'ros2').read_text()
+                         if (calls / 'ros2').exists() else '')
+
+    def test_topics_that_never_arrive_stop_at_the_wait_stage(self):
+        stub = ('#!/usr/bin/env bash\n'
+                'printf "%s\\n" "$@" >> "$CALLS/python3"\n'
+                'echo "/scan                MISSING  count=0"\n'
+                'echo "FAIL: /scan"\n'
+                'exit 1\n')
+        res, _ = self.run_drive(['--map', 'sim_track', '--wait', '5'], py_stub=stub)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn('rr 실패: [토픽대기]', res.stderr)
+
+
 class DayOrder(unittest.TestCase):
     def section(self):
         return RUNBOOK[RUNBOOK.index('## 0. 시험 당일 순서'):RUNBOOK.index('## 1. ')]
@@ -142,29 +376,41 @@ class DayOrder(unittest.TestCase):
         self.assertTrue(found, 'the day order is missing %r' % needle)
         return after + 1 + found.start()
 
-    def test_the_day_order_is_written_with_the_shortcuts(self):
+    def test_the_day_order_is_two_commands(self):
         self.assertIn('source ~/Documents/limo-roboracer-final/sc.sh', self.section())
         at = -1
-        for needle in ('git clone', 'docker pull', 'map.yaml', 'wf', 'bu', 'ct', 'dc',
-                       'ep', 'er'):
+        for needle in ('git clone', 'sp', 'rr'):
             nxt = self.at(needle, at)
             self.assertGreater(nxt, at, 'out of order: %r' % needle)
             at = nxt
 
-    def test_the_wifi_goes_off_after_the_download_and_before_driving(self):
-        self.assertLess(self.at('docker pull'), self.at('wf'))
-        self.assertLess(self.at('wf'), self.at('dc'))
-        self.assertLess(self.at('wf'), self.at('er'))
+    def test_the_wifi_goes_off_inside_the_drive_command(self):
+        self.assertLess(self.at('sp'), self.at('rr'))
+        wifi_on = self.steps()[:self.at('rr')]
+        self.assertIn('와이파이 켠 상태', wifi_on)
+        drive = self.steps()[self.at('rr'):]
+        self.assertIn('와이파이 끄기', drive)
+
+    def test_both_models_are_written_side_by_side(self):
+        body = self.section()
+        for needle in ('PRO', 'LIMO1', 'pro-humble', 'limo1-humble',
+                       '호스트 백그라운드', '같은 컨테이너'):
+            self.assertIn(needle, body)
+
+    def test_the_fallback_transport_is_only_a_fallback(self):
+        body = self.section()
+        self.assertIn('3-A', body)
+        self.assertIn('폴백', body)
 
     def test_the_rules_stay_in_the_section(self):
         body = self.section()
         for needle in ('go', '리모컨 비상정지', 'clear', '0.14 m'):
             self.assertTrue(needle in body, 'the day order is missing %r' % needle)
 
-    def test_every_terminal_sources_the_shortcuts(self):
+    def test_every_command_terminal_sources_the_shortcuts(self):
         body = self.section()
-        self.assertGreaterEqual(body.count('source ~/Documents/limo-roboracer-final/sc.sh'), 4)
-        for step in ('### 0-2.', '### 0-3.', '### 0-4.'):
+        self.assertGreaterEqual(body.count('source ~/Documents/limo-roboracer-final/sc.sh'), 3)
+        for step in ('### 0-1.', '### 0-2.'):
             part = body[body.index(step):]
             part = part[:part.index('###', 4)] if '###' in part[4:] else part
             self.assertIn('sc.sh', part, 'step %s does not source sc.sh' % step)

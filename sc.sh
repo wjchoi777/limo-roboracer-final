@@ -3,7 +3,9 @@ case "$LIMO_SC_REPO" in
   "$HOME"/*) LIMO_SC_HOME="$HOME" ;;
   *) LIMO_SC_HOME="$(cd "$LIMO_SC_REPO/../.." && pwd)" ;;
 esac
-LIMO_SC_IMAGE="${LIMO_SC_IMAGE:-wj7777/limo_race:real-v3.6}"
+LIMO_SC_IMAGE_PRO="${LIMO_SC_IMAGE_PRO:-wj7777/limo_race:pro-humble}"
+LIMO_SC_IMAGE_LIMO1="${LIMO_SC_IMAGE_LIMO1:-wj7777/limo_race:limo1-humble}"
+LIMO_SC_FALLBACK_IMAGE="${LIMO_SC_FALLBACK_IMAGE:-wj7777/limo_race:real-v3.6}"
 LIMO_SC_TA_IMAGE="${LIMO_SC_TA_IMAGE:-yspark98/limo1_humble:latest}"
 LIMO_SC_DDS="$LIMO_SC_REPO/real/config/dds"
 
@@ -21,6 +23,26 @@ limo_sc_model() {
     *Nano*) echo LIMO1 ;;
     *) echo PRO ;;
   esac
+}
+
+limo_sc_image() {
+  if [ -n "${LIMO_SC_IMAGE:-}" ]; then
+    echo "$LIMO_SC_IMAGE"
+    return
+  fi
+  if [ "$(limo_sc_model)" = LIMO1 ]; then
+    echo "$LIMO_SC_IMAGE_LIMO1"
+  else
+    echo "$LIMO_SC_IMAGE_PRO"
+  fi
+}
+
+limo_sc_dockerfile() {
+  if [ "$(limo_sc_model)" = LIMO1 ]; then
+    echo "$LIMO_SC_REPO/docker/Dockerfile.limo1"
+  else
+    echo "$LIMO_SC_REPO/docker/Dockerfile.pro"
+  fi
 }
 
 limo_sc_driver_ws() {
@@ -73,12 +95,56 @@ ct() {
     -e "CYCLONEDDS_URI=file://$LIMO_SC_DDS/cyclonedds_lo.xml" \
     -e "FASTRTPS_DEFAULT_PROFILES_FILE=$LIMO_SC_DDS/fastdds_lo.xml" \
     -e "LIMO_MODEL=$(limo_sc_model)" \
-    -v "$LIMO_SC_HOME:$LIMO_SC_HOME" -w "$LIMO_SC_REPO" "$LIMO_SC_IMAGE" \
+    -v "$LIMO_SC_HOME:$LIMO_SC_HOME" -w "$LIMO_SC_REPO" "$LIMO_SC_FALLBACK_IMAGE" \
     bash --rcfile "$LIMO_SC_REPO/sc.sh" -i
 }
 
 dc() {
-  ( cd "$LIMO_SC_REPO" && python3 real/diag/dds_check.py --seconds "${1:-10}" )
+  ( cd "$LIMO_SC_REPO"
+    local map
+    for map in exam track; do
+      if [ -f "real/race/maps/$map/map.yaml" ]; then
+        python3 real/diag/dds_check.py --seconds "${1:-10}" \
+          --map-server "real/race/maps/$map/map.yaml"
+        return
+      fi
+    done
+    python3 real/diag/dds_check.py --seconds "${1:-10}" )
+}
+
+sp() {
+  ( set -o pipefail
+    cd "$LIMO_SC_REPO" || return 1
+    local model image file rc=0
+    model="$(limo_sc_model)"
+    image="$(limo_sc_image)"
+    file="$(limo_sc_dockerfile)"
+    echo "== sp [기종] $model, 이미지 $image"
+    echo '== sp [git] git pull --ff-only'
+    timeout 300 git pull --ff-only || echo '   sp 경고: git pull 이 안 됐다 — 지금 체크아웃 그대로 간다'
+    echo '== sp [이미지] docker pull'
+    if ! timeout 2700 limo_sc_docker pull "$image"; then
+      echo "   sp: pull 실패 — $file 로 빌드한다"
+      timeout 3600 limo_sc_docker build -t "$image" -f "$file" "$LIMO_SC_REPO/docker" || {
+        echo "sp 실패: [이미지] pull 과 빌드가 모두 실패했다 ($image)" >&2
+        return 1
+      }
+    fi
+    if [ $# -ge 1 ]; then
+      echo "== sp [맵] $1 -> real/race/maps/exam"
+      mc "$1" || { echo 'sp 실패: [맵] 맵 설치가 안 됐다 — 위 줄의 이유를 본다' >&2; return 1; }
+    else
+      echo '== sp [맵] 맵 폴더를 안 줬다 — 받으면 sp <맵폴더> 를 다시 실행한다'
+    fi
+    limo_sc_docker image inspect "$image" >/dev/null 2>&1 || rc=1
+    [ "$rc" = 0 ] || { echo "sp 실패: [이미지] 로컬에 $image 가 없다" >&2; return 1; }
+    echo "== sp 완료. 다음: 와이파이를 끄고 rr${1:+ exam}"
+    return 0 )
+}
+
+rr() {
+  ( cd "$LIMO_SC_REPO" || return 1
+    bash real/race/tools/exam_host.sh "${1:-track}" )
 }
 
 mp() {
@@ -138,9 +204,11 @@ limo_sc_wifi() {
 
 sc() {
   cat <<'HELP'
+sp [맵폴더]  와이파이 켠 상태 1회: git pull + 기종 이미지 pull/빌드 + 맵 설치
+rr [exam]    와이파이 끄고 터미널 하나: 정리 -> bringup -> 통신 점검 -> 주행
 bu  호스트 bringup (리모컨 끈 상태)
 ct  limo_race 컨테이너 (로봇 내부 통신, 안에서 자동 source)
-dc  통신 확인 10초 (/scan /tf /odometry/filtered)
+dc  통신 확인 10초 (/scan /tf /odometry/filtered + map_server/get_state)
 mc  받은 맵 폴더를 maps/exam/map.yaml + map.pgm 으로 복사
 mp  매핑        pt  경로만 다시 계산        rc  주행 (track)
 ep  시험 맵 경로 (--rviz-start)            er  시험 맵 주행 (map_name:=exam)
