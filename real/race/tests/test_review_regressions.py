@@ -627,20 +627,22 @@ elif a[0] == 'inspect':
     if f == '{{.Image}}': print('sha256:old')
     elif f == '{{.Config.Image}}': print(os.getenv('TEST_IMAGE_NAME','wj7777/limo_race:latest'))
     elif '.Config.Env' in f:
-        print('LIMO_MODEL=PRO\\nROS_DOMAIN_ID=0\\nRMW_IMPLEMENTATION=' + os.getenv('TEST_RMW', 'rmw_fastrtps_cpp') + '\\nROS_LOCALHOST_ONLY=0')
+        print('LIMO_MODEL=PRO\\nROS_DOMAIN_ID=0\\nRMW_IMPLEMENTATION=' + os.getenv('TEST_RMW', 'rmw_fastrtps_cpp') + '\\nROS_LOCALHOST_ONLY=0\\nCYCLONEDDS_URI=' + os.getenv('TEST_CYCLONEDDS_URI', 'file://' + os.environ['TEST_DDS_DIR'] + '/cyclonedds_lo.xml') + '\\nFASTRTPS_DEFAULT_PROFILES_FILE=' + os.environ['TEST_DDS_DIR'] + '/fastdds_lo.xml')
     else: print(os.getenv('TEST_MOUNT', '/tmp/review-workspace'))
 elif a[:2] == ['image', 'inspect']: print(os.getenv('TEST_IMAGE', 'sha256:old'))
 elif a[0] == 'exec': print('EXECUTED')
 else: raise SystemExit('unexpected Docker operation')
 """)
             fake.chmod(0o755)
+            dds_dir = str(repo / 'real/config/dds')
             env = dict(os.environ, PATH=d + ':' + os.environ['PATH'],
                        WORKDIR_HOST='/tmp/review-workspace', IMAGE='wj7777/limo_race:latest',
                        NAME='limo_race', ROS_DOMAIN_ID='0', RMW_IMPLEMENTATION='rmw_fastrtps_cpp',
-                       ROS_LOCALHOST_ONLY='0')
+                       ROS_LOCALHOST_ONLY='0', TEST_DDS_DIR=dds_dir)
             for changes, want in (({}, 0), ({'TEST_IMAGE_NAME':'another:alias'},0), ({'TEST_IMAGE': 'sha256:new'}, 3),
                                   ({'TEST_MOUNT': ''}, 3),
-                                  ({'TEST_RMW': 'rmw_cyclonedds_cpp'}, 3)):
+                                  ({'TEST_RMW': 'rmw_cyclonedds_cpp'}, 3),
+                                  ({'TEST_CYCLONEDDS_URI': 'file:///tmp/other.xml'}, 3)):
                 result = subprocess.run(['bash', str(repo / 'docker/run_robot.sh'), '--model', 'PRO'],
                                         env=dict(env, **changes), capture_output=True,
                                         text=True, timeout=5)

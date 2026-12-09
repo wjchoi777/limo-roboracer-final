@@ -23,8 +23,10 @@ The default is PRO for every robot: bringup stays outside this container and we
 only share topics. Pass --model LIMO1 only when bringup must run inside this
 container; it then maps /dev/ttyTHS1, /dev/ttyUSB0 and /dev/bus/usb.
 PRO (Jetson Orin Nano): bringup is expected on the host, so this container only
-shares topics - it inherits the host ROS_DOMAIN_ID / RMW_IMPLEMENTATION over
-host networking and maps no serial device.
+shares topics - it keeps the host ROS_DOMAIN_ID over host networking and maps no
+serial device. Both DDS profiles in real/config/dds are passed in, so discovery
+and data stay on 127.0.0.1 whatever the Wi-Fi does; override RMW_IMPLEMENTATION,
+CYCLONEDDS_URI or FASTRTPS_DEFAULT_PROFILES_FILE to change that.
 USAGE
 }
 
@@ -58,7 +60,15 @@ RAW_MODEL="$( [ -r /proc/device-tree/model ] && tr -d '\0' < /proc/device-tree/m
 
 echo "model=$MODEL hostname=$(hostname) device-tree=\"$RAW_MODEL\" image=$IMAGE container=$NAME"
 
-OVERLAY_FUNCTIONS_ONLY=1 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../real/race/tools/overlay.sh"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DDS_DIR="$HERE/../real/config/dds"
+[ -d "$DDS_DIR" ] && DDS_DIR="$(cd "$DDS_DIR" && pwd)"
+WANT_RMW="${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
+WANT_LOCALHOST_ONLY="${ROS_LOCALHOST_ONLY:-0}"
+WANT_CYCLONEDDS_URI="${CYCLONEDDS_URI:-file://$DDS_DIR/cyclonedds_lo.xml}"
+WANT_FASTDDS_PROFILES="${FASTRTPS_DEFAULT_PROFILES_FILE:-$DDS_DIR/fastdds_lo.xml}"
+
+OVERLAY_FUNCTIONS_ONLY=1 source "$HERE/../real/race/tools/overlay.sh"
 DRIVER_WS="$(limo_driver_ws "$WORKDIR_HOST")" || DRIVER_WS=""
 if [ -n "$DRIVER_WS" ]; then
   echo "driver workspace: $DRIVER_WS (sourced in the container with: source real/race/tools/overlay.sh)"
@@ -95,13 +105,14 @@ if docker ps -a --format '{{.Names}}' | grep -qx "$NAME"; then
   if [ "$CUR_DOMAIN" != "$WANT_DOMAIN" ]; then
     MISMATCH="$MISMATCH\n  ROS_DOMAIN_ID: running '$CUR_DOMAIN' but asked for '$WANT_DOMAIN'"
   fi
-  for KEY in RMW_IMPLEMENTATION ROS_LOCALHOST_ONLY; do
+  for KEY in RMW_IMPLEMENTATION ROS_LOCALHOST_ONLY CYCLONEDDS_URI FASTRTPS_DEFAULT_PROFILES_FILE; do
     CUR_VALUE="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$NAME" | sed -n "s/^${KEY}=//p" | head -1)"
-    if [ "$KEY" = "RMW_IMPLEMENTATION" ]; then
-      WANT_VALUE="${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}"
-    else
-      WANT_VALUE="${ROS_LOCALHOST_ONLY:-0}"
-    fi
+    case "$KEY" in
+      RMW_IMPLEMENTATION) WANT_VALUE="$WANT_RMW" ;;
+      ROS_LOCALHOST_ONLY) WANT_VALUE="$WANT_LOCALHOST_ONLY" ;;
+      CYCLONEDDS_URI) WANT_VALUE="$WANT_CYCLONEDDS_URI" ;;
+      *) WANT_VALUE="$WANT_FASTDDS_PROFILES" ;;
+    esac
     if [ "$CUR_VALUE" != "$WANT_VALUE" ]; then
       MISMATCH="$MISMATCH\n  $KEY: running '$CUR_VALUE' but asked for '$WANT_VALUE'"
     fi
@@ -138,8 +149,10 @@ ARGS=(
   -v /etc/localtime:/etc/localtime:ro
   -w "$WORKDIR_CONT"
   -e "ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0}"
-  -e "RMW_IMPLEMENTATION=${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}"
-  -e "ROS_LOCALHOST_ONLY=${ROS_LOCALHOST_ONLY:-0}"
+  -e "RMW_IMPLEMENTATION=$WANT_RMW"
+  -e "ROS_LOCALHOST_ONLY=$WANT_LOCALHOST_ONLY"
+  -e "CYCLONEDDS_URI=$WANT_CYCLONEDDS_URI"
+  -e "FASTRTPS_DEFAULT_PROFILES_FILE=$WANT_FASTDDS_PROFILES"
   -e "LIMO_MODEL=$MODEL"
   -e "LIMO_DOCUMENTS=$WORKDIR_CONT"
   -e "LIMO_DRIVER_WS=$DRIVER_WS"
