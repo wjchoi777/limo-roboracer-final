@@ -352,6 +352,7 @@ class MapSessionTests(unittest.TestCase):
         result = self.build_official((radius > 1.875) & (radius < 2.125))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('clearance', result.stdout)
+        self.assertIn('Driving requires PASS.', result.stdout)
         self.assertEqual(ms.read(self.directory)['verdict'], 'WARN')
         with self.assertRaises(RuntimeError):
             ms.require_ready(self.directory)

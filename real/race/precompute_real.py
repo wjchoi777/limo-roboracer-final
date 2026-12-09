@@ -560,7 +560,10 @@ def main(argv=None, *, maps_dir=None):
         print('  PASS  -  length %.2f m, max |kappa| %.2f, body clearance %.3f m, est lap %.1f s'
               % (sc['length'], sc['maxk'], sc['minclr'], est))
     else:
-        print('  WARN  -  saved anyway so the run is not blocked, but check these:')
+        if generation is not None:
+            print('  WARN  -  candidate saved for diagnostics. Driving requires PASS.')
+        else:
+            print('  WARN  -  candidate saved for diagnostics.')
         for w in warnings:
             print('           ' + w)
     print(bar)
