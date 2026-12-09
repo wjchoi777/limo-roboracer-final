@@ -137,8 +137,8 @@ class TwoCommands(unittest.TestCase):
     def test_setup_pulls_the_image_for_the_board_and_falls_back_to_a_build(self):
         body = body_of('sp')
         self.assertIn('git pull --ff-only', body)
-        self.assertIn('limo_sc_docker pull', body)
-        self.assertIn('limo_sc_docker build', body)
+        self.assertIn('pull "$image"', body)
+        self.assertIn('build -t "$image"', body)
         self.assertIn('limo_sc_dockerfile', body)
         self.assertIn('mc "$1"', body)
         for line in body.splitlines():
@@ -147,6 +147,9 @@ class TwoCommands(unittest.TestCase):
             for cmd in ('git pull', 'limo_sc_docker pull', 'limo_sc_docker build'):
                 if cmd in line:
                     self.assertIn('timeout ', line, line)
+        for cmd in ('pull "$image"', 'build -t "$image"'):
+            line = [l for l in body.splitlines() if cmd in l][0]
+            self.assertIn('limo_sc_docker_t ', line)
 
     def test_each_model_has_its_own_image_and_dockerfile(self):
         res = bash('source %s && for m in PRO LIMO1; do '
@@ -178,7 +181,8 @@ class TwoCommands(unittest.TestCase):
         pro = HOST_SH[HOST_SH.index('if [ "$EXAM_MODEL" = PRO ]; then'):]
         self.assertIn('setsid env', pro)
         self.assertIn('real/launch/bringup.launch.py', pro)
-        self.assertIn('ROS_LOCALHOST_ONLY=1', pro)
+        self.assertIn('ROS_LOCALHOST_ONLY="${ROS_LOCALHOST_ONLY:-1}"', pro)
+        self.assertIn('RMW_IMPLEMENTATION:-rmw_fastrtps_cpp', pro)
         self.assertIn('--bringup', HOST_SH)
         self.assertIn('ros2 launch real/launch/bringup.launch.py', DRIVE_SH)
         self.assertIn('EXAM_RUN+=(--user', HOST_SH)
@@ -218,6 +222,14 @@ class TwoCommands(unittest.TestCase):
         res = bash('cd %s && timeout 30 bash real/race/tools/exam_drive.sh --bogus' % REPO)
         self.assertEqual(res.returncode, 1)
         self.assertIn('rr 실패: [init] 모르는 옵션', res.stderr)
+
+    def test_the_fallback_transport_is_one_env_var_away(self):
+        for needle in ('ROS_LOCALHOST_ONLY:-1', 'RMW_IMPLEMENTATION:-rmw_fastrtps_cpp',
+                       'CYCLONEDDS_URI', 'FASTRTPS_DEFAULT_PROFILES_FILE'):
+            self.assertIn(needle, HOST_SH, needle)
+        block = RUNBOOK[RUNBOOK.index('### 3-A.'):RUNBOOK.index('## 4.')]
+        self.assertIn('rr exam', block)
+        self.assertIn('RMW_IMPLEMENTATION=rmw_cyclonedds_cpp', block)
 
     def test_neither_script_touches_the_speed_or_the_gates(self):
         for text in (HOST_SH, DRIVE_SH):
@@ -360,6 +372,45 @@ class DriveScriptDryRun(unittest.TestCase):
         res, _ = self.run_drive(['--map', 'sim_track', '--wait', '5'], py_stub=stub)
         self.assertEqual(res.returncode, 1)
         self.assertIn('rr 실패: [토픽대기]', res.stderr)
+
+
+class SetupCommandRun(unittest.TestCase):
+    def run_sp(self, pull_ok=True):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        stubs, calls = root / 'bin', root / 'calls'
+        stubs.mkdir()
+        calls.mkdir()
+        (stubs / 'docker').write_text(
+            '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$CALLS/docker"\n'
+            'case "$1" in pull) exit %d;; esac\nexit 0\n' % (0 if pull_ok else 1))
+        (stubs / 'git').write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "$CALLS/git"\n')
+        (stubs / 'sudo').write_text('#!/usr/bin/env bash\nexec "$@"\n')
+        for name in ('docker', 'git', 'sudo'):
+            (stubs / name).chmod(0o755)
+        env = dict(os.environ, PATH='%s:%s' % (stubs, os.environ['PATH']),
+                   CALLS=str(calls), LIMO_MODEL='LIMO1')
+        res = subprocess.run(['bash', '-c', 'source "$1" && sp', '_', str(SC)],
+                             env=env, capture_output=True, text=True, timeout=120)
+        return res, (calls / 'docker').read_text(), (calls / 'git').read_text()
+
+    def test_a_working_pull_needs_no_build(self):
+        res, docker, git = self.run_sp()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn('pull --ff-only', git)
+        self.assertIn('pull wj7777/limo_race:limo1-humble', docker)
+        self.assertNotIn('limo_sc_docker', res.stderr)
+        self.assertNotIn('build', docker)
+        self.assertIn('sp 완료', res.stdout)
+        self.assertIn('맵 폴더를 안 줬다', res.stdout)
+
+    def test_a_failed_pull_builds_the_image_for_this_model(self):
+        res, docker, _ = self.run_sp(pull_ok=False)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn('docker/Dockerfile.limo1', docker)
+        self.assertIn('build -t wj7777/limo_race:limo1-humble', docker)
+        self.assertIn('sp 완료', res.stdout)
 
 
 class DayOrder(unittest.TestCase):

@@ -263,6 +263,16 @@ sudo docker run -it --rm --name limo_race --network host --privileged \
   -v "$HOME:$HOME" -w "$HOME/Documents/limo-roboracer-final" wj7777/limo_race:real-v3.6 bash
 ```
 
+`rr` 로 이 폴백을 쓸 때는 같은 창에서 전송만 바꿔 한 줄로 실행한다. `rr` 이 호스트 bringup과
+컨테이너에 같은 값을 넣는다.
+
+```bash
+RMW_IMPLEMENTATION=rmw_cyclonedds_cpp ROS_LOCALHOST_ONLY=0 \
+CYCLONEDDS_URI=file://$HOME/Documents/limo-roboracer-final/real/config/dds/cyclonedds_lo.xml \
+FASTRTPS_DEFAULT_PROFILES_FILE=$HOME/Documents/limo-roboracer-final/real/config/dds/fastdds_lo.xml \
+rr exam
+```
+
 `--ipc host`도 `ROS_LOCALHOST_ONLY=1`도 쓰지 않는다. 대신 `real/config/dds/cyclonedds_lo.xml`이
 인터페이스를 `127.0.0.1`로 고정하고 멀티캐스트를 끄고 `Peer 127.0.0.1` 유니캐스트로
 호스트 FastDDS(`.bashrc`의 `ROS_LOCALHOST_ONLY=1`)를 찾는다. 와이파이를 뽑아도 경로가 같다.

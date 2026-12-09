@@ -77,6 +77,16 @@ limo_sc_docker() {
   fi
 }
 
+limo_sc_docker_t() {
+  local seconds="$1"
+  shift
+  if [ "$(id -u)" = "0" ]; then
+    timeout "$seconds" docker "$@"
+  else
+    timeout "$seconds" sudo docker "$@"
+  fi
+}
+
 bu() {
   if [ "$(limo_sc_model)" = "LIMO1" ]; then
     limo_sc_docker run -it --rm --network host --privileged \
@@ -123,9 +133,9 @@ sp() {
     echo '== sp [git] git pull --ff-only'
     timeout 300 git pull --ff-only || echo '   sp 경고: git pull 이 안 됐다 — 지금 체크아웃 그대로 간다'
     echo '== sp [이미지] docker pull'
-    if ! timeout 2700 limo_sc_docker pull "$image"; then
+    if ! limo_sc_docker_t 2700 pull "$image"; then
       echo "   sp: pull 실패 — $file 로 빌드한다"
-      timeout 3600 limo_sc_docker build -t "$image" -f "$file" "$LIMO_SC_REPO/docker" || {
+      limo_sc_docker_t 3600 build -t "$image" -f "$file" "$LIMO_SC_REPO/docker" || {
         echo "sp 실패: [이미지] pull 과 빌드가 모두 실패했다 ($image)" >&2
         return 1
       }
@@ -136,7 +146,7 @@ sp() {
     else
       echo '== sp [맵] 맵 폴더를 안 줬다 — 받으면 sp <맵폴더> 를 다시 실행한다'
     fi
-    limo_sc_docker image inspect "$image" >/dev/null 2>&1 || rc=1
+    limo_sc_docker_t 60 image inspect "$image" >/dev/null 2>&1 || rc=1
     [ "$rc" = 0 ] || { echo "sp 실패: [이미지] 로컬에 $image 가 없다" >&2; return 1; }
     echo "== sp 완료. 다음: 와이파이를 끄고 rr${1:+ exam}"
     return 0 )

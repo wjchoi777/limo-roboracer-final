@@ -179,7 +179,10 @@ if [ "$EXAM_MODEL" = PRO ]; then
     || die "드라이버 워크스페이스를 못 찾았다 (wego_ws/install/setup.bash). LIMO_DRIVER_WS=<경로> 를 주고 다시 rr"
   setsid env -u ROS_DISTRO -u AMENT_PREFIX_PATH \
     LIMO_MODEL=PRO LIMO_DRIVER_WS="$EXAM_DRIVER_WS" \
-    ROS_LOCALHOST_ONLY=1 RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}" \
+    ROS_LOCALHOST_ONLY="${ROS_LOCALHOST_ONLY:-1}" \
+    RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}" \
+    CYCLONEDDS_URI="${CYCLONEDDS_URI:-}" \
+    FASTRTPS_DEFAULT_PROFILES_FILE="${FASTRTPS_DEFAULT_PROFILES_FILE:-}" \
     bash -c 'source "$LIMO_DRIVER_WS/install/setup.bash" && exec ros2 launch "$1" ' \
       _ "$EXAM_REPO/real/launch/bringup.launch.py" > "$EXAM_BRINGUP_LOG" 2>&1 &
   EXAM_BRINGUP_PID=$!
@@ -190,8 +193,11 @@ if [ "$EXAM_MODEL" = PRO ]; then
   if [ "$EXAM_MAP" = exam ] && [ ! -f "$EXAM_REPO/real/race/maps/exam/global_path.npz" ]; then
     EXAM_STAGE=RViz
     if command -v rviz2 >/dev/null 2>&1 && [ -n "${DISPLAY:-}" ]; then
-      setsid env LIMO_DRIVER_WS="$EXAM_DRIVER_WS" ROS_LOCALHOST_ONLY=1 \
+      setsid env LIMO_DRIVER_WS="$EXAM_DRIVER_WS" \
+        ROS_LOCALHOST_ONLY="${ROS_LOCALHOST_ONLY:-1}" \
         RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}" \
+        CYCLONEDDS_URI="${CYCLONEDDS_URI:-}" \
+        FASTRTPS_DEFAULT_PROFILES_FILE="${FASTRTPS_DEFAULT_PROFILES_FILE:-}" \
         bash -c 'source "$LIMO_DRIVER_WS/install/setup.bash" && exec rviz2 -d "$1"' \
           _ "$EXAM_REPO/real/launch/real.rviz" > "$EXAM_LOGS/rviz.log" 2>&1 &
       EXAM_RVIZ_PID=$!
@@ -214,8 +220,11 @@ EXAM_RUN=(run --rm --pull=never "${EXAM_TTY[@]}" --name "$EXAM_CONTAINER"
           --network host --ipc host --privileged
           -v "$HOME:$HOME" -v /tmp/.X11-unix:/tmp/.X11-unix -w "$EXAM_REPO"
           -e "HOME=$HOME" -e "ROS_LOG_DIR=$HOME/.ros/log" -e "DISPLAY=${DISPLAY:-:0}"
-          -e "ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0}" -e ROS_LOCALHOST_ONLY=1
+          -e "ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0}"
+          -e "ROS_LOCALHOST_ONLY=${ROS_LOCALHOST_ONLY:-1}"
           -e "RMW_IMPLEMENTATION=${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}"
+          -e "CYCLONEDDS_URI=${CYCLONEDDS_URI:-}"
+          -e "FASTRTPS_DEFAULT_PROFILES_FILE=${FASTRTPS_DEFAULT_PROFILES_FILE:-}"
           -e "LIMO_MODEL=$EXAM_MODEL")
 if [ "$EXAM_MODEL" = PRO ]; then
   EXAM_RUN+=(--user "$(id -u):$(id -g)")
