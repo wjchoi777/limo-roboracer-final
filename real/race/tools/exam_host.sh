@@ -111,10 +111,11 @@ say "$EXAM_MODEL, 보드 \"$(board_string)\", 맵 $EXAM_MAP"
 
 EXAM_STAGE=와이파이
 if command -v nmcli >/dev/null 2>&1; then
-  if [ "$(timeout 20 nmcli radio wifi 2>/dev/null)" = enabled ]; then
-    timeout 30 nmcli radio wifi off >/dev/null 2>&1 || timeout 30 sudo nmcli radio wifi off >/dev/null 2>&1 || true
+  if [ "$(LC_ALL=C timeout 20 nmcli radio wifi 2>/dev/null)" != disabled ]; then
+    LC_ALL=C timeout 30 nmcli radio wifi off >/dev/null 2>&1 \
+      || LC_ALL=C timeout 30 sudo nmcli radio wifi off >/dev/null 2>&1 || true
   fi
-  EXAM_WIFI="$(timeout 20 nmcli radio wifi 2>/dev/null)"
+  EXAM_WIFI="$(LC_ALL=C timeout 20 nmcli radio wifi 2>/dev/null)"
   [ "$EXAM_WIFI" = disabled ] || die "와이파이를 끄지 못했다 (지금 $EXAM_WIFI). 화면 오른쪽 위 네트워크 메뉴에서 끈 뒤 다시 rr"
   say '와이파이 disabled'
 else

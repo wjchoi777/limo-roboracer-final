@@ -168,6 +168,9 @@ class TwoCommands(unittest.TestCase):
 
     def test_the_host_script_turns_the_wifi_off_and_clears_what_is_left(self):
         self.assertIn('nmcli radio wifi off', HOST_SH)
+        for line in HOST_SH.splitlines():
+            if 'nmcli radio wifi' in line:
+                self.assertIn('LC_ALL=C', line, 'a translated nmcli answer would be misread')
         self.assertIn('disabled', HOST_SH)
         self.assertIn('rm -f "$EXAM_CONTAINER"', HOST_SH)
         self.assertIn('/dev/shm/fastrtps_*', HOST_SH)
