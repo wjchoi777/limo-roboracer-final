@@ -987,6 +987,15 @@ class RaceNodeReal(Node):
     def on_estop(self, msg):
         self.set_estop(msg.data, '/race/estop')
 
+    def remote_estop_if_needed(self, quality):
+        if 'remote_control_on' not in quality or self.estop:
+            return False
+        self.rc_estop_events += 1
+        self.set_estop(True, source='리모컨')
+        self.log('리모컨 비상정지 %d회: control_mode=%s. 리모컨을 끄고 clear 다음 go'
+                 % (self.rc_estop_events, getattr(self.status, 'control_mode', None)))
+        return True
+
     def remote_blocked(self):
         if self.session.sim or self.manual_mode or self.status is None:
             return None
@@ -2192,12 +2201,7 @@ class RaceNodeReal(Node):
         if not math.isfinite(self.v_meas):
             quality.append('odom_nonfinite')
         if quality:
-            if 'remote_control_on' in quality and not self.estop:
-                self.rc_estop_events += 1
-                self.set_estop(True, source='리모컨')
-                self.log('리모컨 비상정지 %d회: control_mode=%s. 리모컨을 끄고 clear 다음 go'
-                         % (self.rc_estop_events,
-                            getattr(self.status, 'control_mode', None)))
+            self.remote_estop_if_needed(quality)
             if quality != getattr(self, '_last_quality_stop', None):
                 self.log('holding, input quality: %s; covariance=%r, odom_age=%r'
                          % (','.join(quality),cov,None if self.last_odom_t is None

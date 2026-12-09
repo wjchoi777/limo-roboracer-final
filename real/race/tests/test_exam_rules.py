@@ -12,7 +12,9 @@ RACE = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(RACE), str(RACE.parent / 'diag')]
 import race_node_real as rn
 
-CFG = yaml.safe_load((RACE.parent / 'config/robot.yaml').read_text())
+CONFIGS = {'PRO': yaml.safe_load((RACE.parent / 'config/robot.yaml').read_text()),
+           'LIMO1': yaml.safe_load((RACE.parent / 'config/default_LIMO1.yaml').read_text())}
+CFG = CONFIGS['PRO']
 
 
 def status(control_mode=1, motion_mode=1, battery=12.0, error=0):
@@ -36,16 +38,17 @@ class RemoteEstopIssue(unittest.TestCase):
 
 class Fake:
     remote_blocked = rn.RaceNodeReal.remote_blocked
+    remote_estop_if_needed = rn.RaceNodeReal.remote_estop_if_needed
     restart_pose_fix = rn.RaceNodeReal.restart_pose_fix
     request_go = rn.RaceNodeReal.request_go
     set_estop = rn.RaceNodeReal.set_estop
     handle_keys = rn.RaceNodeReal.handle_keys
 
     def __init__(self, fix=((1., 2., 0.1), 'refine', 0.05), control_mode=1,
-                 initialized=True, sim=False):
+                 initialized=True, sim=False, cfg=None):
         import threading
         self.out_lock = threading.RLock()
-        self.cfg = CFG
+        self.cfg = CFG if cfg is None else cfg
         self.session = types.SimpleNamespace(sim=sim)
         self.manual_mode = False
         self.status = status(control_mode=control_mode)
@@ -199,6 +202,73 @@ class KeyboardStart(unittest.TestCase):
         n.keys = ['go']
         n.handle_keys()
         self.assertFalse(n.started)
+
+
+class BothModels(unittest.TestCase):
+    def test_the_two_configs_agree_on_what_the_driver_bytes_mean(self):
+        pro, one = CONFIGS['PRO']['limo_status'], CONFIGS['LIMO1']['limo_status']
+        self.assertEqual(pro['command_control_mode'], one['command_control_mode'])
+        self.assertEqual(pro['ackermann_motion_mode'], one['ackermann_motion_mode'])
+        self.assertEqual(pro['command_control_mode'], 1)
+
+    def test_only_go_starts_either_car(self):
+        for model, cfg in CONFIGS.items():
+            for key in ('', ' ', 'x', 'enter', 'GO', 'y', '1', 'start!'):
+                n = Fake(cfg=cfg)
+                n.keys = [key]
+                n.handle_keys()
+                self.assertFalse(n.started, '%s: key %r started the car' % (model, key))
+            n = Fake(cfg=cfg)
+            n.keys = ['go']
+            n.handle_keys()
+            self.assertTrue(n.started, '%s: go did not start' % model)
+
+    def test_the_remote_stops_either_car_mid_drive_with_the_same_line(self):
+        for model, cfg in CONFIGS.items():
+            n = Fake(cfg=cfg, control_mode=3)
+            n.started = True
+            quality = rn.vehicle_status_issues(status(control_mode=3), 100.0, 100.0, cfg)
+            self.assertIn('remote_control_on', quality, model)
+            self.assertTrue(n.remote_estop_if_needed(quality), model)
+            self.assertTrue(n.estop, model)
+            self.assertFalse(n.started, model)
+            self.assertEqual(n.sent, (0.0, 0.0), model)
+            self.assertEqual(n.rc_estop_events, 1, model)
+            self.assertTrue(any('리모컨 비상정지' in m for m in n.logs), model)
+            self.assertFalse(n.remote_estop_if_needed(quality), model)
+            self.assertEqual(n.rc_estop_events, 1, model)
+
+    def test_turning_the_remote_off_then_clear_and_go_restarts_either_car(self):
+        for model, cfg in CONFIGS.items():
+            n = Fake(cfg=cfg, control_mode=3)
+            n.started = True
+            n.remote_estop_if_needed(rn.vehicle_status_issues(
+                status(control_mode=3), 100.0, 100.0, cfg))
+            self.assertFalse(n.request_go('keyboard'), model)
+            n.status = status(control_mode=1)
+            n.set_estop(False, source='keyboard')
+            self.assertEqual(n.restart_fix, 'pending', model)
+            self.assertTrue(n.request_go('keyboard'), model)
+            self.assertEqual(n.seeded, [(1., 2., 0.1)], model)
+            self.assertTrue(n.started, model)
+
+    def test_a_heading_change_that_cannot_be_matched_refuses_on_either_car(self):
+        for model, cfg in CONFIGS.items():
+            n = Fake(cfg=cfg,
+                     fix=(None, 'scan matches the map at 0.330 m, over the 0.140 m limit', 0.33))
+            n.restart_fix = 'pending'
+            self.assertFalse(n.request_go('keyboard'), model)
+            self.assertEqual(n.seeded, [], model)
+            self.assertEqual(len([m for m in n.logs if '출발 거부' in m]), 1, model)
+
+    def test_the_match_limit_and_the_fix_bounds_are_the_same_on_both(self):
+        for key, want in (('match_max_m', 0.14),):
+            self.assertEqual(float(CONFIGS['PRO']['race']['selfcheck'][key]), want)
+            self.assertEqual(float(CONFIGS['LIMO1']['race']['selfcheck'][key]), want)
+        for model, cfg in CONFIGS.items():
+            restart = cfg['race']['localization']['reseed']
+            self.assertEqual(float(restart['max_fix_m']), 0.25, model)
+            self.assertEqual(float(restart['max_fix_rad']), 0.20, model)
 
 
 class ExamDayRules(unittest.TestCase):
