@@ -201,5 +201,42 @@ class KeyboardStart(unittest.TestCase):
         self.assertFalse(n.started)
 
 
+class ExamDayRunbook(unittest.TestCase):
+    text = (RACE.parents[1] / 'RUNBOOK.md').read_text()
+
+    def section(self):
+        return self.text[self.text.index('## 0. 시험 당일 순서'):self.text.index('## 1. ')]
+
+    def test_the_day_order_is_in_one_section(self):
+        body = self.section()
+        order = ['git clone', 'docker pull', 'maps/exam', '와이파이 끄기',
+                 'bringup.launch.py', 'docker run', 'dds_check.py',
+                 'precompute_real.py --map-name exam --rviz-start',
+                 'race.launch.py map_name:=exam']
+        at = -1
+        for needle in order:
+            found = body.find(needle, at + 1)
+            self.assertGreater(found, at, 'out of order or missing: %r' % needle)
+            at = found
+
+    def test_the_container_step_is_the_loopback_command(self):
+        body = self.section()
+        command = [line for line in body.splitlines() if 'docker run' in line][0]
+        self.assertIn('wj7777/limo_race:real-v3.6', command)
+        self.assertIn('CYCLONEDDS_URI=file://', command)
+        self.assertNotIn('--ipc host', command)
+
+    def test_the_check_runs_with_the_wifi_already_off(self):
+        body = self.section()
+        self.assertLess(body.index('와이파이 끄기'), body.index('dds_check.py'))
+        self.assertIn('와이파이가 꺼진 상태에서 통신을 먼저 확인한다', body)
+
+    def test_the_three_exam_rules_are_stated(self):
+        body = self.section()
+        for needle in ('go` 를 치고 Enter', '리모컨 비상정지', 'clear` → `go',
+                       '0.14 m 이하', 'map.yaml'):
+            self.assertTrue(needle in body, 'the day order is missing %r' % needle)
+
+
 if __name__ == '__main__':
     unittest.main()

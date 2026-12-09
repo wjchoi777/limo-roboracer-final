@@ -14,6 +14,85 @@
 PRO에서는 로봇 호스트에서 bringup을, 로봇의 Docker에서 매핑·주행을 실행한다.
 코드는 `~/Documents`에 두고, 의존성 설치는 컨테이너 안에서만 한다.
 
+## 0. 시험 당일 순서 (최소 명령)
+
+규정: 출발은 키보드 `go` + Enter, 비상정지는 조이스틱(리모컨), 충돌 예상 시 비상정지 후 사람이
+헤딩만 바꾼다. 코드·이미지를 받은 뒤 와이파이를 끄고 주행한다. 장애물 2개, 맵은 제공된다.
+
+### 0-1. 와이파이 켠 상태 (노트북 SSH 또는 로봇 화면)
+
+```bash
+cd ~/Documents && git clone --depth 1 https://github.com/wjchoi777/limo-roboracer-final.git
+```
+
+```bash
+sudo docker pull wj7777/limo_race:real-v3.6
+```
+
+제공된 맵을 `real/race/maps/exam/`에 넣는다. **YAML 파일 이름은 `map.yaml`** 로 바꾸고
+`image:` 가 같은 폴더의 PGM 이름을 가리키게 한다(자세히는 4-1 절).
+
+```bash
+mkdir -p ~/Documents/limo-roboracer-final/real/race/maps/exam && cp <받은맵>.yaml ~/Documents/limo-roboracer-final/real/race/maps/exam/map.yaml && cp <받은맵>.pgm ~/Documents/limo-roboracer-final/real/race/maps/exam/
+```
+
+### 0-2. 와이파이 끄기
+
+여기서 노트북 연결을 끊고 **로봇 화면만** 쓴다. 아래 1~4 단계는 전부 로봇 화면이다.
+
+### 0-3. 로봇 화면, 터미널 1 — bringup (리모컨 끈 상태)
+
+```bash
+source ~/wego_ws/install/setup.bash && ros2 launch ~/Documents/limo-roboracer-final/real/launch/bringup.launch.py
+```
+
+### 0-4. 로봇 화면, 창 2 — 컨테이너 (로봇 내부 통신, 3-A)
+
+```bash
+sudo docker run -it --rm --name limo_race --network host --privileged -e RMW_IMPLEMENTATION=rmw_cyclonedds_cpp -e ROS_LOCALHOST_ONLY=0 -e CYCLONEDDS_URI=file://$HOME/Documents/limo-roboracer-final/real/config/dds/cyclonedds_lo.xml -e FASTRTPS_DEFAULT_PROFILES_FILE=$HOME/Documents/limo-roboracer-final/real/config/dds/fastdds_lo.xml -v "$HOME:$HOME" -w "$HOME/Documents/limo-roboracer-final" wj7777/limo_race:real-v3.6 bash
+```
+
+```bash
+source /opt/ros/humble/setup.bash && source "$HOME/wego_ws/install/setup.bash"
+```
+
+**와이파이가 꺼진 상태에서 통신을 먼저 확인한다.** 세 토픽이 전부 `OK` 여야 다음으로 간다.
+
+```bash
+python3 real/diag/dds_check.py --seconds 10
+```
+
+`MISSING` 이면 3-A 절 복구를 본다.
+
+### 0-5. 창 2 — 제공 맵으로 경로 (RViz로 출발점 지정)
+
+```bash
+python3 real/race/precompute_real.py --map-name exam --rviz-start
+```
+
+로봇 화면 창 3에서 RViz를 띄우고 **2D Pose Estimate** 로 실제 출발 표시를 찍어 진행 방향으로 드래그한다.
+
+```bash
+source ~/wego_ws/install/setup.bash && ROS_LOCALHOST_ONLY=1 rviz2 -d ~/Documents/limo-roboracer-final/real/launch/real.rviz
+```
+
+창 2에 `PASS` 가 뜨면 다음으로 간다. 거부되면 4-1 절을 본다.
+
+### 0-6. 창 2 — 주행
+
+```bash
+ros2 launch real/launch/race.launch.py map_name:=exam
+```
+
+`출발 준비 완료` 가 뜬 뒤 **창 2에 `go` 를 치고 Enter**. 그 전에는 어떤 키로도 출발하지 않는다.
+
+- **리모컨을 켜면** 차는 즉시 멈추고 `리모컨 비상정지` 가 찍힌다. 리모컨을 끄면 같은 bringup 에서
+  `control_mode` 가 1 로 돌아오고, 그 뒤 `clear` → `go` 로 재출발한다(bringup 재시작 불필요).
+- **헤딩만 바꾼 뒤 재출발**: 차를 통로 가운데 진행 방향으로 놓고 `clear` → `go`. `go` 가
+  정지 자세를 지도와 한 번 맞추고(지도 일치 0.14 m 이하, 보정량 상한 그대로) 통과하면 바로 출발한다.
+  실패하면 `출발 거부` 한 줄이 찍히므로 차를 다시 놓고 `go` 를 다시 친다. RViz는 필요 없다.
+- 종료는 Ctrl+C 한 번.
+
 ## 1. 새 차량 준비 · 처음 한 번
 
 ```bash
