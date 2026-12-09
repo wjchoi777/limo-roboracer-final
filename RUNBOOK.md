@@ -19,7 +19,25 @@ PRO에서는 로봇 호스트에서 bringup을, 로봇의 Docker에서 매핑·�
 규정: 출발은 키보드 `go` + Enter, 비상정지는 조이스틱(리모컨), 충돌 예상 시 비상정지 후 사람이
 헤딩만 바꾼다. 코드·이미지를 받은 뒤 와이파이를 끄고 주행한다. 장애물 2개, 맵은 제공된다.
 
-### 0-1. 와이파이 켠 상태 (노트북 SSH 또는 로봇 화면)
+로봇 화면의 **터미널마다 아래 한 줄**을 먼저 치면 단축어가 생긴다. 호스트 `.bashrc`는 건드리지 않는다.
+
+```bash
+source ~/Documents/limo-roboracer-final/sc.sh
+```
+
+| 단축어 | 하는 일 |
+| --- | --- |
+| `bu` | 호스트 bringup (리모컨 끈 상태, 드라이버 ws 자동 source) |
+| `ct` | 기존 `limo_race` 를 지우고 로봇 내부 통신(3-A) 컨테이너 실행, 안에서 ROS·단축어 자동 source |
+| `dc` | 통신 확인 10초 (`/scan`, `/tf`, `/odometry/filtered`) |
+| `mp` / `pt` / `rc` | 매핑 / 경로만 다시 계산 / 주행(`track`) |
+| `ep` / `er` | 시험 맵 경로(`--rviz-start`) / 시험 맵 주행(`map_name:=exam`) |
+| `wf` / `wn` | 와이파이 끄기 / 켜기 (호스트 전용) |
+| `sc` | 단축어 목록 다시 보기 |
+
+단축어 `dc` 는 계산기 `dc` 를 가린다. 그 터미널에서 계산기가 필요하면 `/usr/bin/dc` 로 부른다.
+
+### 0-1. 와이파이 켠 상태
 
 ```bash
 cd ~/Documents && git clone --depth 1 https://github.com/wjchoi777/limo-roboracer-final.git
@@ -29,69 +47,64 @@ cd ~/Documents && git clone --depth 1 https://github.com/wjchoi777/limo-roborace
 sudo docker pull wj7777/limo_race:real-v3.6
 ```
 
-제공된 맵을 `real/race/maps/exam/`에 넣는다. **YAML 파일 이름은 `map.yaml`** 로 바꾸고
-`image:` 가 같은 폴더의 PGM 이름을 가리키게 한다(자세히는 4-1 절).
+제공된 맵을 넣는다. **YAML 이름은 `map.yaml`**, `image:` 는 같은 폴더의 PGM 이름이어야 한다(4-1 절).
 
 ```bash
 mkdir -p ~/Documents/limo-roboracer-final/real/race/maps/exam && cp <받은맵>.yaml ~/Documents/limo-roboracer-final/real/race/maps/exam/map.yaml && cp <받은맵>.pgm ~/Documents/limo-roboracer-final/real/race/maps/exam/
 ```
 
-### 0-2. 와이파이 끄기
-
-여기서 노트북 연결을 끊고 **로봇 화면만** 쓴다. 아래 1~4 단계는 전부 로봇 화면이다.
-
-### 0-3. 로봇 화면, 터미널 1 — bringup (리모컨 끈 상태)
+### 0-2. 로봇 화면, 터미널 1 — 와이파이 끄고 bringup
 
 ```bash
-source ~/wego_ws/install/setup.bash && ros2 launch ~/Documents/limo-roboracer-final/real/launch/bringup.launch.py
+source ~/Documents/limo-roboracer-final/sc.sh && wf && bu
 ```
 
-### 0-4. 로봇 화면, 창 2 — 컨테이너 (로봇 내부 통신, 3-A)
+`wf` 가 `disabled` 를 찍은 뒤 bringup 이 올라온다. 이 터미널은 그대로 둔다.
+
+### 0-3. 로봇 화면, 터미널 2 — 컨테이너 · 경로 · 주행
 
 ```bash
-sudo docker run -it --rm --name limo_race --network host --privileged -e RMW_IMPLEMENTATION=rmw_cyclonedds_cpp -e ROS_LOCALHOST_ONLY=0 -e CYCLONEDDS_URI=file://$HOME/Documents/limo-roboracer-final/real/config/dds/cyclonedds_lo.xml -e FASTRTPS_DEFAULT_PROFILES_FILE=$HOME/Documents/limo-roboracer-final/real/config/dds/fastdds_lo.xml -v "$HOME:$HOME" -w "$HOME/Documents/limo-roboracer-final" wj7777/limo_race:real-v3.6 bash
+source ~/Documents/limo-roboracer-final/sc.sh && ct
 ```
+
+컨테이너 안에서는 ROS 와 단축어가 이미 되어 있다. 순서대로 치면 된다.
 
 ```bash
-source /opt/ros/humble/setup.bash && source "$HOME/wego_ws/install/setup.bash"
+dc
 ```
 
-**와이파이가 꺼진 상태에서 통신을 먼저 확인한다.** 세 토픽이 전부 `OK` 여야 다음으로 간다.
+세 토픽이 전부 `OK` 여야 다음으로 간다(`MISSING` 이면 3-A 절 복구).
 
 ```bash
-python3 real/diag/dds_check.py --seconds 10
+ep
 ```
 
-`MISSING` 이면 3-A 절 복구를 본다.
-
-### 0-5. 창 2 — 제공 맵으로 경로 (RViz로 출발점 지정)
+터미널 3의 RViz 에서 출발점을 찍으면 경로가 계산된다. `PASS` 를 확인한다(거부되면 4-1 절).
 
 ```bash
-python3 real/race/precompute_real.py --map-name exam --rviz-start
+er
 ```
 
-로봇 화면 창 3에서 RViz를 띄우고 **2D Pose Estimate** 로 실제 출발 표시를 찍어 진행 방향으로 드래그한다.
+`출발 준비 완료` 가 뜬 뒤 **이 터미널에 `go` 를 치고 Enter**. 그 전에는 어떤 키로도 출발하지 않는다.
+직접 매핑한 `track` 으로 달릴 때만 `mp` → `rc` 를 쓴다.
+
+### 0-4. 로봇 화면, 터미널 3 — RViz (출발점 지정·확인용)
 
 ```bash
-source ~/wego_ws/install/setup.bash && ROS_LOCALHOST_ONLY=1 rviz2 -d ~/Documents/limo-roboracer-final/real/launch/real.rviz
+source ~/Documents/limo-roboracer-final/sc.sh && rviz2 -d ~/Documents/limo-roboracer-final/real/launch/real.rviz
 ```
 
-창 2에 `PASS` 가 뜨면 다음으로 간다. 거부되면 4-1 절을 본다.
+**2D Pose Estimate** 로 실제 출발 표시를 찍고 주행 방향으로 드래그한다.
 
-### 0-6. 창 2 — 주행
-
-```bash
-ros2 launch real/launch/race.launch.py map_name:=exam
-```
-
-`출발 준비 완료` 가 뜬 뒤 **창 2에 `go` 를 치고 Enter**. 그 전에는 어떤 키로도 출발하지 않는다.
+### 0-5. 주행 중 규칙
 
 - **리모컨을 켜면** 차는 즉시 멈추고 `리모컨 비상정지` 가 찍힌다. 리모컨을 끄면 같은 bringup 에서
   `control_mode` 가 1 로 돌아오고, 그 뒤 `clear` → `go` 로 재출발한다(bringup 재시작 불필요).
-- **헤딩만 바꾼 뒤 재출발**: 차를 통로 가운데 진행 방향으로 놓고 `clear` → `go`. `go` 가
-  정지 자세를 지도와 한 번 맞추고(지도 일치 0.14 m 이하, 보정량 상한 그대로) 통과하면 바로 출발한다.
-  실패하면 `출발 거부` 한 줄이 찍히므로 차를 다시 놓고 `go` 를 다시 친다. RViz는 필요 없다.
-- 종료는 Ctrl+C 한 번.
+- **헤딩만 바꾼 뒤 재출발**: 차를 통로 가운데 진행 방향으로 놓고 `clear` → `go`. `go` 가 정지 자세를
+  지도와 한 번 맞추고(지도 일치 0.14 m 이하, 보정량 상한 그대로) 통과하면 바로 출발한다. 실패하면
+  `출발 거부` 한 줄이 찍히므로 차를 다시 놓고 `go` 를 다시 친다. RViz는 필요 없다.
+- 정지는 `stop`, 해제는 `clear`, 출발 표시 위에서의 위치 재설정은 `pose`, 종료는 Ctrl+C 한 번.
+- 시험이 끝나고 노트북으로 로그를 가져갈 때만 터미널 1에서 `wn` 으로 와이파이를 켠다.
 
 ## 1. 새 차량 준비 · 처음 한 번
 
@@ -397,7 +410,7 @@ scp -r agilex@로봇IP:~/Documents/limo-roboracer-final/logs ~/limo-logs
 - 이전 경로·변경된 맵이라는 출발 거부가 나오면 새 매핑을 정상 종료하고 PASS를 확인한다.
 - 위치추정이 오래 걸리면 차를 출발 표시와 방향에 맞추고 지도 일치가 0.14 m 이하인지 확인한다. 정지 상태에서 `pose`를 쓰거나 RViz의 **2D Pose Estimate**로 실제 자리와 방향을 찍는다.
 - `blocked`·`rejoin_blocked`가 반복되면 `stop`으로 정지시키고 Ctrl+C로 로그를 저장한다. `race_raw.csv`와 `race_node_real.json`에서 위치추정, 경로 검사 탈락, 계산 시간 초과를 구분한다.
-- `control_mode=3`이면 리모컨을 끄고 터미널 1의 bringup을 다시 띄운다.
+- `control_mode=3`이면 리모컨을 끈다. 같은 bringup 에서 1 로 돌아오고, 그 뒤 `clear` → `go` 다.
 - `limo_msgs`를 못 읽으면 우리 Docker 안에서 해당 기종의 드라이버 workspace source를 확인한다.
 - LIMO1 장치가 안 잡히면 PPT의 장치 옵션으로 조교 컨테이너를 다시 연다.
 - 와이파이 상태에 따라 토픽이 흔들리면 3-A 절로 바꾸고 `python3 real/diag/dds_check.py`로 판정한다.
