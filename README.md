@@ -1,6 +1,6 @@
 # limo-roboracer-final
 
-AgileX LIMO 실차 자율주행 스택 (ROS 2 Humble). 배포 브랜치는 `main`, 최신 태그는 `real-final-12`다.
+AgileX LIMO 실차 자율주행 스택 (ROS 2 Humble). 배포 브랜치는 `main`, 최신 태그는 `real-final-13`다.
 실제 라이다 수신·매핑 품질·실차 주행 검증은 현장에서 남아 있다.
 
 시험 당일은 로봇 화면과 무선 키보드만 쓰고 네 단어로 끝낸다 — `i` → `rr` → `go` → `bye`.
