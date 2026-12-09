@@ -19,6 +19,7 @@ import map_session as ms
 import limo_ops as lo
 import official_map
 import racelib as rl
+from tools.check_official_map import pose_from_drag
 
 
 def inputs(directory):
@@ -50,6 +51,21 @@ class MapSessionTests(unittest.TestCase):
         (self.directory / 'global_path.npz').write_bytes(b'old')
         with self.assertRaises(RuntimeError):
             ms.require_ready(self.directory)
+
+    def test_offline_drag_uses_map_origin_and_ros_heading(self):
+        free = np.zeros((12, 20), dtype=bool)
+        free[4, 6] = True
+        origin = (-1., 3., 0.)
+        np.testing.assert_allclose(
+            pose_from_drag([6.5, 4.5, 6.5, 1.5], free, .1, origin),
+            [-.35, 3.75, np.pi / 2])
+        np.testing.assert_allclose(
+            pose_from_drag([6.5, 4.5, 6.5, 7.5], free, .1, origin),
+            [-.35, 3.75, -np.pi / 2])
+        with self.assertRaises(ValueError):
+            pose_from_drag([7.5, 4.5, 7.5, 1.5], free, .1, origin)
+        with self.assertRaises(ValueError):
+            pose_from_drag([6.5, 4.5, 6.5, 4.5], free, .1, origin)
 
     def test_mapping_failure_preserves_old_artifacts_but_blocks_them(self):
         ready(self.directory)

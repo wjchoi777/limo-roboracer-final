@@ -167,11 +167,13 @@ YAML 파일 이름은 `map.yaml`로 하고 `image`에는 같은 폴더의 PGM �
 시험 맵을 미리 받았다면 NumPy와 PyYAML이 설치된 노트북에서 저장소 루트로 이동해 한 줄로 확인한다.
 
 ```bash
-python3 real/race/tools/check_official_map.py /path/to/exam-map X Y YAW
+python3 real/race/tools/check_official_map.py /path/to/exam-map
 ```
 
-`X Y`는 맵 좌표(m), `YAW`는 주행 방향(rad)이다. 로봇이나 ROS 없이 실차 PRO 설정으로 경로를
-계산하고, `PASS` 또는 거부 사유와 `logs/tmp/official-map-*/path.png` 경로를 출력한다.
+브라우저에서 맵의 실제 출발점부터 진행 방향으로 드래그한 뒤 **경로 검사**를 누른다.
+브라우저가 자동으로 열리지 않으면 터미널에 표시된 주소를 연다.
+로봇이나 ROS 없이 실차 PRO 설정으로 경로를 계산하고, 터미널에 `PASS` 또는 거부 사유와
+`logs/tmp/official-map-*/path.png` 경로를 출력한다.
 그림에서 녹색은 통과 경로, 붉은색은 검사에서 탈락한 후보, 파란 화살표는 출발 위치와 방향이다.
 경로 생성 전에 거부되면 맵에 출발점만 표시한다.
 

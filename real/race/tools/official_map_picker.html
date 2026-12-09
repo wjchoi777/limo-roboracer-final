@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LIMO PRO 출발 자세 선택</title>
+<style>
+  body { margin: 24px auto; padding: 0 16px; max-width: 1100px; font: 16px system-ui, sans-serif; }
+  h1 { font-size: 1.4rem; }
+  canvas { display: block; max-width: 100%; max-height: 75vh; touch-action: none; cursor: crosshair; }
+  button { margin-top: 12px; padding: 8px 16px; font: inherit; }
+</style>
+<main>
+  <h1>LIMO PRO 출발 자세</h1>
+  <p>실제 출발점에서 주행 방향으로 드래그하세요.</p>
+  <canvas aria-label="시험 트랙 맵" hidden></canvas>
+  <button disabled>경로 검사</button>
+  <p role="status"></p>
+</main>
+<script>
+  const canvas = document.querySelector('canvas');
+  const button = document.querySelector('button');
+  const status = document.querySelector('[role="status"]');
+  const context = canvas.getContext('2d');
+  const map = new Image();
+  let start, end, pointer;
+
+  function position(event) {
+    const rect = canvas.getBoundingClientRect();
+    return [
+      (event.clientX - rect.left) * canvas.width / rect.width,
+      (event.clientY - rect.top) * canvas.height / rect.height
+    ];
+  }
+
+  function redraw() {
+    context.drawImage(map, 0, 0);
+    if (!start || !end) return;
+    const angle = Math.atan2(end[1] - start[1], end[0] - start[0]);
+    const size = canvas.width / canvas.getBoundingClientRect().width;
+    context.strokeStyle = '#1f59c4';
+    context.lineWidth = 3 * size;
+    context.lineCap = 'round';
+    context.beginPath();
+    context.moveTo(...start);
+    context.lineTo(...end);
+    for (const offset of [-.55, .55]) {
+      context.moveTo(...end);
+      context.lineTo(end[0] - 12 * size * Math.cos(angle + offset),
+                     end[1] - 12 * size * Math.sin(angle + offset));
+    }
+    context.stroke();
+  }
+
+  map.onload = () => {
+    canvas.width = map.naturalWidth;
+    canvas.height = map.naturalHeight;
+    canvas.hidden = false;
+    redraw();
+  };
+  map.onerror = () => { status.textContent = '맵을 읽을 수 없습니다.'; };
+  map.src = '/map.png';
+
+  canvas.onpointerdown = event => {
+    if (pointer !== undefined || event.button !== 0) return;
+    pointer = event.pointerId;
+    canvas.setPointerCapture(pointer);
+    start = end = position(event);
+    status.textContent = '';
+    button.disabled = true;
+    redraw();
+  };
+  canvas.onpointermove = event => {
+    if (event.pointerId !== pointer) return;
+    end = position(event);
+    redraw();
+  };
+  canvas.onpointerup = event => {
+    if (event.pointerId !== pointer) return;
+    pointer = undefined;
+    end = position(event);
+    const size = canvas.width / canvas.getBoundingClientRect().width;
+    button.disabled = Math.hypot(end[0] - start[0], end[1] - start[1]) < 5 * size;
+    if (button.disabled) status.textContent = '출발점에서 진행 방향으로 드래그하세요.';
+    redraw();
+  };
+  canvas.onpointercancel = event => {
+    if (event.pointerId !== pointer) return;
+    start = end = pointer = undefined;
+    button.disabled = true;
+    redraw();
+  };
+
+  button.onclick = async () => {
+    button.disabled = true;
+    try {
+      const response = await fetch('/start', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify([...start, ...end])
+      });
+      status.textContent = await response.text();
+      if (response.ok) canvas.style.pointerEvents = 'none';
+    } catch {
+      status.textContent = '터미널에서 경로 검사 프로그램이 실행 중인지 확인하세요.';
+      button.disabled = false;
+    }
+  };
+</script>
