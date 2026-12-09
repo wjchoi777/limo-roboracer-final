@@ -8,6 +8,7 @@ LIMO_SC_IMAGE_LIMO1="${LIMO_SC_IMAGE_LIMO1:-wj7777/limo_race:limo1-humble}"
 LIMO_SC_FALLBACK_IMAGE="${LIMO_SC_FALLBACK_IMAGE:-wj7777/limo_race:real-v3.6}"
 LIMO_SC_TA_IMAGE="${LIMO_SC_TA_IMAGE:-yspark98/limo1_humble:latest}"
 LIMO_SC_DDS="$LIMO_SC_REPO/real/config/dds"
+LIMO_SC_MARK='# limo-roboracer-final sc.sh'
 
 limo_sc_model() {
   if [ -n "${LIMO_MODEL:-}" ]; then
@@ -125,7 +126,7 @@ dc() {
 sp() {
   ( set -o pipefail
     cd "$LIMO_SC_REPO" || return 1
-    local model image file rc=0
+    local model image file map rc=0
     model="$(limo_sc_model)"
     image="$(limo_sc_image)"
     file="$(limo_sc_dockerfile)"
@@ -141,20 +142,69 @@ sp() {
       }
     fi
     if [ $# -ge 1 ]; then
-      echo "== sp [맵] $1 -> real/race/maps/exam"
-      mc "$1" || { echo 'sp 실패: [맵] 맵 설치가 안 됐다 — 위 줄의 이유를 본다' >&2; return 1; }
+      map="$1"
     else
-      echo '== sp [맵] 맵 폴더를 안 줬다 — 받으면 sp <맵폴더> 를 다시 실행한다'
+      echo '== sp [맵] USB(/media) 와 ~/Downloads 에서 YAML + PGM 짝을 찾는다'
+      map="$(timeout 120 python3 real/race/tools/find_exam_map.py)" || {
+        echo 'sp 실패: [맵] 쓸 맵을 하나로 정하지 못했다 — 위 후보 중 하나를 sp <경로> 로 준다' >&2
+        return 1
+      }
+      echo "   찾았다: $map"
     fi
+    echo "== sp [맵] $map -> real/race/maps/exam"
+    mc "$map" || { echo 'sp 실패: [맵] 맵 설치가 안 됐다 — 위 줄의 이유를 본다' >&2; return 1; }
     limo_sc_docker_t 60 image inspect "$image" >/dev/null 2>&1 || rc=1
     [ "$rc" = 0 ] || { echo "sp 실패: [이미지] 로컬에 $image 가 없다" >&2; return 1; }
-    echo "== sp 완료. 다음: 와이파이를 끄고 rr${1:+ exam}"
+    echo '== sp 완료. 다음: rr'
     return 0 )
 }
 
 rr() {
   ( cd "$LIMO_SC_REPO" || return 1
-    bash real/race/tools/exam_host.sh "${1:-track}" )
+    bash real/race/tools/exam_host.sh "${1:-exam}" )
+}
+
+bye() {
+  ( cd "$HOME" || return 1
+    local rc=0
+    echo '== bye [컨테이너] limo_race 제거'
+    limo_sc_docker_t 120 rm -f limo_race >/dev/null 2>&1 || true
+    echo '== bye [.bashrc] 추가했던 한 줄 제거'
+    if [ -f "$HOME/.bashrc" ] && grep -Fq "$LIMO_SC_MARK" "$HOME/.bashrc"; then
+      timeout 60 python3 - "$HOME/.bashrc" "$LIMO_SC_MARK" <<'PYEOF'
+import sys
+path, mark = sys.argv[1], sys.argv[2]
+with open(path) as fh:
+    lines = fh.readlines()
+out, skip = [], 0
+for line in lines:
+    if skip:
+        skip = 0
+        if line.strip().startswith('source ') and 'sc.sh' in line:
+            continue
+    if line.strip() == mark:
+        skip = 1
+        while out and out[-1].strip() == '':
+            out.pop()
+        continue
+    out.append(line)
+with open(path, 'w') as fh:
+    fh.writelines(out)
+PYEOF
+      rc=$?
+      [ "$rc" = 0 ] || { echo 'bye 실패: [.bashrc] 한 줄을 지우지 못했다' >&2; return 1; }
+    else
+      echo '   그 줄이 없다'
+    fi
+    if [ ! -f "$LIMO_SC_REPO/real/race/race_node_real.py" ]; then
+      echo "bye 실패: [저장소] $LIMO_SC_REPO 가 이 저장소가 아니다 — 지우지 않았다" >&2
+      return 1
+    fi
+    echo "== bye [저장소] $LIMO_SC_REPO 삭제 (로그도 함께 사라진다)"
+    rm -rf "$LIMO_SC_REPO" 2>/dev/null || sudo rm -rf "$LIMO_SC_REPO" || {
+      echo 'bye 실패: [저장소] 폴더를 지우지 못했다' >&2; return 1; }
+    echo '== bye 완료. 이미지는 그대로 남겨 두었다'
+    return 0 )
 }
 
 mp() {
@@ -215,7 +265,9 @@ limo_sc_wifi() {
 sc() {
   cat <<'HELP'
 sp [맵폴더]  와이파이 켠 상태 1회: git pull + 기종 이미지 pull/빌드 + 맵 설치
-rr [exam]    와이파이 끄고 터미널 하나: 정리 -> bringup -> 통신 점검 -> 주행
+             (폴더를 안 주면 USB·Downloads 에서 YAML+PGM 짝을 찾는다)
+rr [맵이름]  터미널 하나: 정리 -> bringup -> 통신 점검 -> 주행 (기본 exam)
+bye          컨테이너 제거 + .bashrc 한 줄 제거 + 저장소 폴더 삭제 (이미지는 남긴다)
 bu  호스트 bringup (리모컨 끈 상태)
 ct  limo_race 컨테이너 (로봇 내부 통신, 안에서 자동 source)
 dc  통신 확인 10초 (/scan /tf /odometry/filtered + map_server/get_state)

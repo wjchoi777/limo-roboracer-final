@@ -1,15 +1,19 @@
 # limo-roboracer-final
 
-AgileX LIMO 실차 자율주행 스택 (ROS 2 Humble). 배포 브랜치는 `main`, 태그는 `real-final-6`다.
+AgileX LIMO 실차 자율주행 스택 (ROS 2 Humble). 배포 브랜치는 `main`, 최신 태그는 `real-final-12`다.
 실제 라이다 수신·매핑 품질·실차 주행 검증은 현장에서 남아 있다.
 
-로봇 화면에서 이미지 받기와 bringup을 실행하고, 같은 폰 핫스팟에 연결한 노트북 SSH에서
-우리 Docker·매핑·주행을 실행한다. 전체 명령은 [RUNBOOK.md](RUNBOOK.md)를 따른다.
-기종별 드라이버 워크스페이스는 컨테이너 안에서도 직접 source한다.
+시험 당일은 로봇 화면과 무선 키보드만 쓰고 네 단어로 끝낸다 — `i` → `rr` → `go` → `bye`.
+기종(PRO · LIMO1)은 명령이 보드에서 스스로 판별한다. 첫 줄은 이것이고, 나머지는
+[RUNBOOK.md](RUNBOOK.md) 0절을 따른다.
 
 ```bash
-cd ~/Documents && git clone --single-branch --branch main https://github.com/wjchoi777/limo-roboracer-final.git
+git clone --depth 1 https://github.com/wjchoi777/limo-roboracer-final ~/Documents/limo-roboracer-final && ~/Documents/limo-roboracer-final/i
 ```
+
+`i` 가 `~/.bashrc` 에 `source .../sc.sh` 한 줄을 넣고 `sp`(저장소 갱신 + 기종 이미지 + 맵 설치)를
+돌린다. 그 뒤 `rr` 한 단어가 정리·bringup·통신 점검·경로·주행까지 한 창에서 처리하고, 출발은
+그 창에 `go`, 정리는 `bye` 다. 기종별 드라이버 워크스페이스는 컨테이너 안에서도 직접 source한다.
 
 매핑은 `ros2 launch real/launch/mapping.launch.py`, 주행은
 `ros2 launch real/launch/race.launch.py`다. 기본 맵은 `track`, PRO 속도 상한은 1.0 m/s다.

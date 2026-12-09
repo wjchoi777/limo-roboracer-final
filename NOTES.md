@@ -1289,3 +1289,25 @@ EKF 는 조교 launch 와 같은 노드 이름 `ekf_filter_node_odom` + `params/
   스스로 닫고 주행으로 넘어간다.
 - **실측이 아니다.** Nano 에서 한 번이라도 돌리면 `race_node_real.json` 의 `scan_ms_max`·`plan_age_max`
   와 10초 상태 줄로 이 표를 바로 대체한다.
+
+### 20-6. 한 단어로 줄인 당일 절차 (2026-12-09 밤, 3차)
+
+`i` → `rr` → `go` → `bye`. 저장소 루트의 실행 파일 `i` 가 `~/.bashrc` 에
+`source ~/Documents/limo-roboracer-final/sc.sh` 한 줄을 마커 주석(`# limo-roboracer-final sc.sh`)과
+함께 **중복 없이** 넣고(이미 있으면 그대로 두고 한 줄만 찍는다) 바로 `sp` 를 돌린다. 저장소 밖을
+고치는 것은 이 한 줄뿐이고, `bye` 가 같은 마커로 지운다. 경로는 `$HOME` 을 `~` 로 바꿔 넣으므로
+공장 계정 이름이 파일에 남지 않는다(`test_real_final3` 규칙).
+
+- `sp` 인자 생략 → `real/race/tools/find_exam_map.py` 가 `/media/$USER/*` 와 `~/Downloads` 를
+  깊이 4까지 훑어 **YAML(`resolution`·`origin` 있는 것) + 같은 폴더 PGM** 짝을 찾는다. 하나면 설치,
+  0개·여러 개면 후보를 찍고 **멈춘다**(추측 금지). 인자를 주면 전과 같다.
+- `rr` 인자 생략 = `rr exam`. 직접 매핑한 맵은 `rr track`.
+- `bye` = `limo_race` 컨테이너 제거 + `.bashrc` 한 줄 제거 + 저장소 폴더 삭제(필요하면 `sudo`).
+  **이미지는 지우지 않는다.** 폴더에 `real/race/race_node_real.py` 가 없으면 거부한다.
+- 새 터미널은 바로 먹고, 이미 열린 터미널은 `source ~/.bashrc` 한 번. `i` 가 그 줄을 찍는다.
+- 샌드박스(가짜 HOME + 가짜 클론 + 스텁 docker/git)로 끝까지 돌린 검사가 `test_shortcuts` 에
+  6개 더 생겼다(56개): 한 줄이 두 번 들어가지 않는다 / `bash -i` 에서 `sp`·`rr`·`bye` 가 함수로
+  보인다 / Downloads 의 맵 한 개가 `maps/exam` 으로 설치된다 / 두 개면 후보를 찍고 멈춘다 /
+  `bye` 가 컨테이너·한 줄·클론만 지우고 이미지는 남긴다 / 클론이 아닌 폴더는 거부한다.
+- 주의: `sp` 가 실패로 끝나는 가장 흔한 경우는 맵을 아직 못 받은 것이다. 이미지까지는 이미 받아
+  뒀으므로 맵을 받은 뒤 `sp <경로>` 만 다시 치면 된다.

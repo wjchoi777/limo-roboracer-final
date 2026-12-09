@@ -14,60 +14,55 @@
 PRO에서는 로봇 호스트에서 bringup을, 로봇의 Docker에서 매핑·주행을 실행한다.
 코드는 `~/Documents`에 두고, 의존성 설치는 컨테이너 안에서만 한다.
 
-## 0. 시험 당일 순서 (명령 두 개)
+## 0. 시험 당일 순서 (네 단어)
 
 규정: 출발은 키보드 `go` + Enter, 비상정지는 조이스틱(리모컨), 충돌 예상 시 비상정지 후 사람이
 헤딩만 바꾼다. 코드·이미지를 받은 뒤 와이파이를 끄고 주행한다. 장애물 2개, 맵은 제공된다.
 주행 중에는 와이파이가 없어 노트북 SSH 가 불가능하므로 **로봇 화면과 무선 키보드로만** 조작한다.
 
-기종(PRO · LIMO1)은 두 명령이 보드에서 스스로 판별한다. 터미널마다 아래 한 줄을 먼저 치면
-단축어가 생긴다. 호스트 `.bashrc` 는 건드리지 않는다.
+기종(PRO · LIMO1)은 명령이 보드에서 스스로 판별한다. 네 단어가 전부다 — `i` → `rr` → `go` → `bye`.
+
+### 0-1. 첫 줄 — 설치와 맵 (와이파이 켠 상태, 한 번)
+
+맵이 든 USB 를 꽂고(또는 `~/Downloads` 에 받아 두고) 로봇 화면 터미널에 이 한 줄만 친다.
 
 ```bash
-source ~/Documents/limo-roboracer-final/sc.sh
+git clone --depth 1 https://github.com/wjchoi777/limo-roboracer-final ~/Documents/limo-roboracer-final && ~/Documents/limo-roboracer-final/i
 ```
 
-### 0-1. 와이파이 켠 상태 — 한 번
-
-처음 받는 차량이면 클론부터 한다.
+`i` 가 `~/.bashrc` 에 `source ~/Documents/limo-roboracer-final/sc.sh` 한 줄을 (마커 주석과 함께,
+중복 없이) 넣고 바로 `sp` 를 돌린다. `sp` 는 `git pull --ff-only` → 기종 이미지 `docker pull`
+(실패하면 그 기종 Dockerfile 로 빌드) → **맵 설치** 순서다. 맵은 `/media/$USER` 와 `~/Downloads`
+아래에서 **YAML + PGM 짝**을 찾아 하나면 `real/race/maps/exam/map.yaml` + `map.pgm` 으로 설치하고,
+0개거나 여러 개면 후보를 찍고 멈춘다(추측하지 않는다). 그때는 경로를 직접 준다.
 
 ```bash
-cd ~/Documents && git clone --depth 1 https://github.com/wjchoi777/limo-roboracer-final.git
+sp ~/Downloads/exam-map
 ```
-
-그 다음 한 줄이 당일 준비 전부다. 받은 YAML 과 PGM 을 같은 폴더에 두고 그 경로를 준다
-(YAML 이 여러 개면 쓸 YAML 파일의 경로를 준다).
-
-```bash
-source ~/Documents/limo-roboracer-final/sc.sh && sp <받은맵폴더>
-```
-
-`sp` 는 순서대로 `git pull --ff-only`, 기종에 맞는 이미지 `docker pull`(실패하면 그 기종의
-Dockerfile 로 빌드), 받은 맵을 `real/race/maps/exam/map.yaml` + `map.pgm` 으로 설치한다.
-마지막 줄이 `sp 완료` 면 된 것이다. 맵을 아직 못 받았으면 `sp` 만 먼저 돌리고, 맵을 받은 뒤
-`sp <맵폴더>` 를 다시 돌린다.
 
 | 기종 | 이미지 | 없을 때 빌드 |
 | --- | --- | --- |
 | PRO | `wj7777/limo_race:pro-humble` | `docker/Dockerfile.pro` |
 | LIMO1 | `wj7777/limo_race:limo1-humble` | `docker/Dockerfile.limo1` |
 
-### 0-2. 주행 — 로봇 화면 터미널 하나
+마지막 줄이 `sp 완료` 면 된 것이다. **새 터미널은 바로 단어가 먹는다**; 이미 열려 있던 터미널에서는
+한 번만 `source ~/.bashrc` 를 친다.
 
-제공 맵으로 달릴 때는 `exam` 을 붙인다. 직접 매핑한 `track` 으로 달릴 때는 아무것도 안 붙인다.
+### 0-2. rr — 로봇 화면 터미널 하나
 
 ```bash
-source ~/Documents/limo-roboracer-final/sc.sh && rr exam
+rr
 ```
 
-`rr` 는 한 창에서 끝까지 간다. 남은 컨테이너·bringup·드라이버·`/dev/shm` 찌꺼기 정리 →
-bringup → `/scan`·`/odom` 대기 → 통신 점검 → (필요하면) 경로 계산 → 주행.
-단계마다 `== rr [단계]` 한 줄이 찍히고, 막히면 `rr 실패: [단계] 이유` 한 줄만 찍고 멈춘다.
+인자 없는 `rr` 은 제공 맵(`exam`)이다. 직접 매핑한 맵으로 달릴 때만 `rr track` 처럼 이름을 준다.
+`rr` 은 한 창에서 끝까지 간다: 남은 컨테이너·bringup·드라이버·`/dev/shm` 찌꺼기 정리 → bringup →
+`/scan`·`/odom` 대기 → 통신 점검 → (경로가 없으면) RViz·경로 계산 → 주행. 단계마다
+`== rr [단계]` 한 줄이 찍히고, 막히면 `rr 실패: [단계] 이유` 한 줄만 찍고 멈춘다.
 
 **`rr` 은 와이파이 상태를 보지 않는다.** 호스트 bringup·주행 컨테이너·RViz 모두 처음부터
-`ROS_LOCALHOST_ONLY=1` + FastDDS 로 고정이라 경로가 로컬이고, 와이파이가 켜져 있어도 그대로 출발한다.
-규정대로 끄고 달릴 때는 `rr` 전에 `wf` 를 치거나 화면 오른쪽 위 네트워크 메뉴에서 끈다. 켜 둔 채로
-달려도 `rr` 은 막지 않는다. `rr` 첫 줄에 그 실행에서 쓰는 전송 값이 찍히므로 그 줄로 확인한다.
+`ROS_LOCALHOST_ONLY=1` + FastDDS 로 고정이라(셸에 남은 값은 무시한다) 경로가 로컬이고, 와이파이가
+켜져 있어도 그대로 출발한다. 규정대로 끄고 달릴 때는 `rr` 전에 `wf` 를 치거나 화면 오른쪽 위
+네트워크 메뉴에서 끈다. `rr` 둘째 줄에 그 실행의 전송 값이 찍히므로 그 줄로 확인한다.
 
 | 단계 | PRO | LIMO1 |
 | --- | --- | --- |
@@ -75,7 +70,7 @@ bringup → `/scan`·`/odom` 대기 → 통신 점검 → (필요하면) 경로 
 | 와이파이 | 보지 않는다 (켜져 있어도 출발) | 같다 |
 | 전송 | `ROS_LOCALHOST_ONLY=1` + FastDDS 고정 | 같다 |
 | 정리 | 컨테이너 · 드라이버 프로세스 · `/dev/shm/fastrtps_*` | 같다 |
-| bringup | **호스트 백그라운드** (`wego_ws`, `ROS_LOCALHOST_ONLY=1`, FastDDS) | **주행과 같은 컨테이너 안** (`limo_basic_ws`, 카메라 없음) |
+| bringup | **호스트 백그라운드** (`wego_ws`) | **주행과 같은 컨테이너 안** (`limo_basic_ws`, 카메라 없음) |
 | 컨테이너 간 통신 | 호스트 ↔ 컨테이너 (host network + host IPC) | 없음 — 한 컨테이너에서 전부 돈다 |
 | 중계 | `/cmd_vel` → `/limo/ack_cmd` (`ack_bridge`) | 없음, 드라이버가 Twist 를 직접 받는다 |
 | URDF | 수업 `limo_ackerman.xacro` | 저장소의 카메라 없는 `real/launch/urdf/limo_nocam.xacro` |
@@ -83,16 +78,16 @@ bringup → `/scan`·`/odom` 대기 → 통신 점검 → (필요하면) 경로 
 | RViz | 호스트 `rviz2` | 컨테이너 `rviz2` (`DISPLAY` 공유) |
 | 주행 | 컨테이너 전경, 이 창에 `go` | 같은 컨테이너 전경, 이 창에 `go` |
 
-`exam` 이고 `real/race/maps/exam/global_path.npz` 가 없으면 `rr` 이 먼저 RViz 를 띄우고
-`precompute_real.py --map-name exam --rviz-start` 를 돌린다. RViz 에서 **2D Pose Estimate** 로
-실제 출발 표시를 찍고 주행 방향으로 드래그하면 경로가 계산되고, `PASS` 뒤 주행으로 넘어간다
-(거부되면 4-1 절). 이미 경로가 있으면 이 단계는 건너뛴다.
+경로가 없으면 `rr` 이 먼저 RViz 를 띄우고 `precompute_real.py --map-name exam --rviz-start` 를
+돌린다. RViz 에서 **2D Pose Estimate** 로 실제 출발 표시를 찍고 주행 방향으로 드래그하면 경로가
+계산되고, `PASS` 뒤 주행으로 넘어간다(거부되면 4-1 절). 이미 경로가 있으면 이 단계는 건너뛴다.
 
-**출발 준비 완료** 와 심판의 출발 신호를 확인한 뒤 이 창에 `go` 를 치고 Enter 한다. 그 전에는
-어떤 키로도 출발하지 않는다. 종료는 Ctrl+C 한 번이고, 그때 `rr` 이 컨테이너와 bringup·RViz 를
-스스로 정리한다.
+통신이 아예 안 되면 3-A 절의 폴백 전송으로 바꾼다 — `LIMO_RR_TRANSPORT=cyclone_lo rr`.
 
-### 0-3. 주행 중 규칙
+### 0-3. go — 출발과 주행 중 규칙
+
+**출발 준비 완료** 와 심판의 출발 신호를 확인한 뒤 같은 창에 `go` 를 치고 Enter 한다.
+그 전에는 어떤 키로도 출발하지 않는다.
 
 - **리모컨을 켜면** 차는 즉시 멈추고 `리모컨 비상정지` 가 찍힌다. 리모컨을 끄면 같은 bringup 에서
   `control_mode` 가 1 로 돌아오고, 그 뒤 `clear` → `go` 로 재출발한다(bringup 재시작 불필요).
@@ -100,16 +95,31 @@ bringup → `/scan`·`/odom` 대기 → 통신 점검 → (필요하면) 경로 
 - **헤딩만 바꾼 뒤 재출발**: 차를 통로 가운데 진행 방향으로 놓고 `clear` → `go`. `go` 가 정지 자세를
   지도와 한 번 맞추고(지도 일치 0.14 m 이하, 보정량 상한 그대로) 통과하면 바로 출발한다. 실패하면
   `출발 거부` 한 줄이 찍히므로 차를 다시 놓고 `go` 를 다시 친다. RViz는 필요 없다.
-- 정지는 `stop`, 해제는 `clear`, 출발 표시 위에서의 위치 재설정은 `pose`, 종료는 Ctrl+C 한 번.
-- 시험이 끝나고 노트북으로 로그를 가져갈 때만 `wn` 으로 와이파이를 켠다.
+- 정지는 `stop`, 해제는 `clear`, 출발 표시 위에서의 위치 재설정은 `pose`, 종료는 Ctrl+C 한 번이고
+  그때 `rr` 이 컨테이너와 bringup·RViz 를 스스로 정리한다.
 
-### 0-4. 손으로 단계를 밟을 때 (rr 이 막혔을 때)
+### 0-4. bye — 끝내고 정리
+
+로그를 노트북으로 가져갈 때만 `wn` 으로 와이파이를 켜고 6절대로 복사한 뒤, 정리는 한 단어다.
+
+```bash
+bye
+```
+
+`bye` 는 `limo_race` 컨테이너를 지우고, `~/.bashrc` 에 넣었던 그 한 줄을 지우고, 저장소 폴더를
+삭제한다(로그도 함께 사라지므로 복사를 먼저 한다). **이미지는 지우지 않는다** — 같은 차량에서
+다시 할 때 그대로 쓴다.
+
+### 0-5. 손으로 단계를 밟을 때 (rr 이 막혔을 때)
 
 `rr` 이 어느 단계에서 멈췄는지 보고 그 단계만 아래 단축어로 다시 한다. 통신이 아예 안 되면
 3-A 절의 폴백 전송으로 바꾼다.
 
 | 단축어 | 하는 일 |
 | --- | --- |
+| `sp [맵폴더]` | git pull + 기종 이미지 pull/빌드 + 맵 설치 (폴더를 안 주면 USB·Downloads 에서 찾는다) |
+| `rr [맵이름]` | 정리 → bringup → 통신 점검 → 주행 (기본 `exam`) |
+| `bye` | 컨테이너 제거 + `.bashrc` 한 줄 제거 + 저장소 폴더 삭제 |
 | `bu` | bringup (PRO 호스트 / LIMO1 조교 이미지, 리모컨 끈 상태) |
 | `ct` | `limo_race` 컨테이너 (3-A 폴백 전송, 안에서 ROS·단축어 자동 source) |
 | `dc` | 통신 확인 10초 (`/scan`, `/tf`, `/odometry/filtered`, `map_server/get_state`) |
@@ -118,7 +128,7 @@ bringup → `/scan`·`/odom` 대기 → 통신 점검 → (필요하면) 경로 
 | `ep` / `er` | 시험 맵 경로(`--rviz-start`) / 시험 맵 주행(`map_name:=exam`) |
 | `rv` | RViz (`real.rviz` 로 2D Pose Estimate) |
 | `wf` / `wn` | 와이파이 끄기 / 켜기 (호스트 전용) |
-| `sc` | 단축어 목록 다시 보기 |
+| `sc` | 단어 목록 다시 보기 |
 
 단축어 `dc` 는 계산기 `dc` 를 가린다. 그 터미널에서 계산기가 필요하면 `/usr/bin/dc` 로 부른다.
 Midnight Commander가 설치돼 있으면 `mc` 는 파일 관리자 `mc` 를 가린다. 파일 관리자는 `/usr/bin/mc` 로 부른다.

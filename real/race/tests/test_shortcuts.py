@@ -12,8 +12,10 @@ REPO = Path(__file__).resolve().parents[3]
 SC = REPO / 'sc.sh'
 TEXT = SC.read_text()
 RUNBOOK = (REPO / 'RUNBOOK.md').read_text()
-SHORTCUTS = ('sp', 'rr', 'bu', 'ct', 'dc', 'mc', 'mp', 'pt', 'rc', 'ep', 'er', 'rv',
-             'wf', 'wn', 'sc')
+SHORTCUTS = ('sp', 'rr', 'bye', 'bu', 'ct', 'dc', 'mc', 'mp', 'pt', 'rc', 'ep', 'er',
+             'rv', 'wf', 'wn', 'sc')
+INSTALLER = REPO / 'i'
+INSTALL_SH = INSTALLER.read_text()
 HOST_SH = (REPO / 'real/race/tools/exam_host.sh').read_text()
 DRIVE_SH = (REPO / 'real/race/tools/exam_drive.sh').read_text()
 SHADOWED = ('dc', 'mc')
@@ -140,7 +142,7 @@ class TwoCommands(unittest.TestCase):
         self.assertIn('pull "$image"', body)
         self.assertIn('build -t "$image"', body)
         self.assertIn('limo_sc_dockerfile', body)
-        self.assertIn('mc "$1"', body)
+        self.assertIn('mc "$map"', body)
         for line in body.splitlines():
             if line.strip().startswith(('echo', 'printf')):
                 continue
@@ -161,10 +163,41 @@ class TwoCommands(unittest.TestCase):
         self.assertIn('docker/Dockerfile.pro', out)
         self.assertIn('docker/Dockerfile.limo1', out)
 
-    def test_the_drive_command_is_one_script_and_takes_the_map_name(self):
+    def test_the_drive_command_is_one_script_and_defaults_to_the_exam_map(self):
         body = body_of('rr')
         self.assertIn('real/race/tools/exam_host.sh', body)
-        self.assertIn('"${1:-track}"', body)
+        self.assertIn('"${1:-exam}"', body)
+        res = bash('LIMO_MODEL= timeout 30 bash -c \'source "$1" && rr\' _ %s' % SC)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn('rr 실패: [기종]', res.stderr)
+        res = bash('LIMO_MODEL=PRO timeout 30 bash -c \'source "$1" && rr nope\' _ %s' % SC)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn('rr 실패: [맵이름]', res.stderr)
+
+    def test_the_installer_is_executable_and_adds_one_marked_line(self):
+        self.assertTrue(os.access(str(INSTALLER), os.X_OK), 'i must be executable')
+        self.assertIn('# limo-roboracer-final sc.sh', INSTALL_SH)
+        self.assertIn('$HOME/.bashrc', INSTALL_SH)
+        self.assertIn('grep -Fq', INSTALL_SH)
+        self.assertIn('source ~', INSTALL_SH)
+        self.assertIn('sp "$@"', INSTALL_SH)
+        self.assertIn('source ~/.bashrc', INSTALL_SH)
+
+    def test_the_cleanup_removes_the_container_the_line_and_the_clone_only(self):
+        body = body_of('bye')
+        self.assertIn('rm -f limo_race', body)
+        self.assertIn('$LIMO_SC_MARK', body)
+        self.assertIn('rm -rf "$LIMO_SC_REPO"', body)
+        self.assertIn('race_node_real.py', body)
+        self.assertNotIn('image rm', body)
+        self.assertNotIn('rmi', body)
+        self.assertIn('이미지는 그대로', body)
+
+    def test_the_map_search_looks_at_the_usb_and_downloads_only(self):
+        tool = (REPO / 'real/race/tools/find_exam_map.py').read_text()
+        self.assertIn("'/media'", tool)
+        self.assertIn("'Downloads'", tool)
+        self.assertIn('find_exam_map.py', body_of('sp'))
 
     def test_the_host_script_never_looks_at_the_wifi(self):
         self.assertNotIn('nmcli', HOST_SH)
@@ -473,28 +506,139 @@ class SetupCommandRun(unittest.TestCase):
         (stubs / 'sudo').write_text('#!/usr/bin/env bash\nexec "$@"\n')
         for name in ('docker', 'git', 'sudo'):
             (stubs / name).chmod(0o755)
+        home = root / 'home'
+        (home / 'Downloads').mkdir(parents=True)
         env = dict(os.environ, PATH='%s:%s' % (stubs, os.environ['PATH']),
-                   CALLS=str(calls), LIMO_MODEL='LIMO1')
+                   CALLS=str(calls), LIMO_MODEL='LIMO1', HOME=str(home))
         res = subprocess.run(['bash', '-c', 'source "$1" && sp', '_', str(SC)],
                              env=env, capture_output=True, text=True, timeout=120)
         return res, (calls / 'docker').read_text(), (calls / 'git').read_text()
 
     def test_a_working_pull_needs_no_build(self):
         res, docker, git = self.run_sp()
-        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn('pull --ff-only', git)
         self.assertIn('pull wj7777/limo_race:limo1-humble', docker)
         self.assertNotIn('limo_sc_docker', res.stderr)
         self.assertNotIn('build', docker)
-        self.assertIn('sp 완료', res.stdout)
-        self.assertIn('맵 폴더를 안 줬다', res.stdout)
+        self.assertEqual(res.returncode, 1, 'no map in this sandbox, so sp stops at the map')
+        self.assertIn('sp 실패: [맵]', res.stderr)
+        self.assertFalse((REPO / 'real/race/maps/exam').exists(),
+                         'a test must never install a map into the clone')
 
     def test_a_failed_pull_builds_the_image_for_this_model(self):
         res, docker, _ = self.run_sp(pull_ok=False)
-        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn('docker/Dockerfile.limo1', docker)
         self.assertIn('build -t wj7777/limo_race:limo1-humble', docker)
-        self.assertIn('sp 완료', res.stdout)
+        self.assertEqual(res.returncode, 1)
+
+
+class InstallAndCleanup(unittest.TestCase):
+    def sandbox(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        stubs, calls = root / 'bin', root / 'calls'
+        stubs.mkdir()
+        calls.mkdir()
+        (stubs / 'docker').write_text(
+            '#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "$CALLS/docker"\nexit 0\n')
+        (stubs / 'git').write_text('#!/usr/bin/env bash\nexit 0\n')
+        (stubs / 'sudo').write_text('#!/usr/bin/env bash\nexec "$@"\n')
+        for name in ('docker', 'git', 'sudo'):
+            (stubs / name).chmod(0o755)
+        clone = root / 'Documents' / 'limo-roboracer-final'
+        (clone / 'real' / 'race' / 'tools').mkdir(parents=True)
+        for name in ('sc.sh',):
+            (clone / name).write_text((REPO / name).read_text())
+        (clone / 'i').write_text(INSTALL_SH)
+        (clone / 'i').chmod(0o755)
+        (clone / 'real' / 'race' / 'race_node_real.py').write_text('')
+        for name in ('exam_map.py', 'find_exam_map.py'):
+            (clone / 'real' / 'race' / 'tools' / name).write_text(
+                (REPO / 'real' / 'race' / 'tools' / name).read_text())
+        (root / '.bashrc').write_text('export SANDBOX=1\n')
+        env = dict(os.environ, HOME=str(root), PATH='%s:%s' % (stubs, os.environ['PATH']),
+                   CALLS=str(calls), LIMO_MODEL='LIMO1')
+        for name in ('ROS_LOCALHOST_ONLY', 'RMW_IMPLEMENTATION'):
+            env.pop(name, None)
+        return root, clone, calls, env
+
+    def run_in(self, env, script, timeout=120):
+        return subprocess.run(['bash', '-c', script], env=env, capture_output=True,
+                              text=True, timeout=timeout)
+
+    def test_the_installer_adds_the_line_once_and_then_runs_setup(self):
+        root, clone, calls, env = self.sandbox()
+        first = self.run_in(env, '"%s/i"' % clone)
+        self.assertEqual(first.returncode, 1, 'no map in this sandbox, so sp stops at the map')
+        rc = (root / '.bashrc').read_text()
+        self.assertIn('# limo-roboracer-final sc.sh', rc)
+        self.assertIn('source ~/Documents/limo-roboracer-final/sc.sh', rc)
+        self.assertNotIn(str(root), rc, 'the line must not hard-code the account path')
+        self.assertIn('source ~/.bashrc', first.stdout)
+        self.assertIn('== sp [기종] LIMO1', first.stdout)
+        self.assertIn('pull wj7777/limo_race:limo1-humble', (calls / 'docker').read_text())
+        second = self.run_in(env, '"%s/i"' % clone)
+        self.assertEqual(second.returncode, 1)
+        self.assertEqual((root / '.bashrc').read_text().count('sc.sh'), 2, rc)
+        self.assertIn('이미 들어 있다', second.stdout)
+
+    def test_a_new_terminal_has_the_commands_without_sourcing_anything(self):
+        root, clone, calls, env = self.sandbox()
+        self.run_in(env, '"%s/i"' % clone)
+        res = self.run_in(env, 'bash -i -c \'for n in sp rr bye mc dc; do '
+                               'echo "$n=$(type -t $n)"; done\' 2>/dev/null')
+        for name in ('sp', 'rr', 'bye', 'mc', 'dc'):
+            self.assertIn('%s=function' % name, res.stdout, res.stdout + res.stderr)
+
+    def test_setup_installs_the_only_map_it_finds_on_the_usb(self):
+        root, clone, calls, env = self.sandbox()
+        usb = root / 'Downloads' / 'exam-map'
+        usb.mkdir(parents=True)
+        (usb / 'exam.yaml').write_text(
+            'image: exam.pgm\nresolution: 0.05\norigin: [-1.0, -2.0, 0.0]\n')
+        (usb / 'exam.pgm').write_bytes(b'P5\n4 4\n255\n' + b'\xff' * 16)
+        res = self.run_in(env, '"%s/i"' % clone)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn('찾았다: %s' % (usb / 'exam.yaml'), res.stdout)
+        installed = clone / 'real' / 'race' / 'maps' / 'exam'
+        self.assertTrue((installed / 'map.yaml').is_file(), res.stdout)
+        self.assertTrue((installed / 'map.pgm').is_file())
+
+    def test_two_maps_stop_with_the_candidates_listed(self):
+        root, clone, calls, env = self.sandbox()
+        for name in ('a', 'b'):
+            d = root / 'Downloads' / name
+            d.mkdir(parents=True)
+            (d / 'm.yaml').write_text('image: m.pgm\nresolution: 0.05\norigin: [0, 0, 0]\n')
+            (d / 'm.pgm').write_bytes(b'P5\n4 4\n255\n' + b'\xff' * 16)
+        res = self.run_in(env, 'source "%s/sc.sh" && sp' % clone)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn('맵 후보가 2 개다', res.stderr)
+        self.assertIn('sp 실패: [맵]', res.stderr)
+        self.assertFalse((clone / 'real' / 'race' / 'maps' / 'exam').exists())
+
+    def test_cleanup_removes_the_container_the_line_and_the_clone(self):
+        root, clone, calls, env = self.sandbox()
+        self.run_in(env, '"%s/i"' % clone)
+        res = self.run_in(env, 'source "%s/sc.sh" && bye' % clone)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn('rm -f limo_race', (calls / 'docker').read_text())
+        rc = (root / '.bashrc').read_text()
+        self.assertNotIn('sc.sh', rc)
+        self.assertIn('export SANDBOX=1', rc)
+        self.assertFalse(clone.exists(), 'the clone must be gone')
+        self.assertFalse([l for l in (calls / 'docker').read_text().splitlines()
+                          if 'rmi' in l or 'image rm' in l], 'bye must not delete images')
+        self.assertIn('이미지는 그대로', res.stdout)
+
+    def test_cleanup_refuses_a_folder_that_is_not_the_clone(self):
+        root, clone, calls, env = self.sandbox()
+        (clone / 'real' / 'race' / 'race_node_real.py').unlink()
+        res = self.run_in(env, 'source "%s/sc.sh" && bye' % clone)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn('bye 실패: [저장소]', res.stderr)
+        self.assertTrue(clone.exists())
 
 
 class DayOrder(unittest.TestCase):
@@ -511,16 +655,15 @@ class DayOrder(unittest.TestCase):
         self.assertTrue(found, 'the day order is missing %r' % needle)
         return after + 1 + found.start()
 
-    def test_the_day_order_is_two_commands(self):
-        self.assertIn('source ~/Documents/limo-roboracer-final/sc.sh', self.section())
+    def test_the_day_order_is_four_words(self):
         at = -1
-        for needle in ('git clone', 'sp', 'rr'):
+        for needle in ('git clone', 'rr', 'go', 'bye'):
             nxt = self.at(needle, at)
             self.assertGreater(nxt, at, 'out of order: %r' % needle)
             at = nxt
+        self.assertIn('/limo-roboracer-final/i', self.section())
 
     def test_the_drive_command_does_not_depend_on_the_wifi(self):
-        self.assertLess(self.at('sp'), self.at('rr'))
         self.assertIn('와이파이 켠 상태', self.steps()[:self.at('rr')])
         drive = self.steps()[self.at('rr'):]
         self.assertIn('ROS_LOCALHOST_ONLY=1', drive)
@@ -542,18 +685,29 @@ class DayOrder(unittest.TestCase):
         for needle in ('go', '리모컨 비상정지', 'clear', '0.14 m'):
             self.assertTrue(needle in body, 'the day order is missing %r' % needle)
 
-    def test_every_command_terminal_sources_the_shortcuts(self):
+    def test_the_installer_is_what_makes_the_words_work(self):
         body = self.section()
-        self.assertGreaterEqual(body.count('source ~/Documents/limo-roboracer-final/sc.sh'), 3)
-        for step in ('### 0-1.', '### 0-2.'):
-            part = body[body.index(step):]
-            part = part[:part.index('###', 4)] if '###' in part[4:] else part
-            self.assertIn('sc.sh', part, 'step %s does not source sc.sh' % step)
+        self.assertIn('~/.bashrc', body)
+        self.assertIn('source ~/Documents/limo-roboracer-final/sc.sh', body)
+        self.assertIn('source ~/.bashrc', body)
+        install = body[body.index('### 0-1.'):body.index('### 0-2.')]
+        self.assertIn('/i', install)
+        self.assertIn('USB', install)
+        self.assertIn('sp ~/Downloads', install)
+        cleanup = body[body.index('### 0-4.'):body.index('### 0-5.')]
+        self.assertIn('bye', cleanup)
+        self.assertIn('이미지는 지우지 않는다', cleanup)
 
-    def test_the_host_bashrc_is_not_touched(self):
+    def test_only_the_one_marked_line_touches_the_host_bashrc(self):
         self.assertTrue('>> ~/.bashrc' not in RUNBOOK)
         self.assertTrue('>> $HOME/.bashrc' not in RUNBOOK)
-        self.assertTrue('.bashrc' not in TEXT)
+        for name in SHORTCUTS:
+            if name in ('bye', 'sc'):
+                continue
+            self.assertNotIn('.bashrc', body_of(name), name)
+        self.assertIn('$LIMO_SC_MARK', body_of('bye'))
+        self.assertIn('I_MARK', INSTALL_SH)
+        self.assertEqual(INSTALL_SH.count('>> "$I_RC"'), 1)
 
 
 if __name__ == '__main__':
