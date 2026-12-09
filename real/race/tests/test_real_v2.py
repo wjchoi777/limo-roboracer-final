@@ -286,6 +286,28 @@ class DriverOverlay(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn('OV=other_ws', res.stdout)
 
+    def test_the_model_decides_which_workspace_wins(self):
+        self.make_ws('limo_basic_ws')
+        wego = self.make_ws('wego_ws')
+        res = self.source(LIMO_MODEL='PRO')
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn('WS=%s' % wego, res.stdout)
+        res = self.source(LIMO_MODEL='LIMO1')
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn('OV=limo_basic_ws', res.stdout)
+
+    def test_sourcing_the_same_shell_twice_sources_the_workspace_once(self):
+        ws = self.docs / 'limo_basic_ws'
+        (ws / 'install').mkdir(parents=True)
+        (ws / 'install' / 'setup.bash').write_text('export OV_TEST="${OV_TEST:-}x"\n')
+        res = subprocess.run(
+            ['bash', '-c', 'source "$1" "$2"; source "$1" "$2"; echo "OV=${OV_TEST:-}"',
+             '_', str(self.overlay), str(self.docs)],
+            env=dict(self.env, LIMO_MODEL='LIMO1'), capture_output=True, text=True, timeout=10)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn('OV=x', res.stdout)
+        self.assertIn('already sourced', res.stdout)
+
     def test_run_robot_passes_the_found_workspace_into_the_container(self):
         ws = self.make_ws('limo_ws')
         fake = self.docs.parent / 'bin'
