@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import math
 import os
+import re
 import sys
 
 import yaml
@@ -247,6 +248,36 @@ def t_9_the_race_node_checks_the_car_itself():
                                 one['rate_hz'], pro)) >= 2, True)
 
 
+def t_10_the_limo1_urdf_has_no_depth_camera():
+    repo_first = bp.urdf_first('LIMO1', REPO)
+    check('LIMO1 bringup looks at a repository xacro first', len(repo_first), 1)
+    xacro = repo_first[0]
+    check('and that file is in the clone', os.path.isfile(xacro), True)
+    text = open(xacro).read()
+    check('it never calls the macro the class xacro is missing',
+          'limo_depth_camera' in text, False)
+    used = sorted(set(re.findall(r'<xacro:(limo_[a-z_]+)', text)))
+    check('it only uses macros limo_xacro/limo_steering_hinge define',
+          used, ['limo_imu', 'limo_laser', 'limo_left_steering_hinge',
+                 'limo_right_steering_hinge'])
+    cfg = yaml.safe_load(open(os.path.join(REAL, 'config', 'default_LIMO1.yaml')))
+    body = cfg['body']
+    origin = re.search(r'limo_laser[^>]*>\s*<origin xyz="([^"]+)"', text).group(1).split()
+    check('the laser joint matches lidar_x_m', float(origin[0]), float(body['lidar_x_m']))
+    check('the laser joint matches lidar_z_m', float(origin[2]), float(body['lidar_z_m']))
+    check('PRO keeps the class URDF', bp.urdf_first('PRO', REPO), ())
+    found = bp.resolve('urdf', bp.URDF_XACRO, lambda pkg: '/nonexistent',
+                       env={}, first=repo_first)
+    check('resolve returns the repository file', found['path'], xacro)
+    check('and marks where it came from', found['source'], 'repo')
+    missing = bp.resolve('urdf', bp.URDF_XACRO, lambda pkg: '/nonexistent', env={},
+                         first=(os.path.join(REPO, 'real', 'launch', 'urdf', 'nope.xacro'),))
+    check('a missing file still falls through to the search', missing['path'], None)
+    launch = open(os.path.join(REAL, 'launch', 'bringup.launch.py')).read()
+    check('a xacro failure falls back to the static TF instead of refusing',
+          'static TF' in launch and 'bp.static_tf_args(cfg)' in launch, True)
+
+
 def main():
     for fn in (t_1_the_limo1_driver_turns_a_zero_twist_into_a_nan_steering_command,
                t_2_our_stop_never_takes_that_path,
@@ -256,7 +287,8 @@ def main():
                t_6_bringup_picks_the_driver_launch_by_model,
                t_7_the_sim_lidar_profile_matches_the_config,
                t_8_the_limo1_profile_degrades_a_gazebo_scan,
-               t_9_the_race_node_checks_the_car_itself):
+               t_9_the_race_node_checks_the_car_itself,
+               t_10_the_limo1_urdf_has_no_depth_camera):
         print('')
         print('--- %s ---' % fn.__name__)
         fn()

@@ -36,7 +36,9 @@ def setup(context, *a, **k):
         wanted.append(('ekf', bp.EKF_PARAMS))
     if with_urdf:
         wanted.append(('urdf', bp.URDF_XACRO))
-    found = [bp.resolve(kind, cands, get_package_share_directory) for kind, cands in wanted]
+    found = [bp.resolve(kind, cands, get_package_share_directory,
+                        first=bp.urdf_first(model, repo) if kind == 'urdf' else ())
+             for kind, cands in wanted]
     missing = [f for f in found if not f['path']]
 
     cmd_vel = (cfg.get('topics') or {}).get('cmd_vel', '/cmd_vel')
@@ -55,11 +57,18 @@ def setup(context, *a, **k):
         return actions
 
     by_kind = {f['kind']: f for f in found}
+    description = None
     if with_urdf:
+        try:
+            description = _xacro(by_kind['urdf']['path'])
+        except Exception as exc:
+            actions.append(LogInfo(msg=lo.banner([
+                'URDF 를 읽지 못했다: %s' % exc,
+                'base_link -> laser_link static TF 로 대신한다 (주행에 필요한 TF 는 그대로).'])))
+    if description is not None:
         actions.append(Node(package='robot_state_publisher', executable='robot_state_publisher',
                             name='robot_state_publisher', output='screen',
-                            parameters=[{'robot_description':
-                                         _xacro(by_kind['urdf']['path'])}]))
+                            parameters=[{'robot_description': description}]))
         actions.append(Node(package='joint_state_publisher', executable='joint_state_publisher',
                             name='joint_state_publisher', output='screen'))
     else:

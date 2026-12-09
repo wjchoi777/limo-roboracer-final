@@ -32,11 +32,12 @@ URDF_XACRO = (
                           'urdf/limo_four_diff.xacro', 'urdf/limo.xacro')),
     ('limo_car', ('gazebo/ackermann_with_sensor.xacro',)),
 )
+URDF_REPO = {'LIMO1': (('real', 'launch', 'urdf', 'limo_nocam.xacro'),)}
 ENV_KEYS = {'driver': 'LIMO_DRIVER_LAUNCH', 'lidar': 'LIMO_LIDAR_LAUNCH',
             'ekf': 'LIMO_EKF_PARAMS', 'urdf': 'LIMO_URDF'}
 
 
-def resolve(kind, candidates, share_lookup, env=None, exists=os.path.isfile):
+def resolve(kind, candidates, share_lookup, env=None, exists=os.path.isfile, first=()):
     env = os.environ if env is None else env
     override = env.get(ENV_KEYS[kind])
     if override:
@@ -46,6 +47,10 @@ def resolve(kind, candidates, share_lookup, env=None, exists=os.path.isfile):
                 'why': '%s=%s does not exist' % (ENV_KEYS[kind], override),
                 'tried': [override]}
     tried = []
+    for path in first:
+        tried.append(path)
+        if exists(path):
+            return {'kind': kind, 'path': path, 'package': None, 'source': 'repo'}
     for package, names in candidates:
         try:
             share = share_lookup(package)
@@ -78,6 +83,10 @@ def driver_candidates(model):
     return DRIVER_LAUNCH.get(model, DRIVER_LAUNCH_PRO)
 
 
+def urdf_first(model, repo):
+    return tuple(os.path.join(repo, *parts) for parts in URDF_REPO.get(model, ()))
+
+
 def needs_relay(cfg):
     return bool(((cfg or {}).get('bridge') or {}).get('enable', True))
 
@@ -93,9 +102,13 @@ def summary(found_list):
     lines = []
     for f in found_list:
         if f['path']:
-            lines.append('  %-7s %s%s' % (f['kind'], f['path'],
-                                          '' if f['source'] == 'share' else ' (from %s)'
-                                          % ENV_KEYS[f['kind']]))
+            if f['source'] == 'share':
+                note = ''
+            elif f['source'] == 'repo':
+                note = ' (저장소 파일, 카메라 없음)'
+            else:
+                note = ' (from %s)' % ENV_KEYS[f['kind']]
+            lines.append('  %-7s %s%s' % (f['kind'], f['path'], note))
         else:
             lines.append('  %-7s MISSING - %s' % (f['kind'], f.get('why', '')))
     return lines
