@@ -279,9 +279,9 @@ def track_bounds(pts, normals, free_mask, resolution, origin, max_width=3.0, ste
     return left, right
 
 
-def fill_small_holes(mask, resolution, max_area_m2=1.2, occ_mask=None):
+def fill_small_holes(mask, resolution, max_area_m2=1.2, occ_mask=None, *, diagonal=True):
     holes = ~np.asarray(mask, dtype=bool)
-    lab, n = label_components(holes)
+    lab, n = label_components(holes, diagonal=diagonal)
     if n == 0:
         return np.array(mask, dtype=bool)
     out = np.array(mask, dtype=bool)

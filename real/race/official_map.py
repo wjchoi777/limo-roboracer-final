@@ -6,17 +6,20 @@ import numpy as np
 import racelib as rl
 
 
-def center_loop(field, occupied, start):
-    free = field.free
+def center_loop(field, occupied, start, body_area_m2=0.322 * 0.220):
     if not field.is_free(*start[:2]):
         raise ValueError('the supplied start is outside the known free track')
+    free = rl.fill_small_holes(field.free, field.resolution,
+                               np.nextafter(body_area_m2, 0.), occupied, diagonal=False)
     if free[0].any() or free[-1].any() or free[:, 0].any() or free[:, -1].any():
         raise ValueError('the start corridor reaches the map edge')
 
     labels, count = rl.label_components(~free, diagonal=False)
     border = np.r_[labels[0], labels[-1], labels[:, 0], labels[:, -1]]
     holes = np.setdiff1d(np.arange(1, count + 1), border)
-    if len(holes) != 1:
+    sizes = rl.component_sizes(labels, count)
+    holes = holes[np.argsort(sizes[holes])[::-1]]
+    if not len(holes) or (len(holes) > 1 and sizes[holes[0]] < 4 * sizes[holes[1]]):
         raise ValueError('the map must show one closed track around a single inner boundary')
     inner = labels == holes[0]
     wall = np.argwhere(inner & occupied)
@@ -24,8 +27,14 @@ def center_loop(field, occupied, start):
         raise ValueError('the inner boundary is unobserved')
     row, col = wall[0]
     inside = rl.pixel_to_world(col, row, *_geometry(field))
+    if len(holes) > 1:
+        if not np.isin(holes[1:], labels[occupied]).all():
+            raise ValueError('the track contains an unobserved area larger than the vehicle footprint')
+        free |= np.isin(labels, holes[1:])
+    centre_field = (field if np.array_equal(free, field.free)
+                    else rl.WallField(free, field.resolution, field.origin, field.max_dist))
     outer = ~free & ~inner
-    max_clear = float(field.clear[free].max())
+    max_clear = float(centre_field.clear[free].max())
     radius = (max(free.shape) if max_clear >= field.max_dist
               else int(math.ceil(max_clear / field.resolution)) + 2)
     signed = _distance(~outer, radius) - _distance(~inner, radius)
@@ -45,7 +54,7 @@ def center_loop(field, occupied, start):
         idx = len(loop) - 1 - idx
     loop = np.roll(loop, -idx, axis=0)
     turns = _winding(loop, inside)
-    problem = path_problem(loop, field, start, inside, turns)
+    problem = path_problem(loop, centre_field, start, inside, turns)
     if problem:
         raise ValueError(problem)
     return loop, inside, turns

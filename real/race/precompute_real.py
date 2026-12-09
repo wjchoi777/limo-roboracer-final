@@ -135,7 +135,7 @@ def parse_variants(spec, default_rr):
     return out
 
 
-def main():
+def main(argv=None, *, maps_dir=None):
     ap = diaglib.base_parser('build the global path from the map alone, no world file')
     ap.add_argument('--map-name', default='track', help='map directory under real/race/maps')
     ap.add_argument('--map-yaml', default=None, help='map yaml instead of the --map-name default')
@@ -152,12 +152,12 @@ def main():
     pose.add_argument('--rviz-start', action='store_true',
                       help='show the supplied map and read its start from RViz 2D Pose Estimate')
     ap.add_argument('--points', type=int, default=None, help='path points override')
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     if args.timeout is None:
         args.timeout = 1800.0
     session = diaglib.Session(args, 'precompute_real%s' % (' --fast' if args.fast else ''))
     cfg = session.cfg
-    map_dir = os.path.join(MAPS_DIR, args.map_name)
+    map_dir = os.path.join(MAPS_DIR if maps_dir is None else maps_dir, args.map_name)
     map_yaml = args.map_yaml or os.path.join(map_dir, 'map.yaml')
     traj_npy = args.traj or os.path.join(map_dir, 'map_traj.npy')
     out_npz = args.out or os.path.join(map_dir, 'global_path.npz')
@@ -256,7 +256,8 @@ def main():
     seed_used = None
     if seed_mode == 'official':
         try:
-            seed_pts, inner_point, turns = official_map.center_loop(field, occ_mask, official_start)
+            seed_pts, inner_point, turns = official_map.center_loop(
+                field, occ_mask, official_start, limits['body_length'] * limits['body_width'])
         except ValueError as exc:
             print('PATH BUILD REFUSED: %s' % exc)
             return 1
@@ -343,19 +344,20 @@ def main():
             checked.append(sc['official_problem'])
         return checked
 
-    def run_set(vs, tag, widen_override=None, path_override=None):
+    def run_set(vs, tag, widen_override=None, path_override=None, seed_override=None):
         if not vs:
             return []
         ts = time.time()
         results = None
         use_widen = widen if widen_override is None else widen_override
         profile = pc if path_override is None else path_override
+        seed = seed_pts if seed_override is None else seed_override
         if int(pc.get('parallel', 1)) and len(vs) > 1:
             try:
                 ctx = mp.get_context('fork')
                 with ctx.Pool(processes=min(len(vs), mp.cpu_count()),
                               initializer=_init_pool,
-                              initargs=(seed_pts, field, free_mask, profile, limits, n_out,
+                              initargs=(seed, field, free_mask, profile, limits, n_out,
                                         cap, use_widen)) as pool:
                     results = pool.map(_worker, vs)
             except Exception as exc:
@@ -363,7 +365,7 @@ def main():
                       % (type(exc).__name__, exc))
                 results = None
         if results is None:
-            _init_pool(seed_pts, field, free_mask, profile, limits, n_out, cap, use_widen)
+            _init_pool(seed, field, free_mask, profile, limits, n_out, cap, use_widen)
             results = [_worker(v) for v in vs]
         timings[tag] = time.time() - ts
         out = []
@@ -407,7 +409,26 @@ def main():
             warnings.append('time budget %.0f s already used (%.0f s), the fallback candidate '
                             'set was skipped' % (args.time_budget, elapsed))
             print('WARNING: ' + warnings[-1])
-        elif fallback:
+        if not budget_hit and official_start is not None:
+            offset = max(limits['half_width_plan'] + float(pc.get('safety_margin', 0.05)),
+                         limits['body_width'] / 2 + limits['body_clear_min'])
+            if field.clearance_pts(seed_pts).min() < offset:
+                centre_variant = [(int(pc.get('seed_smooth', 15)), 0)]
+                _, normals = rl.compute_normals(seed_pts)
+                for factor in (1., -1., 1.5, -1.5):
+                    if args.time_budget and time.time() - t0 > args.time_budget:
+                        break
+                    shift = factor * offset
+                    tag = 'official offset %+.3f m' % shift
+                    print('no candidate met the limits, trying ' + tag)
+                    cands += run_set(centre_variant, tag, False,
+                                     seed_override=seed_pts + shift * normals)
+                best = pick(cands, True)
+                if best is None and args.time_budget and time.time() - t0 > args.time_budget:
+                    budget_hit = True
+                    warnings.append('time budget %.0f s used while trying official offsets'
+                                    % args.time_budget)
+        if best is None and not budget_hit and fallback:
             print('no candidate met the limits, trying the fallback set')
             cands += run_set(fallback, 'fallback')
             best = pick(cands, True)

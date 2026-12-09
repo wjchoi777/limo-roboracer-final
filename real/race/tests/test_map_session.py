@@ -17,6 +17,7 @@ sys.path.insert(0, str(RACE))
 sys.path.insert(0, str(RACE.parent / 'launch'))
 import map_session as ms
 import limo_ops as lo
+import official_map
 import racelib as rl
 
 
@@ -154,11 +155,11 @@ class MapSessionTests(unittest.TestCase):
             self.assertNotEqual(first, second)
             self.assertEqual(Path(first).stat().st_mode & 0o777, 0o755)
 
-    def write_official_map(self, image):
+    def write_official_map(self, image, origin=(-4, -4, 0)):
         self.directory.mkdir(exist_ok=True)
         rl.save_pgm(self.directory / 'map.pgm', image)
         (self.directory / 'map.yaml').write_text(
-            'image: map.pgm\nresolution: 0.05\norigin: [-4,-4,0]\n')
+            'image: map.pgm\nresolution: 0.05\norigin: %s\n' % list(origin))
 
     def official_command(self, *args):
         code = ('import precompute_real\n'
@@ -275,6 +276,75 @@ class MapSessionTests(unittest.TestCase):
             self.assertIn('single inner boundary', result.stdout)
             with self.assertRaises(RuntimeError):
                 ms.require_ready(self.directory)
+
+    def test_official_map_keeps_islands_in_clearance_checks(self):
+        grid = -5.5 + (np.arange(220) + .5) * .05
+        x, y = np.meshgrid(grid, grid)
+        radius = np.hypot(x, y)
+        free = (radius > 2.95) & (radius < 4.15)
+        clean = np.where(free, 255, 0).astype(np.uint8)
+        speck = (abs(x) < .05) & (abs(y - 3.55) < .05)
+        box = (abs(x) < .15) & (abs(y - 3.55) < .15)
+        extra = (abs(x) < .05) & (abs(y + 3.55) < .05)
+        unknown = clean.copy()
+        unknown[180, 110] = 205
+        cases = {
+            'clean': clean,
+            'occupied spot': np.where(speck, 0, clean),
+            'unknown pixel': unknown,
+            'static box': np.where(box, 0, clean),
+            'multiple spots': np.where(speck | extra, 0, clean),
+        }
+        start = (3.55, 0., np.pi / 2)
+        origin = (-5.5, -5.5, 0.)
+        expected = official_map.center_loop(rl.WallField(free, .05, origin), ~free, start)[0]
+        orthogonal = (np.roll(free, 1, axis=0) & np.roll(free, -1, axis=0)
+                      & np.roll(free, 1, axis=1) & np.roll(free, -1, axis=1))
+        diagonal = np.roll(free, (1, 1), axis=(0, 1))
+        row, col = np.argwhere(free & orthogonal & ~diagonal)[0]
+        near_wall = free.copy()
+        near_wall[row, col] = False
+        near_wall_seed = official_map.center_loop(rl.WallField(near_wall, .05, origin),
+                                                  ~free, start)[0]
+        np.testing.assert_array_equal(near_wall_seed, expected)
+        for name, image in cases.items():
+            with self.subTest(name=name):
+                known_free = image == 255
+                field = rl.WallField(known_free, .05, origin)
+                seed, inside, turns = official_map.center_loop(field, image == 0, start)
+                np.testing.assert_array_equal(seed, expected)
+                np.testing.assert_array_equal(field.free, known_free)
+                self.write_official_map(image, origin)
+                result = subprocess.run(
+                    self.official_command('--official-start', *map(str, start)),
+                    cwd=str(RACE.parents[1]), env={**os.environ, 'PYTHONPATH': str(RACE)},
+                    capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn('PASS', result.stdout)
+                ms.require_ready(self.directory)
+                if name == 'static box':
+                    path, _ = rl.load_global_path(self.directory / 'global_path.npz')
+                    blocked = official_map.path_problem(seed, field, start, inside, turns)
+                    self.assertEqual(blocked, 'the official route leaves known free space')
+                    self.assertGreaterEqual(field.clearance_pts(path['path_xy']).min(), .15)
+
+    def test_official_map_rejects_fork_figure_eight_and_large_unknown_hole(self):
+        grid = -5.5 + (np.arange(220) + .5) * .05
+        x, y = np.meshgrid(grid, grid)
+        radius = np.hypot(x, y)
+        ring = (radius > 2.95) & (radius < 4.15)
+        fork = ring | ((abs(x) < .45) & (abs(y) < 3.65))
+        figure_eight = ((abs(y) < 1.9) & (abs(x) < 4.2)
+                        & (np.hypot(x - 1.85, y) > 1.15)
+                        & (np.hypot(x + 1.85, y) > 1.15))
+        start = (3.55, 0., np.pi / 2)
+        origin = (-5.5, -5.5, 0.)
+        for free in (fork, figure_eight):
+            with self.assertRaisesRegex(ValueError, 'single inner boundary'):
+                official_map.center_loop(rl.WallField(free, .05, origin), ~free, start)
+        unknown = (abs(x) < .2) & (abs(y - 3.55) < .2)
+        with self.assertRaisesRegex(ValueError, 'larger than the vehicle footprint'):
+            official_map.center_loop(rl.WallField(ring & ~unknown, .05, origin), ~ring, start)
 
     def test_official_map_still_requires_clearance_pass(self):
         grid = -4 + (np.arange(160) + .5) * .05
