@@ -246,6 +246,8 @@ race:
       init_vel_var: 0.25
       dynamic_forget_s: 0.8
       tentative_forget_s: 0.5
+      static_max_remembered: 4
+      free_gap_beams: 2
       rival_size_m: 0.55
       obstacle_size_max_m: 0.5
     plan:

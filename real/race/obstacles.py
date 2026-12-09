@@ -298,24 +298,34 @@ class Track:
                 't_first': self.t_first, 't_last': self.t_last}
 
 
+def _longest_gap(measured):
+    gap = best = 0
+    for ok in measured:
+        gap = 0 if ok else gap + 1
+        best = max(best, gap)
+    return best
+
+
 def _clear_scan_cone(laser_pose, angles, ranges, range_min, range_max, x, y,
-                     radius):
+                     radius, gap_max=2):
     dx, dy = x - laser_pose[0], y - laser_pose[1]
     distance = math.hypot(dx, dy)
     bearing = math.atan2(dy, dx) - laser_pose[2]
     delta = np.arctan2(np.sin(angles - bearing), np.cos(angles - bearing))
     half_angle = math.atan2(radius, max(distance, 1e-3))
     cone = np.abs(delta) <= half_angle
-    covered = delta[cone]
-    if len(covered) < 3:
+    if int(cone.sum()) < 3:
         return False
+    rr = ranges[cone]
+    covered = delta[cone]
+    measured = np.isfinite(rr) & (rr > range_min) & (rr < range_max)
+    if int(measured.sum()) < 3 or _longest_gap(measured) > gap_max:
+        return False
+    covered = covered[measured]
     step = float(np.max(np.abs(np.diff(angles))))
     if covered.min() > -half_angle + step or covered.max() < half_angle - step:
         return False
-    rr = ranges[cone]
-    return (np.all(np.isfinite(rr))
-            and np.all((rr > range_min) & (rr < range_max))
-            and float(rr.min()) > distance + radius)
+    return float(rr[measured].min()) > distance + radius
 
 
 class MappedObstacles:
@@ -328,7 +338,7 @@ class MappedObstacles:
         self.near_hits = [np.empty((0, 2)) for _ in self.boxes]
 
     def update(self, laser_pose, angles, ranges, range_min, range_max, returns,
-               *, padding, max_distance, obstacle_returns=None):
+               *, padding, max_distance, obstacle_returns=None, gap_max=2):
         if obstacle_returns is None:
             obstacle_returns = returns[:0]
         active = []
@@ -351,7 +361,7 @@ class MappedObstacles:
                 if len(extent):
                     radius = max(radius, float(np.linalg.norm(extent - [x, y], axis=1).max()))
                 free = _clear_scan_cone(laser_pose, angles, ranges, range_min, range_max,
-                                        x, y, radius + padding)
+                                        x, y, radius + padding, gap_max)
                 self.free_scans[i] = self.free_scans[i] + 1 if free else 0
             if self.free_scans[i] < 2:
                 active.append(self.points[i])
@@ -366,6 +376,7 @@ class Tracker:
         self.cfg = cfg or {}
         self.tracks = []
         self.t_last = None
+        self.dropped_remembered = 0
 
     def step(self, clusters, t):
         dt = 0.1 if self.t_last is None else max(1e-3, t - self.t_last)
@@ -409,8 +420,21 @@ class Tracker:
                 limit = min(limit, float(self.cfg.get('tentative_forget_s', 0.5)))
             if age <= limit:
                 keep.append(tr)
-        self.tracks = keep
+        self.tracks = self.cap_remembered(keep, t)
         return self.tracks
+
+    def cap_remembered(self, tracks, t):
+        cap = int(self.cfg.get('static_max_remembered', 0))
+        if cap <= 0:
+            return tracks
+        hold = float(self.cfg.get('static_hold_s', 0.6))
+        stale = [tr for tr in tracks
+                 if tr.static and tr.confirmed and t - tr.t_last > hold]
+        if len(stale) <= cap:
+            return tracks
+        drop = set(id(tr) for tr in sorted(stale, key=lambda tr: tr.t_last)[:len(stale) - cap])
+        self.dropped_remembered += len(drop)
+        return [tr for tr in tracks if id(tr) not in drop]
 
     def clear_visible_free(self, laser_pose, angles, ranges, range_min,
                            range_max, t, padding=0.2, confirmations=2):
@@ -429,7 +453,8 @@ class Tracker:
                 keep.append(tr)
                 continue
             free = _clear_scan_cone(laser_pose, angles, ranges, range_min, range_max,
-                                    *tr.x[:2], tr.radius() + padding)
+                                    *tr.x[:2], tr.radius() + padding,
+                                    int(self.cfg.get('free_gap_beams', 2)))
             tr.free_hits = tr.free_hits + 1 if free else 0
             if tr.free_hits >= confirmations:
                 removed += 1

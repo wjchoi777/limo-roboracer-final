@@ -580,6 +580,7 @@ class RaceNodeReal(Node):
         self._match_log = 0.0
         self._match_seen_bad = False
         self.tracker = ob.Tracker(o2.get('track', {}))
+        self.free_gap_beams = int(o2.get('track', {}).get('free_gap_beams', 2))
         self.mapped_obstacles = ob.MappedObstacles(bundle.get('mapped_obstacles', ()),
                                                    self.field.resolution)
         _tr = o2.get('track', {})
@@ -1191,7 +1192,7 @@ class RaceNodeReal(Node):
         mapped_pts = self.mapped_obstacles.update(
             corrected_laser_pose, ang, r, msg.range_min, msg.range_max, pts,
             padding=free_padding, max_distance=self.cur_detect_range + self.planner.ramp_in_m,
-            obstacle_returns=cand)
+            obstacle_returns=cand, gap_max=self.free_gap_beams)
         tracks = self.tracker.tracks
         if pose is not None:
             for tr in tracks:
