@@ -299,21 +299,21 @@ class Track:
 
 
 def _clear_scan_cone(laser_pose, angles, ranges, range_min, range_max, x, y,
-                     radius, *, complete=False):
+                     radius):
     dx, dy = x - laser_pose[0], y - laser_pose[1]
     distance = math.hypot(dx, dy)
     bearing = math.atan2(dy, dx) - laser_pose[2]
     delta = np.arctan2(np.sin(angles - bearing), np.cos(angles - bearing))
     half_angle = math.atan2(radius, max(distance, 1e-3))
     cone = np.abs(delta) <= half_angle
-    if complete:
-        step = float(np.max(np.abs(np.diff(angles)))) if len(angles) > 1 else 0.
-        covered = delta[cone]
-        if (len(covered) < 3 or covered.min() > -half_angle + step
-                or covered.max() < half_angle - step):
-            return False
+    covered = delta[cone]
+    if len(covered) < 3:
+        return False
+    step = float(np.max(np.abs(np.diff(angles))))
+    if covered.min() > -half_angle + step or covered.max() < half_angle - step:
+        return False
     rr = ranges[cone]
-    return (len(rr) >= 3 and np.all(np.isfinite(rr))
+    return (np.all(np.isfinite(rr))
             and np.all((rr > range_min) & (rr < range_max))
             and float(rr.min()) > distance + radius)
 
@@ -340,7 +340,7 @@ class MappedObstacles:
                 self.free_scans[i] = 0
             elif self.free_scans[i] < 2:
                 free = _clear_scan_cone(laser_pose, angles, ranges, range_min, range_max,
-                                        x, y, radius + padding, complete=True)
+                                        x, y, radius + padding)
                 self.free_scans[i] = self.free_scans[i] + 1 if free else 0
             if self.free_scans[i] < 2:
                 active.append(self.points[i])
@@ -385,17 +385,12 @@ class Tracker:
         for tr in self.tracks:
             if tr.t_last < t - 1e-9:
                 tr.misses += 1
-                # Velocity can be centroid motion from seeing another face. It
-                # must not move an occluded STATIC box for its 25 s memory TTL.
                 if tr.static and tr.id in fixed:
                     tr.x[:2] = fixed[tr.id]
                     if t-tr.t_last>.5:
                         tr.motion_hint=False
             age = t - tr.t_last
-            if tr.static:
-                limit = float(self.cfg.get('static_forget_s', 25.0))
-            else:
-                limit = float(self.cfg.get('dynamic_forget_s', 0.8))
+            limit = math.inf if tr.static else float(self.cfg.get('dynamic_forget_s', 0.8))
             if not tr.confirmed:
                 limit = min(limit, float(self.cfg.get('tentative_forget_s', 0.5)))
             if age <= limit:

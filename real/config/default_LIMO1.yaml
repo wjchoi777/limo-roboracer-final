@@ -244,7 +244,6 @@ race:
       accel_sigma: 0.8
       init_pos_var: 0.02
       init_vel_var: 0.25
-      static_forget_s: 25.0
       dynamic_forget_s: 0.8
       tentative_forget_s: 0.5
       rival_size_m: 0.55

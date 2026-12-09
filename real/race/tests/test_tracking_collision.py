@@ -60,6 +60,21 @@ class TrackingCollisionTests(unittest.TestCase):
                                   np.full(101,value), .1, 8., now), 0)
             self.assertEqual(len(t.tracks), 1)
 
+    def test_confirmed_static_obstacle_survives_expiration_and_partial_visibility(self):
+        tracker = self.tracker()
+        pose = (0., 0., 0.)
+        full = np.linspace(-1., 1., 201)
+        partial = full[105:]
+        for now in (25.1, 30.):
+            tracker.step([], now)
+            self.assertEqual(tracker.clear_visible_free(pose, partial, np.full(len(partial), 4.),
+                                                        .05, 8., now), 0)
+            self.assertEqual(len(tracker.confirmed_tracks()), 1)
+        for now, removed in ((30.1, 0), (30.2, 1)):
+            tracker.step([], now)
+            self.assertEqual(tracker.clear_visible_free(pose, full, np.full(len(full), 4.),
+                                                        .05, 8., now), removed)
+
     def test_fresh_association_cannot_be_removed_by_free_evidence(self):
         t = self.tracker()
         for now in (.1,.2,.3):

@@ -116,7 +116,7 @@ def t_tracker_constant_velocity():
     ob.Track._next_id = 1
     cfg = {'gate_m': 0.6, 'confirm_hits': 3, 'dynamic_speed': 0.1, 'dynamic_hits': 4,
            'static_hold_s': 0.6, 'meas_sigma': 0.03, 'accel_sigma': 0.8,
-           'static_forget_s': 25.0, 'dynamic_forget_s': 0.8, 'tentative_forget_s': 0.5}
+           'dynamic_forget_s': 0.8, 'tentative_forget_s': 0.5}
     trk = ob.Tracker(cfg)
     vx = 0.3
     t = 0.0
