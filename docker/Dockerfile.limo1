@@ -11,9 +11,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 RUN set -e; \
     . /opt/ros/humble/setup.sh; \
-    out="$(/opt/ros/humble/lib/nav2_map_server/map_server --ros-args -p yaml_filename:=/nonexistent.yaml 2>&1 || true)"; \
-    case "$out" in *'symbol lookup error'*) printf '%s\n' "$out"; exit 1 ;; esac; \
-    for exe in rviz2 xacro ros2; do command -v "$exe" > /dev/null || { echo "missing $exe"; exit 1; }; done; \
+    out="$(timeout 60 /opt/ros/humble/lib/nav2_map_server/map_server \
+             --ros-args -p yaml_filename:=/nonexistent.yaml 2>&1 || true)"; \
+    case "$out" in \
+      *'lifecycle node launched'*) : ;; \
+      *) printf 'map_server did not come up:\n%s\n' "$out"; exit 1 ;; \
+    esac; \
+    for exe in rviz2 xacro ros2 g++; do \
+      command -v "$exe" > /dev/null || { echo "missing $exe"; exit 1; }; \
+    done; \
     python3 -c 'import numpy, yaml'; \
-    command -v g++ > /dev/null; \
-    ls /opt/ros/humble/lib/libGeographic.so* /usr/lib/aarch64-linux-gnu/libGeographic.so* 2>/dev/null | head -1
+    ls /usr/lib/aarch64-linux-gnu/libGeographic.so.19 > /dev/null
