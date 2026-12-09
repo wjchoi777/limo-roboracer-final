@@ -32,9 +32,7 @@ def ignore_small_occupied_islands(field, occupied, inner_point):
     return rl.WallField(field.free | ignored, field.resolution, field.origin, field.max_dist), report
 
 
-def center_loop(field, occupied, start, body_area_m2=0.322 * 0.220):
-    if not field.is_free(*start[:2]):
-        raise ValueError('the supplied start is outside the known free track')
+def _centre_topology(field, occupied, body_area_m2):
     free = rl.fill_small_holes(field.free, field.resolution,
                                np.nextafter(body_area_m2, 0.), occupied, diagonal=False)
     if free[0].any() or free[-1].any() or free[:, 0].any() or free[:, -1].any():
@@ -57,6 +55,29 @@ def center_loop(field, occupied, start, body_area_m2=0.322 * 0.220):
         if not np.isin(holes[1:], labels[occupied]).all():
             raise ValueError('the track contains an unobserved area larger than the vehicle footprint')
         free |= np.isin(labels, holes[1:])
+    return free, inner, inside
+
+
+def local_obstacle_map(field, occupied, body_area_m2):
+    _, _, inside = _centre_topology(field, occupied, body_area_m2)
+    fixed, ignored = ignore_small_occupied_islands(field, occupied, inside)
+    if not ignored:
+        return field, []
+    labels, count = rl.label_components(fixed.free & ~field.free)
+    boxes = []
+    for label in range(1, count + 1):
+        rows, cols = np.nonzero(labels == label)
+        xmin, xmax, ymin, ymax = cols.min(), cols.max(), rows.min(), rows.max()
+        x, y = rl.pixel_to_world((xmin + xmax) / 2, (ymin + ymax) / 2, *_geometry(field))
+        boxes.append((x, y, (xmax - xmin + 1) * field.resolution,
+                      (ymax - ymin + 1) * field.resolution))
+    return fixed, boxes
+
+
+def center_loop(field, occupied, start, body_area_m2=0.322 * 0.220):
+    if not field.is_free(*start[:2]):
+        raise ValueError('the supplied start is outside the known free track')
+    free, inner, inside = _centre_topology(field, occupied, body_area_m2)
     centre_field = (field if np.array_equal(free, field.free)
                     else rl.WallField(free, field.resolution, field.origin, field.max_dist))
     outer = ~free & ~inner

@@ -522,6 +522,67 @@ class ReviewRegressions(unittest.TestCase):
             n.kb.stop();n.kb.join(1.)
             n.destroy_node();rclpy.shutdown()
 
+    def test_mapped_obstacle_appears_and_clears_without_replacing_global_path(self):
+        import rclpy
+        from sensor_msgs.msg import LaserScan
+
+        cfg = yaml.safe_load((RACE.parent / 'config/robot.yaml').read_text())
+        cfg['race']['obs2']['align']['enable'] = False
+        args = S(mode='q1', allow_reverse=False, no_avoid=False, sim=False, gt_topic=None,
+                 yes=True, force=False, laps=0, stall_timeout=0., duration=None)
+        path = circle_path()
+        fixed = make_checker(path).field
+        x, y = path['path_xy'][22]
+        px, py = rn.rl.world_to_pixel(x, y, fixed.shape[0], fixed.resolution, fixed.origin)
+        raw_free = fixed.free.copy()
+        raw_free[round(py), round(px)] = False
+        path.update(meta={'a_lat_max': 1.4}, odom_topic='/review_only/odom',
+                    fixed_field=fixed, mapped_obstacles=[(x, y, .1, .1)],
+                    field=rn.rl.WallField(raw_free, fixed.resolution, fixed.origin, fixed.max_dist))
+        original = path['path_xy'].copy()
+        rclpy.init()
+        n = rn.RaceNodeReal(S(sim=False, cfg=cfg), args, path)
+        try:
+            pose = (*path['path_xy'][0], float(path['path_heading'][0]))
+            angles = np.linspace(-np.pi, np.pi, 721)
+            bearing = math.atan2(y - pose[1], x - pose[0]) - pose[2]
+            hit = abs(angles - bearing) <= .025
+            start = rn.time.time()
+            n.localization_cov = lambda: None
+
+            def scan(frame, *, present=False, occluded=False):
+                msg = LaserScan()
+                msg.angle_min = float(angles[0])
+                msg.angle_increment = float(angles[1] - angles[0])
+                msg.range_min, msg.range_max = .05, 8.
+                ranges = np.full(len(angles), 4.)
+                if present:
+                    ranges[hit] = math.hypot(x - pose[0], y - pose[1]) - .025
+                if occluded:
+                    ranges[hit] = .5
+                msg.ranges = ranges.tolist()
+                t = start + .1 * frame
+                n.planning_input = (pose, t, 0, .3, 0., 0.)
+                n.process_scan(msg, t, pose)
+                return n.plan
+
+            self.assertGreater(len(scan(0).mapped_pts), 0)
+            self.assertEqual(len(scan(1).mapped_pts), 0)
+            blocked = scan(2, present=True)
+            self.assertGreater(len(blocked.mapped_pts), 0)
+            self.assertTrue(np.abs(blocked.offset).max() > .02 or blocked.cap[0] <= 1e-6)
+            self.assertGreater(len(scan(3, occluded=True).mapped_pts), 0)
+            self.assertGreater(len(scan(4).mapped_pts), 0)
+            cleared = scan(5)
+            self.assertEqual(len(cleared.mapped_pts), 0)
+            np.testing.assert_array_equal(cleared.offset, 0.)
+            np.testing.assert_array_equal(n.path_xy, original)
+        finally:
+            n.kb.stop()
+            n.kb.join(1.)
+            n.destroy_node()
+            rclpy.shutdown()
+
     def test_path_loader_requires_version_verdict_and_both_hashes(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d) / 'current'

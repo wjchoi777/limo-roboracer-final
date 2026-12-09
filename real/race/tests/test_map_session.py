@@ -339,6 +339,19 @@ class MapSessionTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn('PASS', result.stdout)
                 ms.require_ready(self.directory)
+                if name == 'occupied spot':
+                    import race_node_real as rn
+                    args = SimpleNamespace(map_name=self.directory.name, path_npz=None,
+                                           map_yaml=None, force=False, sim=False, no_avoid=False)
+                    session = SimpleNamespace(sim=False, cfg={})
+                    with patch.object(rn, 'MAPS_DIR', self.tmp.name):
+                        bundle = rn.load_bundle(session, args)
+                        args.no_avoid = True
+                        with self.assertRaises(SystemExit):
+                            rn.load_bundle(session, args)
+                    self.assertEqual(len(bundle['mapped_obstacles']), 1)
+                    np.testing.assert_array_equal(bundle['field'].free, known_free)
+                    np.testing.assert_array_equal(bundle['fixed_field'].free, free)
                 if name == 'static box':
                     path, _ = rl.load_global_path(self.directory / 'global_path.npz')
                     blocked = official_map.path_problem(seed, field, start, inside, turns)

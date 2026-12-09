@@ -111,6 +111,28 @@ class LapPlausibility(unittest.TestCase):
             close_node(n)
 
 
+class MappedObstacleGuard(unittest.TestCase):
+    def test_stop_on_an_unchecked_nominal_command_and_resume_after_clear(self):
+        n = make_node(node_args())
+        try:
+            pose = (*n.path_xy[0], float(n.path_heading[0]))
+            prime_running(n, pose)
+            idxs = np.arange(n.n_path)
+            point = n.path_xy[[7]]
+            t = rn.time.time()
+            n.plan = rn.build_snapshot(n.n_path, idxs, np.zeros(n.n_path),
+                                       np.full(n.n_path, .35), 1., {'action': 'none'},
+                                       t, t, t, [], obs_pts=point, mapped_pts=point)
+            n.control_step()
+            self.assertEqual(n.last_cmd, (0., 0.))
+            self.assertTrue(any(reason.startswith('mapped_obstacle_') for reason in n.stop_reasons))
+            prime_running(n, pose)
+            n.control_step()
+            self.assertGreater(n.last_cmd[0], 0.)
+        finally:
+            close_node(n)
+
+
 class SpeedCap(unittest.TestCase):
     def test_cap_lowers_but_never_raises_and_refuses_bad_values(self):
         self.assertAlmostEqual(rn.apply_speed_cap(1., .2), .2)

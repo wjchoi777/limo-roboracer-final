@@ -67,6 +67,25 @@ class TrackingCollisionTests(unittest.TestCase):
             self.assertEqual(t.clear_visible_free((0.,0.,0.), np.linspace(-1.,1.,101),
                               np.full(101,3.), .1, 8., now), 0)
 
+    def test_mapped_obstacle_persists_until_seen_free_and_can_return(self):
+        memory = ob.MappedObstacles([(1., 0., .1, .1)], .05)
+        angles = np.linspace(-1., 1., 101)
+        empty = np.empty((0, 2))
+
+        def update(ranges, returns=empty, bearings=angles):
+            return memory.update((0., 0., 0.), bearings, ranges, .1, 8., returns,
+                                 padding=.2, max_distance=4.)
+
+        for value in (float('inf'), .5):
+            for _ in range(3):
+                self.assertGreater(len(update(np.full(101, value))), 0)
+        partial = angles[52:]
+        for _ in range(3):
+            self.assertGreater(len(update(np.full(len(partial), 3.), bearings=partial)), 0)
+        self.assertGreater(len(update(np.full(101, 3.))), 0)
+        self.assertEqual(len(update(np.full(101, 3.))), 0)
+        self.assertGreater(len(update(np.full(101, .96), np.array([[.96, 0.]]))), 0)
+
     def test_mover_has_a_safety_hypothesis_before_static_displacement_gate(self):
         t=ob.Tracker({})
         for i in range(7):t.step([cluster(.5,.4-.03*i)],i*.1)

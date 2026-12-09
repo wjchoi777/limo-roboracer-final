@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'diag'))
 import diaglib
 import racelib as rl
 import map_session
+import official_map
 import relocalize as rz
 import obstacles as ob
 import frenet_planner as fp
@@ -114,13 +115,16 @@ class Keyboard(threading.Thread):
 
 class PlanSnapshot(object):
     __slots__ = ('offset', 'cap', 'dyn', 'scan_t', 'pose_t', 'done_t', 'info',
-                 'obs_pts', 'dynamic_obstacles', 'avoiding')
+                 'obs_pts', 'mapped_pts', 'dynamic_obstacles', 'avoiding')
 
     def __init__(self, offset, cap, dyn, scan_t, pose_t, done_t, info,
-                 obs_pts=None, dynamic_obstacles=()):
+                 obs_pts=None, dynamic_obstacles=(), mapped_pts=None):
         self.obs_pts = np.array([] if obs_pts is None else obs_pts,
                                 dtype=float).reshape(-1, 2).copy()
         self.obs_pts.setflags(write=False)
+        self.mapped_pts = np.array([] if mapped_pts is None else mapped_pts,
+                                   dtype=float).reshape(-1, 2).copy()
+        self.mapped_pts.setflags(write=False)
         offset.setflags(write=False)
         cap.setflags(write=False)
         self.offset = offset
@@ -135,14 +139,14 @@ class PlanSnapshot(object):
 
 
 def build_snapshot(n_path, idxs, off, cap, speed_max, dyn, scan_t, pose_t,
-                   done_t, info, obs_pts=None, dynamic_obstacles=()):
+                   done_t, info, obs_pts=None, dynamic_obstacles=(), mapped_pts=None):
     new_off = np.zeros(n_path)
     new_cap = np.full(n_path, speed_max)
     if idxs is not None and len(idxs):
         new_off[idxs] = off
         new_cap[idxs] = np.minimum(cap, speed_max)
     return PlanSnapshot(new_off, new_cap, copy.deepcopy(dyn), scan_t, pose_t,
-                        done_t, copy.deepcopy(info), obs_pts, dynamic_obstacles)
+                        done_t, copy.deepcopy(info), obs_pts, dynamic_obstacles, mapped_pts)
 
 
 def yaw_from_quat(x, y, z, w):
@@ -510,7 +514,8 @@ class RaceNodeReal(Node):
         a_lat_path = float(bundle['meta'].get('a_lat_max', self.a_lat_mode) or self.a_lat_mode)
         scale = math.sqrt(max(self.a_lat_mode, 1e-6) / max(a_lat_path, 1e-6))
         self.path_speed = np.minimum(base_speed * scale, self.speed_max)
-        self.field = bundle['field']
+        self.localization_field = bundle['field']
+        self.field = bundle.get('fixed_field', self.localization_field)
         self.meta = bundle['meta']
 
         mean_ds = self.path_len / self.n_path
@@ -565,7 +570,7 @@ class RaceNodeReal(Node):
         self.log_init = ('body footprint %.3f x %.3f m (%s)'
                          % (self.body_len, self.body_wid,
                             'simulator model' if body_sim else 'real vehicle'))
-        self.aligner = ob.ScanAligner(self.field, o2.get('align', {}))
+        self.aligner = ob.ScanAligner(self.localization_field, o2.get('align', {}))
         self.reloc_cfg = rz.config((rc.get('localization', {}) or {}).get('search', {}))
         self.reloc_inside = None
         self.match_max = float(self.sck.get('match_max_m', 0.14))
@@ -575,6 +580,8 @@ class RaceNodeReal(Node):
         self._match_log = 0.0
         self._match_seen_bad = False
         self.tracker = ob.Tracker(o2.get('track', {}))
+        self.mapped_obstacles = ob.MappedObstacles(bundle.get('mapped_obstacles', ()),
+                                                   self.field.resolution)
         _tr = o2.get('track', {})
         self.vehicle_hold_s = float(_tr.get('vehicle_hold_s', 0.8))
         self.vehicle_hold_size_m = float(_tr.get('vehicle_hold_size_m', 0.30))
@@ -1144,6 +1151,8 @@ class RaceNodeReal(Node):
         self.scan_below_min = int((fin & (r <= msg.range_min)).sum())
         self.scan_near_m = float(r[valid_all].min()) if bool(valid_all.any()) else 0.0
         clusters = []
+        pts = np.empty((0, 2))
+        mapped_laser_pose = lp
         if np.any(ok):
             lx, ly, lyaw = lp
             a = lyaw + ang[ok]
@@ -1153,6 +1162,7 @@ class RaceNodeReal(Node):
             self.last_align = dict(self.aligner.last)
             if self.aligner.last.get('applied'):
                 pts = ob.apply_correction(pts, dx, dy, dyaw, lx, ly)
+                mapped_laser_pose = (lx + dx, ly + dy, lyaw + dyaw)
                 yaw_sigma = max(self.yaw_sigma_floor,
                                 yaw_sigma * (1.0 - min(q, 0.9)))
             yaw_sigma = min(yaw_sigma, self.yaw_sigma_max)
@@ -1174,9 +1184,12 @@ class RaceNodeReal(Node):
                                    'points': self.last_align.get('points', 0)})
 
         self.tracker.step(clusters, scan_t)
+        free_padding = 0.2 + self.cur_detect_range * math.tan(min(yaw_sigma, self.yaw_sigma_max))
         self.tracker.clear_visible_free(
-            lp, ang, r, msg.range_min, msg.range_max, scan_t,
-            padding=0.2 + self.cur_detect_range * math.tan(min(yaw_sigma, self.yaw_sigma_max)))
+            lp, ang, r, msg.range_min, msg.range_max, scan_t, padding=free_padding)
+        mapped_pts = self.mapped_obstacles.update(
+            mapped_laser_pose, ang, r, msg.range_min, msg.range_max, pts,
+            padding=free_padding, max_distance=self.cur_detect_range + self.planner.ramp_in_m)
         tracks = self.tracker.tracks
         if pose is not None:
             for tr in tracks:
@@ -1197,7 +1210,7 @@ class RaceNodeReal(Node):
         self.n_static = len(statics)
         self.n_dynamic = len(dynamics)
 
-        obs_pts = []
+        obs_pts = [mapped_pts] if len(mapped_pts) else []
         deferred = 0
         for t in statics:
             if defer_vehicle_track(t, pose, scan_t, self.vehicle_hold_s,
@@ -1314,7 +1327,7 @@ class RaceNodeReal(Node):
                 if i.get('relax_stage', 0) > 0:
                     self.log('  margins relaxed to stage %d: obstacle %.3f m, wall %.3f m'
                              % (i['relax_stage'], i['need_obs'], i['need_wall']))
-            if not statics:
+            if not statics and not len(mapped_pts):
                 self.ghost_avoid_events += 1
         if not active and self.avoiding:
             self.log('obstacle passed, back to the global path')
@@ -1348,7 +1361,7 @@ class RaceNodeReal(Node):
             self.dyn = new_dyn
         snap = build_snapshot(self.n_path, idxs, off, cap, self.speed_max, new_dyn,
                               scan_t=scan_t, pose_t=pose_t, done_t=time.time(),
-                              info=info, obs_pts=obs,
+                              info=info, obs_pts=obs, mapped_pts=mapped_pts,
                               dynamic_obstacles=[(*t.pos(), *t.vel(), max(t.radius(),.1))
                                                  for t in motion_tracks])
         with self.plan_lock:
@@ -1602,7 +1615,7 @@ class RaceNodeReal(Node):
             else:
                 notes.append('laser scan matches the map at this pose (%.3f m over %d beams, '
                              'limit %.3f m)' % (cost, self.match_beams, self.match_max))
-            clr = self.field.clearance_at(pose[0], pose[1])
+            clr = self.localization_field.clearance_at(pose[0], pose[1])
             if clr < self.body_half:
                 fails.append('the robot sits %.3f m from the nearest wall cell, under the '
                              '%.3f m body half-width' % (clr, self.body_half))
@@ -1658,9 +1671,9 @@ class RaceNodeReal(Node):
             if len(rr) < 20:
                 return None, int(len(rr))
             if self.reloc_inside is None:
-                self.reloc_inside = rz.inside_field(self.field, cfg['cap_m'])
+                self.reloc_inside = rz.inside_field(self.localization_field, cfg['cap_m'])
             lidar = (self.lidar_x, self.lidar_y, self.lidar_yaw)
-            cost = rz.pose_cost(self.field, self.reloc_inside, pose, rr, aa, lidar,
+            cost = rz.pose_cost(self.localization_field, self.reloc_inside, pose, rr, aa, lidar,
                                 cfg['cap_m'], cfg['trim'])
             return float(cost), int(len(rr))
         except (ValueError, TypeError, AttributeError, IndexError):
@@ -1798,8 +1811,8 @@ class RaceNodeReal(Node):
             if len(rr) < 20:
                 return None, 'only %d beams survive thinning' % len(rr)
             if self.reloc_inside is None:
-                self.reloc_inside = rz.inside_field(self.field, cfg['cap_m'])
-            out, _ = rz.refine(self.field, self.reloc_inside, tuple(pose), rr, aa,
+                self.reloc_inside = rz.inside_field(self.localization_field, cfg['cap_m'])
+            out, _ = rz.refine(self.localization_field, self.reloc_inside, tuple(pose), rr, aa,
                                (self.lidar_x, self.lidar_y, self.lidar_yaw), cfg)
         except (ValueError, TypeError, AttributeError, IndexError) as exc:
             return None, 'refine raised %s' % type(exc).__name__
@@ -2351,7 +2364,13 @@ class RaceNodeReal(Node):
             kappa = 0.
         self.kappa_prev = kappa
 
-        if v_cmd>1e-6 and snap is not None and (rejoining or snap.dynamic_obstacles):
+        mapped_near = np.empty((0, 2))
+        if v_cmd > 1e-6 and snap is not None and len(snap.mapped_pts):
+            reach = (max(v_cmd, abs(self.v_meas)) * self.dynguard.horizon_s
+                     + math.hypot(self.body_len, self.body_wid) / 2 + self.rejoin_obs_margin)
+            distance = np.linalg.norm(snap.mapped_pts - pose[:2], axis=1)
+            mapped_near = snap.mapped_pts[distance <= reach]
+        if v_cmd > 1e-6 and snap is not None and (rejoining or snap.dynamic_obstacles or len(mapped_near)):
             deadline=time.monotonic()+.012
             horizon=self.dynguard.horizon_s
             accel=float(self.cfg['limits']['a_long_max'])
@@ -2379,9 +2398,17 @@ class RaceNodeReal(Node):
                                           cur_obs_clear=self.body_obs_clr):
                         static_safe=False
                         break
+            elif len(mapped_near):
+                for trajectory in trajectories:
+                    oc, wc = trajectory_clearances(self.checker, trajectory, mapped_near)
+                    if oc < self.rejoin_obs_margin or wc < self.wall_margin:
+                        static_safe = False
+                        break
             timed_out=any(t is None for t in trajectories) or time.monotonic()>=deadline
             if timed_out or not moving_safe or not static_safe:
-                prefix='rejoin' if rejoining else 'dynamic'
+                prefix = ('rejoin' if rejoining else
+                          'mapped_obstacle' if len(mapped_near)
+                          and (not static_safe or not snap.dynamic_obstacles) else 'dynamic')
                 stop_reasons.append(prefix+'_guard_timeout' if timed_out
                                     else prefix+'_actual_blocked')
                 v_cmd=kappa=0.
@@ -2828,6 +2855,22 @@ def load_bundle(session, args):
     out = {k: np.asarray(v, dtype=np.float64) for k, v in data.items()}
     out['meta'] = meta
     out['field'] = field
+    if official_start is not None:
+        body = cfg.get('body', {})
+        try:
+            fixed, mapped_obstacles = official_map.local_obstacle_map(
+                field, occ, float(body.get('length_m', .322)) * float(body.get('width_m', .220)))
+        except ValueError as exc:
+            print('REFUSING TO START: %s' % exc)
+            raise SystemExit(2) from exc
+        if mapped_obstacles:
+            if getattr(args, 'no_avoid', False) or not cfg.get('race', {}).get('obstacles', {}).get('enable', True):
+                print('REFUSING TO START: the official map requires local obstacle avoidance')
+                raise SystemExit(2)
+            out['fixed_field'] = fixed
+            out['mapped_obstacles'] = mapped_obstacles
+            out['left_b'], out['right_b'] = rl.track_bounds(
+                out['path_xy'], out['path_normals'], fixed.free, res, origin, max_width=2.0, step=0.02)
     T_map_gt = None
     sp = os.path.join(map_dir, 'start_pose.yaml')
     if args.sim and os.path.isfile(sp):

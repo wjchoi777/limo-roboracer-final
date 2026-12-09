@@ -298,6 +298,55 @@ class Track:
                 't_first': self.t_first, 't_last': self.t_last}
 
 
+def _clear_scan_cone(laser_pose, angles, ranges, range_min, range_max, x, y,
+                     radius, *, complete=False):
+    dx, dy = x - laser_pose[0], y - laser_pose[1]
+    distance = math.hypot(dx, dy)
+    bearing = math.atan2(dy, dx) - laser_pose[2]
+    delta = np.arctan2(np.sin(angles - bearing), np.cos(angles - bearing))
+    half_angle = math.atan2(radius, max(distance, 1e-3))
+    cone = np.abs(delta) <= half_angle
+    if complete:
+        step = float(np.max(np.abs(np.diff(angles)))) if len(angles) > 1 else 0.
+        covered = delta[cone]
+        if (len(covered) < 3 or covered.min() > -half_angle + step
+                or covered.max() < half_angle - step):
+            return False
+    rr = ranges[cone]
+    return (len(rr) >= 3 and np.all(np.isfinite(rr))
+            and np.all((rr > range_min) & (rr < range_max))
+            and float(rr.min()) > distance + radius)
+
+
+class MappedObstacles:
+    def __init__(self, boxes, resolution):
+        self.boxes = [(x, y, sx / 2, sy / 2) for x, y, sx, sy in boxes]
+        self.points = [box_outline(x, y, sx, sy, n=4) for x, y, sx, sy in boxes]
+        self.free_scans = [0] * len(self.boxes)
+        self.hit_padding = resolution / 2
+
+    def update(self, laser_pose, angles, ranges, range_min, range_max, returns,
+               *, padding, max_distance):
+        active = []
+        for i, (x, y, hx, hy) in enumerate(self.boxes):
+            radius = math.hypot(hx, hy)
+            if math.hypot(x - laser_pose[0], y - laser_pose[1]) > max_distance + radius:
+                if self.free_scans[i] < 2:
+                    self.free_scans[i] = 0
+                continue
+            hit = ((np.abs(returns[:, 0] - x) <= hx + self.hit_padding)
+                   & (np.abs(returns[:, 1] - y) <= hy + self.hit_padding)).any()
+            if hit:
+                self.free_scans[i] = 0
+            elif self.free_scans[i] < 2:
+                free = _clear_scan_cone(laser_pose, angles, ranges, range_min, range_max,
+                                        x, y, radius + padding, complete=True)
+                self.free_scans[i] = self.free_scans[i] + 1 if free else 0
+            if self.free_scans[i] < 2:
+                active.append(self.points[i])
+        return np.vstack(active) if active else np.empty((0, 2))
+
+
 class Tracker:
     def __init__(self, cfg):
         self.cfg = cfg or {}
@@ -370,16 +419,8 @@ class Tracker:
                 tr.free_hits = 0
                 keep.append(tr)
                 continue
-            dx, dy = tr.x[0] - laser_pose[0], tr.x[1] - laser_pose[1]
-            distance = math.hypot(dx, dy)
-            radius = tr.radius() + padding
-            bearing = math.atan2(dy, dx) - laser_pose[2]
-            delta = np.arctan2(np.sin(angles - bearing), np.cos(angles - bearing))
-            cone = np.abs(delta) <= math.atan2(radius, max(distance, 1e-3))
-            rr = ranges[cone]
-            free = (len(rr) >= 3 and np.all(np.isfinite(rr))
-                    and np.all((rr > range_min) & (rr < range_max))
-                    and float(rr.min()) > distance + radius)
+            free = _clear_scan_cone(laser_pose, angles, ranges, range_min, range_max,
+                                    *tr.x[:2], tr.radius() + padding)
             tr.free_hits = tr.free_hits + 1 if free else 0
             if tr.free_hits >= confirmations:
                 removed += 1
