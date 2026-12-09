@@ -1170,3 +1170,116 @@ netns 를 공유하는 두 컨테이너로 구조를 재현했다. `lo_host` 가
 - 검사 스위트 `real/race/tests/test_dds_lo.py` (23 개째): 두 XML 의 주소가 전부 루프백인지,
   멀티캐스트가 꺼져 있는지, RUNBOOK 3 절의 12-08 명령이 그대로 남아 있고 3-A 폴백이
   `real-v3.6` 이미지로 바로 실행되는지 고정한다.
+
+## 20. 시험 당일 명령 두 개와 LIMO1 (2026-12-09 밤)
+
+### 20-1. 이미지 두 개 (Docker Hub, arm64)
+
+| 태그 | 베이스 | 크기(압축) | 더한 것 |
+|---|---|---|---|
+| `wj7777/limo_race:pro-humble` | `ros:humble-ros-core-jammy` | 286 MB / 7 레이어 | g++, numpy, yaml, ackermann_msgs, nav2 amcl·map-server·lifecycle-manager, tf2-ros-py |
+| `wj7777/limo_race:limo1-humble` | `yspark98/limo1_humble` | 1.67 GB + 우리 레이어 | `libgeographic19`, `ros-humble-geographic-msgs`, `ros-humble-ackermann-msgs` |
+
+둘 다 `docker buildx --platform linux/arm64`(x86 + qemu-aarch64 binfmt)로 빌드했다. PRO 이미지에는
+Cartographer 가 없다(제공 맵 주행 전용). 직접 매핑까지 하려면 `--build-arg PRO_MAPPING=1` 로 빌드한다.
+
+**LIMO1 이미지에서 조교 스택을 건드리면 깨진다.** 처음에는 PRO 와 같은 목록(nav2 세 패키지 등)을
+설치했는데, 조교 이미지에는 **nav2 1.1.9(2023-08)가 이미 전부 깔려 있고** apt 후보는 1.1.20(2026-11)
+이라서 `nav2_map_server` 만 새 버전이 되고 `nav2_util` 은 1.1.9 로 남아
+`undefined symbol: nav2_util::LifecycleNode::on_rcl_preshutdown` 로 map_server 가 **127 로 죽었다**
+(x86 qemu 에서 `dds_check --map-server` 로 재현·확인). 조교 이미지의 1.1.9 map_server 는 그대로도
+정상 동작한다. 그래서 우리 레이어는 **없는 것만** 넣는다 — `rviz2`·`xacro`·`robot_state_publisher`·
+`joint_state_publisher`·`tf2_ros_py`·`cartographer_ros`·`numpy`·`yaml`·`g++`·`angles`·
+`diagnostic_updater` 는 이미 있다. Dockerfile 마지막 RUN 이 map_server 실행·실행 파일·import 를
+빌드 시점에 확인해서 같은 실수를 다시 밀지 못하게 한다.
+
+### 20-2. 명령 두 개
+
+- `sp [맵폴더]` — 와이파이 켠 상태 1회. `git pull --ff-only`(실패해도 계속), 기종 이미지 `docker pull`
+  (실패하면 그 기종 Dockerfile 로 빌드), 맵 폴더를 주면 `mc` 로 `maps/exam` 설치.
+- `rr [exam]` — 와이파이 끈 뒤 터미널 하나. `real/race/tools/exam_host.sh`(호스트) +
+  `exam_drive.sh`(컨테이너) 두 스크립트다. 단계: 기종 → 맵이름 → 와이파이 → 정리 → 이미지 →
+  bringup → 토픽대기 → 통신점검 → (exam 이면) RViz·경로계산 → 주행. 실패하면
+  `rr 실패: [단계] 이유` 한 줄만 찍는다.
+- 기종은 device-tree(`Orin`→PRO, `Nano`→LIMO1)로 정하고, 못 읽으면 **출발하지 않고** `LIMO_MODEL` 을
+  요구한다. `sh` 함수에 `timeout` 을 직접 못 거는 버그를 테스트로 잡았다(`timeout limo_sc_docker …` 는
+  `No such file or directory`) — `limo_sc_docker_t <초>` 래퍼를 쓴다.
+- PRO 는 bringup 을 호스트 백그라운드(12-08 검증 조합: `wego_ws` + `ROS_LOCALHOST_ONLY=1` + FastDDS),
+  LIMO1 은 호스트에 ROS 가 없으므로 **주행과 같은 컨테이너 안**에서 돌려 컨테이너 간 통신을 아예 없앤다.
+- 전송은 환경변수로 덮을 수 있어 3-A 폴백이 한 줄이다
+  (`RMW_IMPLEMENTATION=rmw_cyclonedds_cpp ROS_LOCALHOST_ONLY=0 CYCLONEDDS_URI=… rr exam`).
+- `dds_check.py --map-server <map.yaml>` 가 추가됐다. map_server 를 띄워
+  **`map_server/get_state`** 를 물어보고 죽이는데, 이게 컨테이너 안 `lifecycle_manager` 가 무한히
+  기다리던 바로 그 서비스다. map_server 가 먼저 죽으면 종료코드까지 한 줄로 찍는다.
+
+### 20-3. LIMO1 로봇 모델 — 수업 xacro 는 그대로 쓸 수 없다
+
+`limo_description/urdf/limo_ackerman.xacro` 는 `<xacro:limo_depth_camera>` 를 부르는데
+같은 패키지의 `limo_xacro.xacro` 에는 그 매크로가 **없다**(`limo_wheel`, `limo_laser`, `limo_imu` 뿐).
+그래서 xacro 가 `unknown macro name: xacro:limo_depth_camera` 로 실패하고 bringup 이 서지 않는다.
+수업 기본값 `limo_four_diff.xacro` 에는 깊이 카메라가 없어서 조교 쪽에서는 드러나지 않는다.
+대응은 두 겹이다.
+
+1. 저장소에 카메라 없는 `real/launch/urdf/limo_nocam.xacro` 를 넣고 LIMO1 에서 먼저 쓴다.
+   수업 `limo_xacro.xacro`·`limo_steering_hinge.xacro` 를 그대로 include 하고 Gazebo include 와
+   깊이 카메라만 뺐다. 링크 11개 / 조인트 10개, `base_link -> laser_link` 는 (0.103, 0, -0.034)
+   = `default_LIMO1.yaml` 의 `lidar_x_m`·`lidar_z_m` 와 같은 값이다.
+2. 그래도 xacro 가 실패하면 bringup 이 거부하지 않고 `base_link -> laser_link` static TF 로 내려간다
+   (주행에 필요한 TF 세 개 중 나머지는 AMCL·EKF 가 낸다).
+
+조교 워크스페이스·공용 드라이버는 고치지 않았다. `overlay.sh` 는 기종을 보고
+PRO 는 `wego_ws`, LIMO1 은 `limo_basic_ws` 를 먼저 찾고, 같은 셸에서 두 번 source 해도
+한 번만 올린다(`LIMO_OVERLAY_SOURCED`). 라이다 `frame_id` 는 `ydlidar.yaml` 의 `laser_link`,
+EKF 는 조교 launch 와 같은 노드 이름 `ekf_filter_node_odom` + `params/limo_ekf.yaml` 이라
+출력은 `/odometry/filtered`, TF 는 `odom -> base_link` 다. `control_mode` 는 두 기종이 같은
+펌웨어 상태 바이트이고(`limo_driver.cpp` 의 `frame.data[1]` 그대로), 설정도 둘 다
+`command_control_mode: 1`·`ackermann_motion_mode: 1` 이다.
+
+### 20-4. LIMO1 프로필 시뮬 (188 빔 / ±90° / 8 Hz, `--profile LIMO1`)
+
+`real/config/default_LIMO1.yaml` + `topics.scan=/scan_real_like` 사본, 오늘 main 코드,
+`run_sim.sh` 6회 직렬. 전부 `pass_run: true`(Gazebo 참값 랩 검증 포함), **접촉 0**.
+
+| 실행 | 랩 | 랩타임(s) | 최대 정지 | 장애물 최소 거리 |
+|---|---|---|---|---|
+| Q1 a | 3 | 45.19 / 42.92 / 42.85 = **130.96** | 1.08 s | — |
+| Q1 b | 3 | 43.05 / 42.89 / 42.92 = **128.86** | 0.10 s | — |
+| Q1 c | 3 | 43.05 / 42.99 / 43.12 = **129.16** | 0.16 s | — |
+| 정적 003 (2개) | 2 | 45.36 / 45.06 | 0.14 s | 0.362 / 0.587 m |
+| 정적 001 (2개) | 2 | 48.80 / 49.28 | 0.36 s | **0.090** / 0.536 m |
+| 정적 002 (2개) | 2 | 50.69 / 49.15 | 0.40 s | 0.122 / 0.311 m |
+
+- Q1 세 번의 폭은 128.86~130.96 s 로 PRO 기준선(130.6~131.9)과 12-02 LIMO1 1회(130.19)와 같은 대역이다.
+  1랩만 42.85~45.19 로 흔들리는 것도 예전과 같다(출발 직후 위치추정 수렴).
+- 같은 월드 003 짝비교: PRO 249 빔(12-02) 0.308 / 0.551 → LIMO1 188 빔(오늘) 0.362 / 0.587.
+  **±90° 로 좁아져도 2개 장애물 회피가 나빠지지 않았다.**
+- 정적 001·002 는 한쪽 장애물에 0.090 m·0.122 m 까지 붙었다(쓸린 하한 0.072 m). 접촉은 0 이지만
+  **배치에 따라 여유가 10 cm 아래로 내려간다** — 실차에서는 장애물 사이를 지날 때가 가장 위험하다.
+- 유령 정적 트랙: 빈 트랙 3랩에서 `tracks_seen: 0`, `ghost_avoid_events: 0`(실차 12-09 전에는 8개가
+  남았다). 장애물 월드는 2개 박스에 트랙 5~8개(트랙 쪼개짐, 양쪽 다 피하므로 무해)다.
+- `--laps` 검증은 `run_sim.sh` 인자에 `--path-npz` 가 있어야 켜진다. 이번 배치는 빼고 돌려서
+  `sim_groundtruth.py --summarize --path-npz …` 로 같은 함수로 다시 판정했다(재주행 없음).
+
+### 20-5. Jetson Nano 연산 여유 — 추정
+
+측정은 x86(Ryzen 7 6800H)이고 환산은 16-10 과 같은 방식이다: **Orin ×3, Nano ×7**
+(A57 1.43 GHz 대 Zen3+ 단일코어 공개 벤치 비 6~8배의 중간값). 라이다 8 Hz = **125 ms** 예산.
+
+| 실행 | scan_ms 평균 / p95 / 최대 | Nano 환산 평균 / p95 | plan_ms 평균 / p95 | plan_age 최대 |
+|---|---|---|---|---|
+| Q1 (빈 트랙, 3회) | 2.4~2.5 / 4.8~5.2 / 11.6~15.9 | **17 / 35** | 0.10~0.11 / 0.16 | 0.175~0.177 s |
+| 정적 2개 (3회) | 5.5~7.6 / 16.2~23.5 / 28.4~57.2 | **38~53 / 113~165** | 2.6~4.6 / 10.7~16.9 | 0.193~0.228 s |
+
+- 빈 트랙은 Nano 에서도 평균 17 ms / p95 35 ms 로 125 ms 예산 안에 넉넉히 들어간다.
+- 장애물 2개가 보이면 p95 가 113~165 ms 로 **예산을 넘길 수 있다** — 스캔 한두 장을 건너뛰는 수준이고
+  게이트 `scan_min_hz` 5.0 Hz(=200 ms)는 지킨다.
+- `plan_age` 는 계산이 아니라 **계획 주기**가 지배한다(빈 트랙에서 plan_ms 가 0.11 ms 인데도 0.175 s).
+  그래서 `plan_age(Nano) ≈ 0.17 + 계산분×7` 로 보면 최악 0.17 + 0.058×7 ≈ **0.58 s**,
+  정지 한계 `plan_age.stop_after_s` 1.5 s 안이다. 16-10 처럼 ×7 을 통째로 곱하면 1.6 s 로 과대평가다.
+- 이 여유는 **C++ 정렬이 켜져 있어서** 나온 것이다(여섯 번 모두 `align cpp`). 파이썬으로 떨어지면
+  x86 에서만 +20 ms 이므로 Nano 에서는 예산을 확실히 넘는다. 실차에서 10초 상태 줄의 `align cpp` 를
+  반드시 확인한다(이미지에 `g++` 가 있어 자동 빌드된다).
+- Nano 는 코어가 4개뿐이라 주행 중에는 RViz 를 띄우지 않는다. `rr` 은 경로 계산이 끝나면 RViz 를
+  스스로 닫고 주행으로 넘어간다.
+- **실측이 아니다.** Nano 에서 한 번이라도 돌리면 `race_node_real.json` 의 `scan_ms_max`·`plan_age_max`
+  와 10초 상태 줄로 이 표를 바로 대체한다.

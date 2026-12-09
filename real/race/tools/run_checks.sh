@@ -18,7 +18,7 @@ for suite in test_safety test_obstacles test_review_regressions test_tracking_co
   echo "$suite: PASS"
 done
 "$TASK_PYTHON" -m compileall -q real/race real/diag real/launch
-for script in sc.sh docker/run_robot.sh docker/pro.sh real/race/tools/run_sim.sh real/race/tools/simctl.sh real/race/tools/run_checks.sh real/race/tools/overlay.sh real/race/tools/sim_lock.sh real/race/cpp/build.sh; do
+for script in sc.sh docker/run_robot.sh docker/pro.sh real/race/tools/run_sim.sh real/race/tools/simctl.sh real/race/tools/run_checks.sh real/race/tools/overlay.sh real/race/tools/sim_lock.sh real/race/cpp/build.sh real/race/tools/exam_host.sh real/race/tools/exam_drive.sh; do
   bash -n "$script"
 done
 git diff --check
