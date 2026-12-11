@@ -232,9 +232,10 @@ race:
     cluster_min_points: 4
     track:
       gate_m: 0.5
-      vehicle_hold_s: 0.0
+      vehicle_hold_s: 0.8
       vehicle_hold_size_m: 0.30
       vehicle_hold_range_m: 1.5
+      vehicle_hold_disp_m: 0.12
       confirm_hits: 3
       dynamic_speed: 0.1
       dynamic_hits: 4

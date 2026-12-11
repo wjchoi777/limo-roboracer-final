@@ -201,12 +201,12 @@ class RejoinHandsBackWhenItFindsNothing(unittest.TestCase):
 
 
 class DeferVehicleGate(unittest.TestCase):
-    def track(self, age=0.1, size=0.37, x=2.0):
+    def track(self, age=0.1, size=0.37, x=2.0, moved=0.0):
         return S(t_first=10.0 - age, size=np.array([size, size]),
-                 x=np.array([x, 0.0, 0.0, 0.0]))
+                 x=np.array([x, 0.0, 0.0, 0.0]), displacement=moved)
 
-    def defer(self, track, hold=0.8, size=0.30, rng=1.5):
-        return rn.defer_vehicle_track(track, (0.0, 0.0, 0.0), 10.0, hold, size, rng)
+    def defer(self, track, hold=0.8, size=0.30, rng=1.5, disp=0.0):
+        return rn.defer_vehicle_track(track, (0.0, 0.0, 0.0), 10.0, hold, size, rng, disp)
 
     def test_a_car_sized_track_seen_for_a_moment_far_ahead_is_deferred(self):
         self.assertTrue(self.defer(self.track()))
@@ -222,6 +222,22 @@ class DeferVehicleGate(unittest.TestCase):
 
     def test_the_hold_can_be_switched_off(self):
         self.assertFalse(self.defer(self.track(), hold=0.0))
+
+    def test_a_cluster_that_has_already_drifted_is_deferred_whatever_its_size(self):
+        small_mover = self.track(size=0.20, moved=0.18)
+        self.assertFalse(self.defer(small_mover))
+        self.assertTrue(self.defer(small_mover, disp=0.12))
+
+    def test_a_standing_box_is_still_a_gate_with_the_drift_rule_on(self):
+        self.assertFalse(self.defer(self.track(size=0.20, moved=0.03), disp=0.12))
+
+    def test_the_drift_rule_still_respects_the_watch_time_and_the_range(self):
+        self.assertFalse(self.defer(self.track(size=0.20, moved=0.5, age=0.9), disp=0.12))
+        self.assertFalse(self.defer(self.track(size=0.20, moved=0.5, x=1.2), disp=0.12))
+
+    def test_a_track_without_a_displacement_field_is_handled(self):
+        self.assertTrue(self.defer(S(t_first=9.9, size=np.array([0.37, 0.37]),
+                                     x=np.array([2.0, 0.0, 0.0, 0.0])), disp=0.12))
 
     def test_a_broken_track_is_not_deferred(self):
         self.assertFalse(self.defer(S(t_first=float('nan'), size=np.array([0.4, 0.4]),

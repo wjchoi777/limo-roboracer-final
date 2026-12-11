@@ -220,7 +220,7 @@ def trajectory_clearances(checker, traj, obs_pts, dynamic_obstacles=(), age=0.0)
                               dynamic_obstacles=dynamic_obstacles, age=age)
 
 
-def defer_vehicle_track(track, pose, now, hold_s, size_m, range_m):
+def defer_vehicle_track(track, pose, now, hold_s, size_m, range_m, disp_m=0.0):
     """True while a newly seen, car-sized track far ahead must not become a gate.
 
     A rival driving away is reborn as a static track every time it leaves and
@@ -235,11 +235,13 @@ def defer_vehicle_track(track, pose, now, hold_s, size_m, range_m):
         age = float(now) - float(track.t_first)
         big = max(float(track.size[0]), float(track.size[1]))
         gap = math.hypot(float(track.x[0]) - pose[0], float(track.x[1]) - pose[1])
+        moved = float(getattr(track, 'displacement', 0.0))
     except (TypeError, ValueError, IndexError):
         return False
-    if not (math.isfinite(age) and math.isfinite(big) and math.isfinite(gap)):
+    if not all(math.isfinite(v) for v in (age, big, gap, moved)):
         return False
-    return bool(age < hold_s and big >= size_m and gap > range_m)
+    car_like = big >= size_m or (disp_m > 0.0 and moved >= disp_m)
+    return bool(age < hold_s and car_like and gap > range_m)
 
 
 def reseed_due(untrusted_s, moved_m, since_last_s, events, cfg):
@@ -590,6 +592,7 @@ class RaceNodeReal(Node):
         self.vehicle_hold_s = float(_tr.get('vehicle_hold_s', 0.8))
         self.vehicle_hold_size_m = float(_tr.get('vehicle_hold_size_m', 0.30))
         self.vehicle_hold_range_m = float(_tr.get('vehicle_hold_range_m', 1.5))
+        self.vehicle_hold_disp_m = float(_tr.get('vehicle_hold_disp_m', 0.12))
         self.vehicle_hold_events = 0
         self._veh_hold_log = 0.0
         self.planner_kind = 'frenet'
@@ -1282,7 +1285,8 @@ class RaceNodeReal(Node):
         deferred = 0
         for t in statics:
             if defer_vehicle_track(t, pose, scan_t, self.vehicle_hold_s,
-                                   self.vehicle_hold_size_m, self.vehicle_hold_range_m):
+                                   self.vehicle_hold_size_m, self.vehicle_hold_range_m,
+                                   self.vehicle_hold_disp_m):
                 deferred += 1
                 continue
             obs_pts.append(ob.box_outline(t.x[0], t.x[1],
