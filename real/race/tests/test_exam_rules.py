@@ -40,6 +40,7 @@ class Fake:
     remote_blocked = rn.RaceNodeReal.remote_blocked
     remote_estop_if_needed = rn.RaceNodeReal.remote_estop_if_needed
     restart_pose_fix = rn.RaceNodeReal.restart_pose_fix
+    request_repose = rn.RaceNodeReal.request_repose
     request_go = rn.RaceNodeReal.request_go
     set_estop = rn.RaceNodeReal.set_estop
     handle_keys = rn.RaceNodeReal.handle_keys
@@ -65,6 +66,10 @@ class Fake:
         self.restart_fix_t = 0.0
         self.restart_fix_ok = 0
         self.restart_fix_refused = 0
+        self.repose_ok = 0
+        self.repose_refused = 0
+        self.repose_why = ''
+        self._search = None
         self.rc_estop_events = 0
         self.kappa_prev = 0.0
         self.lat_i = 0.0
@@ -84,6 +89,11 @@ class Fake:
 
     def reseed_pose(self, pose):
         self.seeded.append(tuple(pose))
+
+    def search_pose_globally(self):
+        if self._search is None:
+            self.repose_why = 'two places on the track match almost equally'
+        return self._search
 
     def _publish_twist(self, v, omega):
         self.sent = (v, omega)
@@ -269,6 +279,49 @@ class BothModels(unittest.TestCase):
             restart = cfg['race']['localization']['reseed']
             self.assertEqual(float(restart['max_fix_m']), 0.25, model)
             self.assertEqual(float(restart['max_fix_rad']), 0.20, model)
+
+
+class Repose(unittest.TestCase):
+    def test_pose_re_matches_the_standing_car_and_seeds_it(self):
+        n = Fake()
+        self.assertTrue(n.request_repose('keyboard'))
+        self.assertEqual(n.seeded, [(1., 2., 0.1)])
+        self.assertEqual(n.restart_fix, 'passed')
+        self.assertEqual(n.repose_ok, 1)
+
+    def test_pose_falls_back_to_a_whole_path_laser_search(self):
+        n = Fake(fix=(None, 'scan matches the map at 0.330 m, over the 0.140 m limit', 0.33))
+        n._search = ((7.0, 1.2, 1.9), 200, 0.052, 0.067)
+        self.assertTrue(n.request_repose('keyboard'))
+        self.assertEqual(n.seeded, [(7.0, 1.2, 1.9)])
+        self.assertEqual(n.restart_fix, 'pending')
+        self.assertTrue(any('경로 200 번' in m for m in n.logs))
+
+    def test_an_ambiguous_place_is_refused_and_says_what_to_do(self):
+        n = Fake(fix=(None, 'scan matches the map at 0.330 m, over the 0.140 m limit', 0.33))
+        self.assertFalse(n.request_repose('keyboard'))
+        self.assertEqual(n.seeded, [])
+        self.assertEqual(n.repose_refused, 1)
+        self.assertIn('코너', n.logs[-1])
+
+    def test_pose_is_refused_while_the_car_is_driving(self):
+        n = Fake()
+        n.started = True
+        self.assertFalse(n.request_repose('/race/repose'))
+        self.assertEqual(n.seeded, [])
+        self.assertIn('주행 중', n.logs[-1])
+
+    def test_pose_is_accepted_again_once_the_car_is_stopped(self):
+        n = Fake()
+        n.started = True
+        n.estop = True
+        self.assertTrue(n.request_repose('/race/repose'))
+
+    def test_pose_without_a_scan_yet_is_refused_without_seeding(self):
+        n = Fake()
+        n.scan_usable = False
+        self.assertFalse(n.request_repose('keyboard'))
+        self.assertEqual(n.seeded, [])
 
 
 class ExamDayRules(unittest.TestCase):

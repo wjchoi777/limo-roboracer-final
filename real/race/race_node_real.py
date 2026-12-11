@@ -797,6 +797,7 @@ class RaceNodeReal(Node):
                                  callback_group=self.cb_plan)
         self.create_subscription(Bool, '/race/estop', self.on_estop, 10)
         self.create_subscription(Bool, '/race/go', self.on_go, 10)
+        self.create_subscription(Bool, '/race/repose', self.on_repose, 10)
         self.state_pub = self.create_publisher(String, '/race/state', 10)
         self.state_pub_t = float('-inf')
         self.nomotion_client = self.create_client(Empty, '/request_nomotion_update',
@@ -848,6 +849,9 @@ class RaceNodeReal(Node):
         self.restart_fix_t = 0.0
         self.restart_fix_ok = 0
         self.restart_fix_refused = 0
+        self.repose_ok = 0
+        self.repose_refused = 0
+        self.repose_why = ''
         self.lap_count = 0
         self.lap_start = None
         self.progress = 0
@@ -1064,6 +1068,64 @@ class RaceNodeReal(Node):
     def on_go(self, msg):
         if msg.data:
             self.request_go('/race/go')
+
+    def search_pose_globally(self):
+        msg = self.scan
+        if msg is None or not getattr(self, 'scan_usable', False):
+            self.repose_why = '쓸 수 있는 스캔이 없다'
+            return None
+        try:
+            r = np.asarray(msg.ranges, dtype=np.float64)
+            ang = msg.angle_min + np.arange(len(r)) * msg.angle_increment
+            cfg = dict(self.reloc_cfg)
+            cfg['range_max_m'] = min(float(cfg['range_max_m']), float(msg.range_max))
+            if self.reloc_inside is None:
+                self.reloc_inside = rz.inside_field(self.localization_field, cfg['cap_m'])
+            out = rz.search(self.localization_field, self.path_xy, self.path_heading, r, ang,
+                            (self.lidar_x, self.lidar_y, self.lidar_yaw), cfg,
+                            inside=self.reloc_inside)
+        except (ValueError, TypeError, AttributeError, IndexError) as exc:
+            self.repose_why = 'search raised %s' % type(exc).__name__
+            return None
+        if not out['ok'] or out['pose'] is None:
+            self.repose_why = out['why']
+            return None
+        return (tuple(float(v) for v in out['pose']), int(out['idx']),
+                float(out['cost']), float(out['margin']))
+
+    def request_repose(self, source='keyboard'):
+        if self.started and not self.estop and not self.halted:
+            self.log('위치 재설정 거부 (%s): 주행 중이다. stop 으로 세운 뒤 pose 를 친다' % source)
+            return False
+        pose = self.pose
+        if pose is None or not getattr(self, 'scan_usable', False):
+            self.repose_refused += 1
+            self.log('위치 재설정 거부: 쓸 수 있는 스캔·자세가 아직 없다. 잠시 뒤 pose 를 다시 친다')
+            return False
+        prop, why, cost = self.verified_reseed_pose(pose, prefer_refine=True)
+        if prop is not None:
+            self.reseed_pose(prop)
+            self.restart_fix = 'passed'
+            self.repose_ok += 1
+            self.log('위치 재설정 통과: 지도 일치 %.3f m (한계 %.3f), %s — go 로 출발한다'
+                     % (cost, self.match_max, why))
+            return True
+        found = self.search_pose_globally()
+        if found is None:
+            self.repose_refused += 1
+            self.log('위치 재설정 거부: %s. 차를 코너로 옮기고 pose 를 다시 치거나 '
+                     'RViz 2D Pose Estimate 로 자리를 찍는다' % self.repose_why)
+            return False
+        self.reseed_pose(found[0])
+        self.restart_fix = 'pending'
+        self.repose_ok += 1
+        self.log('위치 재설정: 레이저가 경로 %d 번 지점과 맞았다 (일치 %.3f m, 여유 %.3f m) '
+                 '— 지도 일치를 보고 go 를 친다' % (found[1], found[2], found[3]))
+        return True
+
+    def on_repose(self, msg):
+        if msg.data:
+            self.request_repose('/race/repose')
 
     def publish_state(self, now):
         if now - self.state_pub_t < 0.5:
@@ -3181,6 +3243,8 @@ def summarize(session, args, node):
         'rejoin_rejects_total': getattr(node, 'rejoin_rejects_total', 0),
         'align_backend': getattr(node.aligner, 'cpp_backend', 'python'),
         'reseed_events': getattr(node, 'reseed_events', 0),
+        'repose_ok': getattr(node, 'repose_ok', 0),
+        'repose_refused': getattr(node, 'repose_refused', 0),
         'vehicle_hold_events': getattr(node, 'vehicle_hold_events', 0),
         'wall_creep_events': getattr(node, 'wall_creep_events', 0),
         'rejoin_giveups': getattr(node, 'rejoin_giveups', 0),
