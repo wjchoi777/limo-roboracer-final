@@ -1395,7 +1395,8 @@ class RaceNodeReal(Node):
         if self.planner_kind == 'frenet':
             _plan_extra['dynamic_tracks'] = [
                 dict(id=t.id, x=float(t.x[0]), y=float(t.x[1]), vx=float(t.x[2]), vy=float(t.x[3]),
-                     r=max(t.radius(), .1), static=bool(t.static)) for t in confirmed]
+                     r=max(t.radius(), .1), static=bool(t.static),
+                     disp=float(getattr(t, 'displacement', 0.0))) for t in confirmed]
         idxs, off, cap, info = self.planner.plan(
             _plan_idx, n_ahead, 5, plan_obs, _prev_offset, self.speed_max,
             pose=pose, v=_plan_v, kappa0=_plan_kappa, prev_cap=_prev_cap,
@@ -1457,7 +1458,8 @@ class RaceNodeReal(Node):
                             i['obs_clear'], i.get('plan_obs_clear', i['obs_clear']),
                             i['wall_clear'], i['feasible'],
                             ' (side held)' if i.get('held') else '',
-                            ' [rollout]' if i.get('rollout') else '', i['speed_cap']))
+                            (' [lead]' if i.get('lead') else '')
+                            + (' [rollout]' if i.get('rollout') else ''), i['speed_cap']))
                 if i.get('relax_stage', 0) > 0:
                     self.log('  margins relaxed to stage %d: obstacle %.3f m, wall %.3f m'
                              % (i['relax_stage'], i['need_obs'], i['need_wall']))
@@ -3245,6 +3247,7 @@ def summarize(session, args, node):
         'reseed_events': getattr(node, 'reseed_events', 0),
         'repose_ok': getattr(node, 'repose_ok', 0),
         'repose_refused': getattr(node, 'repose_refused', 0),
+        'lead_pass_events': getattr(node.planner, 'lead_pass_events', 0),
         'vehicle_hold_events': getattr(node, 'vehicle_hold_events', 0),
         'wall_creep_events': getattr(node, 'wall_creep_events', 0),
         'rejoin_giveups': getattr(node, 'rejoin_giveups', 0),

@@ -94,6 +94,29 @@ class FrenetPlanner:
         self.sweep_lost_hold = float(c.get('sweep_lost_hold_s', 3.0))
         self.sweep_yield_gap = float(c.get('sweep_yield_gap_m', 0.9))
         self.late_transition = bool(c.get('late_transition', False))
+        lead = dict(c.get('lead', {}) or {})
+        self.lead_enable = bool(int(lead.get('enable', 0)))
+        self.lead_pad = float(lead.get('pad_m', 0.05))
+        self.lead_speed_frac = float(lead.get('max_speed_frac', 0.85))
+        self.lead_gain_min = float(lead.get('min_gain_mps', 0.15))
+        self.lead_range = float(lead.get('range_m', 3.0))
+        self.lead_min_ahead = float(lead.get('min_ahead_m', 1.6))
+        self.lead_horizon = float(lead.get('horizon_s', 4.0))
+        self.lead_reserve = float(lead.get('reserve_m', 0.5))
+        self.lead_cooldown = float(lead.get('cooldown_s', 2.0))
+        self.lead_backoff_enable = bool(int(lead.get('backoff', 1)))
+        self.lead_backoff_drop = float(lead.get('backoff_drop_mps', 0.25))
+        self.lead_backoff_floor = float(lead.get('backoff_floor_mps', 0.25))
+        self.lead_backoff_max_s = float(lead.get('backoff_max_s', 6.0))
+        self.lead_hold_s = float(lead.get('hold_s', 1.0))
+        self.lead_min_disp = float(lead.get('min_disp_m', 0.5))
+        self.lead_pass_speed = float(lead.get('pass_speed_mps', 0.0))
+        self.lead_quiet_until = 0.0
+        self.lead_pass_until = 0.0
+        self.lead_backoff_cap = None
+        self.lead_backoff_since = None
+        self.lead_gate_active = False
+        self.lead_pass_events = 0
         self._yield_gap_k = None
         self._yield_sweep = False
         self._now = 0.0
@@ -408,6 +431,12 @@ class FrenetPlanner:
                               intervals=[(float(latb[okb].min()), float(latb[okb].max()))],
                               dynamic=True, pts=boxes))
             swept.append(len(gates) - 1)
+        if self.lead_enable:
+            for t in tracks:
+                lead = self._lead_gate(idxs, k0, s_local, t, speed_max, pad_k)
+                if lead is not None:
+                    gates.append(lead)
+                    break
         gates.sort(key=lambda g: g['ka'])
         merged = []
         for g in gates:
@@ -418,6 +447,7 @@ class FrenetPlanner:
                 m['ka_core'] = min(m['ka_core'], g['ka_core'])
                 m['intervals'] += g['intervals']
                 m['dynamic'] = m['dynamic'] or g['dynamic']
+                m['lead'] = bool(m.get('lead')) or bool(g.get('lead'))
                 m['pts'] = np.vstack([m['pts'], g['pts']])
                 if g.get('sweep') == 'yield' or m.get('sweep') == 'yield':
                     m['sweep'] = 'yield'
@@ -429,6 +459,92 @@ class FrenetPlanner:
             else:
                 merged.append(dict(g))
         return merged[:self.max_gates]
+
+    def _lead_gate(self, idxs, k0, s_local, obj, speed_max, pad_k):
+        if not self.lead_enable or self._now < self.lead_quiet_until:
+            return None
+        try:
+            x, y = float(obj['x']), float(obj['y'])
+            vx, vy = float(obj.get('vx', 0.0)), float(obj.get('vy', 0.0))
+            r = max(float(obj.get('r', 0.1)), 0.1)
+            moved = float(obj.get('disp', 0.0))
+        except (KeyError, TypeError, ValueError):
+            return None
+        if not all(math.isfinite(v) for v in (x, y, vx, vy, r, moved)):
+            return None
+        if bool(obj.get('static', False)) or moved < self.lead_min_disp:
+            return None
+        sp = math.hypot(vx, vy)
+        v_use = float(speed_max)
+        if sp < self.sweep_move_speed or sp > self.lead_speed_frac * v_use:
+            return None
+        gain = v_use - sp
+        if gain < self.lead_gain_min:
+            return None
+        h = self.heading[idxs[int(np.argmin(((self.path_xy[idxs] - [x, y]) ** 2).sum(axis=1)))]]
+        if (vx * math.cos(h) + vy * math.sin(h)) / sp < self.same_dir_cos:
+            return None
+        k_now = int(np.argmin(((self.path_xy[idxs] - [x, y]) ** 2).sum(axis=1)))
+        ahead = float(s_local[k_now] - s_local[k0])
+        passing = self._now < self.lead_pass_until
+        if ahead > self.lead_range or ahead <= -(self.hl + self.lead_reserve):
+            return None
+        rr = max(r, 0.1) + self.lead_pad
+        if ahead < self.lead_min_ahead and not passing:
+            if ahead <= 0.0:
+                return None
+            self._lead_backoff(idxs, k_now, sp, rr)
+            return None
+        t_pass = min((ahead + 2.0 * self.hl + self.lead_reserve) / gain, self.lead_horizon)
+        _, lat_now = self._project_global(x, y)
+        ts = np.arange(0.0, t_pass + 1e-9, self.dyn_step)
+        steps = np.unique(np.minimum(k_now + np.round(sp * ts / self.mean_ds).astype(int),
+                                     len(idxs) - 1))
+        spots = self.path_xy[idxs[steps]] + self.normals[idxs[steps]] * lat_now
+        heads = self.heading[idxs[steps]]
+        boxes = np.vstack([ob.footprint(spots[j, 0], spots[j, 1], float(heads[j]),
+                                        2 * rr, 2 * rr, n_side=4)
+                           for j in range(len(spots))])
+        k, lat, along = self._project(boxes, idxs)
+        room = np.maximum(self.left_b[idxs[k]], self.right_b[idxs[k]]) + 0.5
+        ok = (along < 0.3 + rr) & (np.abs(lat) < room)
+        if not np.any(ok):
+            return None
+        ka, kb = int(k[ok].min()), int(k[ok].max())
+        if kb + pad_k < k0 or (ka <= k0 and not passing):
+            return None
+        gate = dict(ka=max(ka - pad_k, 0), kb=min(kb + pad_k, len(idxs) - 1),
+                    ka_core=ka, kb_core=kb,
+                    intervals=self._intervals(lat[ok]),
+                    dynamic=True, pts=boxes[ok], lead=True,
+                    pass_speed=(min(v_use, self.lead_pass_speed) if self.lead_pass_speed > 0.0
+                                else v_use))
+        cands, _, _ = self._candidates(gate, idxs, self.obs_clear[0], self.wall_clear[0])
+        if len(cands) == 0:
+            self._count('lead_no_lane')
+            return None
+        self._count('lead_gate')
+        self.lead_gate_active = True
+        self.lead_pass_until = self._now + self.lead_hold_s
+        return gate
+
+    def _lead_backoff(self, idxs, k_now, sp, rr):
+        if not self.lead_backoff_enable:
+            return
+        i = int(idxs[k_now])
+        need = self.hw + self.obs_clear[0] + rr + self.wall_clear[0]
+        if max(float(self.left_b[i]), float(self.right_b[i])) < need:
+            self._count('lead_backoff_no_room')
+            return
+        if self.lead_backoff_since is None:
+            self.lead_backoff_since = self._now
+        elif self._now - self.lead_backoff_since > self.lead_backoff_max_s:
+            self._count('lead_backoff_expired')
+            self.lead_quiet_until = self._now + self.lead_cooldown
+            self.lead_backoff_since = None
+            return
+        self.lead_backoff_cap = max(sp - self.lead_backoff_drop, self.lead_backoff_floor)
+        self._count('lead_backoff')
 
     def _candidates(self, gate, idxs, need_obs, need_wall):
         span = idxs[gate['ka']:gate['kb'] + 1]
@@ -461,7 +577,25 @@ class FrenetPlanner:
         prof[k_from:] = vals
         return prof
 
-    def plan(self, start_idx, n_ahead, n_back, obs_pts, prev_offset, speed_max,
+    def plan(self, *args, **kwargs):
+        self.lead_backoff_cap = None
+        self.lead_gate_active = False
+        out = self._plan_once(*args, **kwargs)
+        if self.lead_gate_active and float(np.max(out[2])) <= 1e-6:
+            self.lead_quiet_until = self._now + self.lead_cooldown
+            self.lead_backoff_since = None
+            self._count('lead_gate_withdrawn')
+            self.lead_backoff_cap = None
+            self.lead_gate_active = False
+            out = self._plan_once(*args, **kwargs)
+        if self.lead_gate_active:
+            self.lead_backoff_since = None
+            self.lead_pass_events += 1
+        if self.lead_backoff_cap is not None:
+            out = (out[0], out[1], np.minimum(out[2], float(self.lead_backoff_cap)), out[3])
+        return out
+
+    def _plan_once(self, start_idx, n_ahead, n_back, obs_pts, prev_offset, speed_max,
              pose=None, v=0.0, kappa0=0.0, prev_cap=None, static_obs=None,
              dynamic_obstacles=(), obstacle_age=0., initial_lat_i=0., dynamic_tracks=(), now=None):
         started = time.monotonic()
@@ -525,8 +659,16 @@ class FrenetPlanner:
             self.last_side = 0.0
             return idxs, np.zeros(n_win), np.full(n_win, float(speed_max)), info
 
-        all_pts = [statics] + [g['pts'] for g in gates if g['dynamic']]
-        check_pts = np.vstack([p for p in all_pts if len(p)]) if any(len(p) for p in all_pts) else np.zeros((0, 2))
+        def pts_for(group):
+            parts = [statics] + [g['pts'] for g in group if g['dynamic']]
+            return (np.vstack([p for p in parts if len(p)]) if any(len(p) for p in parts)
+                    else np.zeros((0, 2)))
+
+        gates_full = gates
+        gates_base = [g for g in gates if not g.get('lead')]
+        check_full = pts_for(gates_full)
+        check_base = check_full if len(gates_base) == len(gates_full) else pts_for(gates_base)
+        gates, check_pts = gates_full, check_full
 
         stages = list(range(len(self.obs_clear)))
         creep_ok = (self.blocked_since is not None
@@ -551,6 +693,12 @@ class FrenetPlanner:
                 v_stage = min(self.stage_speed[stage], float(speed_max))
                 self.kappa_max = self.kappa_phys * (self.kappa_frac if stage == 0 else 1.0)
                 self._count('tried%d' % stage)
+            if stage == 0:
+                gates, check_pts = gates_full, check_full
+            elif len(gates) != len(gates_base):
+                gates, check_pts = gates_base, check_base
+                self.lead_gate_active = False
+                self._count('lead_dropped_for_relaxed_margin')
             if anchored and stage < 3:
                 result = self._committed(idxs, k0, s_local, prev, gates, check_pts, statics, dyn,
                                          obstacle_age, need_obs, need_wall, v_stage, speed_max,
@@ -618,6 +766,7 @@ class FrenetPlanner:
                               rollout=False, relax_stage=stage, need_obs=need_obs,
                               need_wall=need_wall, plan_obs_clear=oc, dynamic=bool(g['dynamic']),
                               n_points=int(len(g['pts'])), sweep=g.get('sweep'),
+                              lead=bool(g.get('lead')),
                               pass_speed=g.get('pass_speed')))
         cap = self._caps(idxs, k0, s_local, prof, items, None, v_stage, speed_max, stage)
         if self.checker is not None and pose is not None:
@@ -750,7 +899,8 @@ class FrenetPlanner:
                                                        need_wall=need_wall, plan_obs_clear=oc,
                                                        room_l=g['room_l'], room_r=g['room_r'],
                                                        dynamic=bool(g['dynamic']), n_points=int(len(g['pts'])),
-                                                       sweep=g.get('sweep'), pass_speed=g.get('pass_speed'))]
+                                                       sweep=g.get('sweep'), lead=bool(g.get('lead')),
+                                                       pass_speed=g.get('pass_speed'))]
                             if hold_cur:
                                 self._count('hold_current_used')
                             next_beams.append(dict(k=max(g['kb_core'], k_from + 1), d=d_to, dd=0.0, prof=prof, cost=cost,
@@ -913,8 +1063,10 @@ class FrenetPlanner:
             v_curv = np.sqrt(self.a_lat / np.maximum(kap, 1e-6))
         cap = np.minimum(cap, np.where(moving, v_curv, cap))
         for it in items:
-            if it.get('dynamic'):
+            if it.get('dynamic') and not it.get('lead'):
                 cap[:] = np.minimum(cap, v_stage)
+            if it.get('lead') and it.get('pass_speed'):
+                cap[:] = np.minimum(cap, float(it['pass_speed']))
             if it.get('sweep') == 'pass' and it.get('pass_speed'):
                 cap[:] = np.minimum(cap, float(it['pass_speed']))
         if yield_k is not None:

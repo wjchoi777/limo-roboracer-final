@@ -204,6 +204,23 @@ race:
       sweep_yield_gap_m: 0.9
       pass_speed_mps: 0.7
       pass_reserve_s: 0.8
+      lead:
+        enable: 0
+        pad_m: 0.05
+        max_speed_frac: 0.85
+        min_gain_mps: 0.15
+        range_m: 3.0
+        min_ahead_m: 1.6
+        horizon_s: 4.0
+        reserve_m: 0.5
+        cooldown_s: 2.0
+        backoff: 1
+        backoff_drop_mps: 0.25
+        backoff_floor_mps: 0.25
+        backoff_max_s: 6.0
+        hold_s: 1.0
+        pass_speed_mps: 0.0
+        min_disp_m: 0.5
     align:
       enable: true
       cpp: 1
