@@ -73,7 +73,7 @@ def main(argv=None):
     ok = bool(res and res.success)
     print('sim_place: %s at path %.3f -> map (%.3f, %.3f, %.3f rad), world y %+.3f: %s'
           % (args.entity, args.fraction, p[0], p[1], yaw, float(p[1]) + float(off),
-             'ok' if ok else 'FAILED %s' % (res.status_message if res else 'no response')))
+             'ok' if ok else 'FAILED %s' % (getattr(res, 'status_message', '') if res else 'no response')))
     print('sim_place: initial pose %.4f,%.4f,%.5f' % (p[0], p[1], yaw))
     node.destroy_node()
     rclpy.shutdown()

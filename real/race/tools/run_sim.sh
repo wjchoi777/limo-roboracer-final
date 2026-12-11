@@ -9,6 +9,10 @@ TAG="${1:-}"; [ $# -gt 0 ] && shift
 [[ "$TAG" =~ ^[[:alnum:]_-]+$ ]] || { echo 'tag must contain only letters, digits, _ or -'; exit 2; }
 WORLD="${WORLD:-$WS/src/limo_ros2/limo_car/worlds/roboracer/ifac_roboracer.world}"
 LOCK_WAIT="${LOCK_WAIT:-1800}"
+MOVER="${MOVER:-}"
+MOVER_SCRIPT="${MOVER_SCRIPT:-$RACE/sim_worlds/vehicle_obstacle.py}"
+MOVER_ARGS="${MOVER_ARGS:-}"
+MOVER_DURATION="${MOVER_DURATION:-900}"
 RACE_SCRIPT="${RACE_SCRIPT:-$RACE/race_node_real.py}"
 RACE_TIMEOUT="${RACE_TIMEOUT:-700}"
 SCAN_FILTER="${SCAN_FILTER:-}"
@@ -53,9 +57,18 @@ stop_filter() {
   timeout 30 docker exec limo_gazebo_humble bash -lc \
     "kill -INT $pid 2>/dev/null; for i in 1 2 3 4 5; do kill -0 $pid 2>/dev/null || exit 0; sleep 1; done; kill -TERM $pid 2>/dev/null; true" >/dev/null 2>&1 || true
 }
+stop_mover() {
+  local pid
+  [ -f "$D/mover.pid" ] || return 0
+  pid="$(cat "$D/mover.pid" 2>/dev/null)"
+  [[ "$pid" =~ ^[0-9]+$ ]] || return 0
+  timeout 30 docker exec limo_gazebo_humble bash -lc \
+    "kill -TERM $pid 2>/dev/null; for i in 1 2 3 4 5; do kill -0 $pid 2>/dev/null || exit 0; sleep 1; done; kill -KILL $pid 2>/dev/null; true" >/dev/null 2>&1 || true
+}
 cleanup() {
   [ "$CLEANED" -eq 1 ] && return
   CLEANED=1
+  stop_mover
   stop_filter
   stop_extra
   timeout 300 bash "$SIMCTL" stop >/dev/null 2>&1 || true
@@ -160,6 +173,16 @@ start_monitor() {
   done
   return 1
 }
+start_mover() {
+  [ -z "$MOVER" ] && return 0
+  stop_mover
+  timeout 60 docker exec -d limo_gazebo_humble bash -lc "cd $WS && source /opt/ros/humble/setup.bash && echo \$\$ > $D/mover.pid && exec python3 -u $MOVER_SCRIPT --pattern $MOVER --duration $MOVER_DURATION $MOVER_ARGS > $D/mover.log 2>&1" || return 1
+  for i in $(seq 1 20); do
+    if grep -q "service is up" "$D/mover.log" 2>/dev/null; then sleep 8; return 0; fi
+    sleep 1
+  done
+  return 1
+}
 run_race() {
   local race_line ws_quoted
   if [ -n "${RACE_CMD:-}" ]; then
@@ -172,7 +195,7 @@ run_race() {
   echo "race exit=$?"
 }
 start_sim || { echo 'sim failed'; exit 1; }
-echo "sim up (world $(basename "$WORLD"))${SCAN_FILTER:+ scan=$SCAN_FILTER}"
+echo "sim up (world $(basename "$WORLD"))${MOVER:+ mover=$MOVER}${SCAN_FILTER:+ scan=$SCAN_FILTER}"
 start_filter || { echo 'scan filter failed'; exit 1; }
 start_extra || { echo 'extra node failed'; exit 1; }
 run_pre_race || { echo 'pre-race command failed'; exit 1; }
@@ -182,6 +205,7 @@ else
   echo 'SKIP_LOC: the run brings up localization itself'
 fi
 start_monitor || { echo 'ground truth recorder failed'; exit 1; }
+start_mover || { echo 'mover failed'; exit 1; }
 run_race "$@"
 if grep -q 'REFUSING TO START' "$D/run.log" 2>/dev/null; then
   echo 'self check refused - one retry'
@@ -192,6 +216,7 @@ if grep -q 'REFUSING TO START' "$D/run.log" 2>/dev/null; then
   run_pre_race || exit 1
   if [ -z "${SKIP_LOC:-}" ]; then start_loc loc2.log || exit 1; fi
   start_monitor || exit 1
+  start_mover || exit 1
   run_race "$@"
 fi
 cleanup
