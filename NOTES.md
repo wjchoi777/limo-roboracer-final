@@ -1557,3 +1557,35 @@ Frenet 은 **원래부터** `pose` 로 `d0` 를 계산해 그 자리에서 계�
 시간도 같이 적는다. CSV 두 레이아웃에 `rejoin` 열(`off`/`unarmed`/`forward`/`no_target`/`creep`)이
 생겼고, Frenet 은 `_hold` 가 출력한 사유를 `hold_<reason>` 으로 센다. `blocked_creep` 는 발동 횟수·
 시간·포기 여부·최소 장애물 여유·최소 스캔 여유를 보고서에 남긴다.
+
+## 23. 시험 준비 쪽 세 가지 (2026-12-12 야간)
+
+### 23-1. 라이다 스캔을 우리 설정으로 고정한다
+
+로봇의 `wego_ws` params 파일은 수업 자산이라 **읽기만** 한다. bringup 이 그 파일에서 포트·보드레이트·
+기종 값을 그대로 가져오고, **각도·주기·sample_rate·거리만** `real/config/*.yaml` 의 `lidar:` 블록에서
+유도해 덮어쓴 사본을 `logs/run_*/ydlidar_params.yaml` 에 쓴 뒤 그 파일로 드라이버 노드를 띄운다.
+유도식은 `angle_min/max = ±|angle_min_rad|`, `frequency = rate_hz`,
+`sample_rate = round(2π/increment × rate / 1000)` 이고, 기록된 값을 그대로 재현한다 —
+PRO ±110°/10 Hz/**4 kHz**/0.01–64 m, LIMO1 ±90°/8 Hz/**3 kHz**/0.1–12 m (문서의 375 pts/rev × 8 Hz
+= 3 kHz 와 일치). 다른 값이 있으면 배너에 한 줄로 전부 적고(`angle_min -110.0 (로봇 -180.0), ...`),
+params 파일을 못 찾으면 `WARNING` 한 줄과 함께 로봇 launch 를 그대로 쓴다. `LIMO_LIDAR_PARAMS` 로
+기준 파일을, `LIMO_LIDAR_LAUNCH` 로 예전 동작을 지정할 수 있다. `lidar.driver:` 블록을 쓰면 특정
+키를 손으로 못박을 수 있다.
+
+### 23-2. `pose` 는 주행 노드 하나만 처리한다
+
+12/12 에 주행 노드가 `/race/repose` 를 받게 하면서 **구독자가 둘**이 됐다. `race_ops` 는 그전부터
+`set_initialpose.py --search` 를 서브프로세스로 돌렸고, 그쪽이 스캔 5 s 대기와 `/amcl_pose` 8 s 대기
+때문에 **거의 항상 나중에 `/initialpose` 를 발행**했다. 최악은 차가 출발선에 없을 때다: 주행 노드가
+현재 자리를 검증해 `restart_fix='passed'` 로 기록한 직후, ops 가 탐색 실패 폴백으로 **저장된 출발점**을
+작은 공분산(0.05)으로 심는다 → `go` 는 검증된 줄 알고 엉뚱한 자리에서 출발한다. `race_ops` 에서
+재시드를 떼고 안내만 출력하게 했다. 저장 출발점 시드는 RUNBOOK 의 수동 명령으로 남는다.
+테스트가 "`/initialpose` 발행자는 주행 노드 하나"를 고정한다.
+
+### 23-3. `sudo` 비밀번호를 화면에서 먼저 받는다
+
+`rr`/`sp` 는 `timeout ... sudo docker` 를 쓰는데, 그 프롬프트는 화면에 보이지 않아서 아무 설명 없이
+멈춘 것처럼 보였다. 이제 첫 docker 호출 **전에** `sudo -v` 로 받는다 — `sp`/`bye` 는 `sc.sh` 에서,
+`rr` 은 `exam_host.sh` 안에서 **기종·맵이름·전송 검사 뒤에**(오타로는 비밀번호를 묻지 않는다).
+루트·컨테이너·이미 인증된 경우엔 조용히 지나가고, 거부되면 `rr 실패: [sudo]` 한 줄로 끝난다.
