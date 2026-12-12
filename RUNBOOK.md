@@ -564,6 +564,9 @@ scp -r agilex@로봇IP:~/Documents/limo-roboracer-final/logs ~/limo-logs
 - 매핑이 WARN·FAIL이면 해당 실행 보고서를 확인한다. 맵·궤적은 저장됐고 경로만 실패했으면 `path_only:=true`로 다시 계산한다.
 - 이전 경로·변경된 맵이라는 출발 거부가 나오면 새 매핑을 정상 종료하고 PASS를 확인한다.
 - 위치추정이 오래 걸리면 차를 출발 표시와 방향에 맞추고 지도 일치가 0.14 m 이하인지 확인한다. 정지 상태에서 `pose`를 쓰거나 RViz의 **2D Pose Estimate**로 실제 자리와 방향을 찍는다.
+- 계획이 한 번 막히면 **1 s 뒤**(`restart_after_s`) 완화 최종 단계(creep 0.1 m/s, 장애물 0.01 m,
+  벽 0.0 m)를 쓴다. creep 으로 풀린 계획은 다음 틱에도 creep 를 쓸 수 있게 타이머를 유지한다 —
+  예전에는 한 틱만 기어가고 다시 1 s 서는 왕복이 됐다.
 - `rejoin_blocked`는 더 이상 정지 사유가 아니다: 복귀 타깃을 0.5 s 안에 못 찾으면 그 자리의
   횡오프셋에서 시작하는 Frenet 계획으로 넘긴다(`race_raw.csv` 의 `rejoin` 열이
   `forward`/`no_target`/`creep`/`off` 로 찍힌다). `blocked`가 반복되면 `stop`으로 정지시키고

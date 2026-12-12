@@ -737,8 +737,11 @@ class FrenetPlanner:
             if keep is not None:
                 self._count('hold_keeps_previous_line')
             return self._hold(idxs, info, 'no_candidate_%s' % ('budget' if time.monotonic() >= deadline else 'geometry'), keep)
-        self.blocked_since = None
         off, cap, items = best
+        if max((int(it.get('relax_stage', 0)) for it in items), default=0) < 3:
+            self.blocked_since = None
+        elif self.blocked_since is None:
+            self.blocked_since = time.monotonic()
         info.extend(items)
         sides = [it['offset'] for it in items if abs(it['offset']) > 0.02]
         self.last_side = float(np.sign(sides[0])) if sides else 0.0

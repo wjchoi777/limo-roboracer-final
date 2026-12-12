@@ -178,7 +178,7 @@ race:
       stage_speed_mps: [0.8, 0.3, 0.2]
       speed_floor_mps: 0.3
       speed_clear_ref_m: 0.34
-      restart_after_s: 2.0
+      restart_after_s: 1.0
       creep_mps: 0.1
       creep_obs_clear_m: 0.01
       creep_wall_clear_m: 0.0

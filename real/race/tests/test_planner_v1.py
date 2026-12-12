@@ -217,7 +217,13 @@ class NoSolution(unittest.TestCase):
         self.assertLessEqual(float(cap[k_gate - 4:k_gate + 5].max()), planner.creep + 1e-9)
         self.assertLessEqual(float(cap[5]), math.sqrt(planner.creep ** 2 + 2 * 0.6 * 0.063 * (k_gate - 9)) + 1e-6)
         self.assertGreater(plan_clearance(planner, idxs, off, obs), 0.0)
-        self.assertIsNone(planner.blocked_since)
+        # A creep plan keeps the timer: clearing it dropped stage 3 on the next
+        # tick and the car alternated creep and hold instead of driving through.
+        self.assertIsNotNone(planner.blocked_since)
+        idxs, off, cap, info = planner.plan(100, 90, 5, obs, np.zeros(800), 0.8,
+                                            pose=pose, v=0.5)
+        self.assertGreater(float(cap.max()), 0.0)
+        self.assertEqual(max(i['relax_stage'] for i in info), 3)
 
     def test_nonfinite_inputs_hold(self):
         path, planner, _ = circle_planner()
