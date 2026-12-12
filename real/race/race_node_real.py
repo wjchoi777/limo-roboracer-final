@@ -55,7 +55,7 @@ CSV_COLS = ['t', 'lap', 'mode', 'state', 'map_x', 'map_y', 'map_yaw', 'tf_age',
             'v_cmd', 'v_meas', 'avoiding', 'obs_cells', 'obs_offset', 'speed_cap',
             'gt_x', 'gt_y', 'gt_yaw', 'loc_err_m', 'loc_err_yaw',
             'align_dx', 'align_dy', 'align_dyaw', 'align_q', 'yaw_sigma',
-            'cov_xx', 'cov_yy', 'cov_aa', 'cov_xy',
+            'cov_xx', 'cov_yy', 'cov_aa', 'cov_xy', 'cov_along', 'cov_across',
             'detect_range', 'n_tracks', 'n_static', 'n_dynamic', 'obs_clear',
             'wall_clear', 'dyn_action', 'dyn_clear', 'progress_m',
             'scan_ms', 'plan_ms', 'loop_dt', 'idx_jump',
@@ -327,6 +327,52 @@ def rejoin_future_is_safe(checker, pose, target, obs_pts, speed, measured_speed,
                 predict=getattr(checker, 'predictor', None))[0]:
             return False
     return deadline is None or time.monotonic() < deadline
+
+
+def cov_along_across(xx, yy, xy, heading):
+    """The position covariance split into travel and lateral directions."""
+    c, sn = math.cos(float(heading)), math.sin(float(heading))
+    xx, yy, xy = float(xx), float(yy), float(xy)
+    along = c * c * xx + 2.0 * c * sn * xy + sn * sn * yy
+    across = sn * sn * xx - 2.0 * c * sn * xy + c * c * yy
+    return max(0.0, along), max(0.0, across)
+
+
+def cov_heading(node, pose=None):
+    """The path direction the covariance is judged in."""
+    idx = getattr(node, 'nearest_idx', None)
+    heading = getattr(node, 'path_heading', None)
+    if heading is None:
+        return 0.0
+    if idx is not None and getattr(node, 'initialized', False):
+        return float(heading[int(idx) % len(heading)])
+    p = pose if pose is not None else getattr(node, 'pose', None)
+    if p is None:
+        return 0.0
+    try:
+        d = np.hypot(node.path_xy[:, 0] - p[0], node.path_xy[:, 1] - p[1])
+        return float(heading[int(np.argmin(d))])
+    except (AttributeError, IndexError, TypeError):
+        return float(p[2])
+
+
+def cov_gate_ok(cov, cov_xy, heading, across_max, yaw_max, along_max):
+    """Whether localization may drive. Returns (ok, along, across).
+
+    Lateral error and every collision margin follow the ACROSS component and
+    yaw, so those keep the old limit. Uncertainty along the corridor costs lap
+    counting and corner timing, not clearance, and the laser cannot resolve it
+    in a corridor, so it gets a wider limit instead of a stop.
+    """
+    if cov is None:
+        return None, None, None
+    values = (float(cov[0]), float(cov[1]), float(cov[2]), float(cov_xy or 0.0))
+    if not all(math.isfinite(v) for v in values):
+        return False, None, None
+    along, across = cov_along_across(cov[0], cov[1], cov_xy or 0.0, heading)
+    ok = (across <= float(across_max) and along <= float(along_max)
+          and float(cov[2]) <= float(yaw_max))
+    return bool(ok), along, across
 
 
 def vehicle_snapshot(tracks, now, size_m):
@@ -695,6 +741,8 @@ class RaceNodeReal(Node):
         self.bcreep_vehicle_moved_s = float(bc.get('vehicle_moved_s', 5.0))
         self.bcreep_vehicle_range = float(bc.get('vehicle_range_m', 2.0))
         self.bcreep_vehicle_size = float(bc.get('vehicle_size_m', 0.30))
+        self.cov_along = None
+        self.cov_across = None
         self.bcreep_blocked_since = None
         self.bcreep_since = None
         self.bcreep_from = None
@@ -1832,21 +1880,27 @@ class RaceNodeReal(Node):
         if cov is not None:
             cxy = float(self.sck.get('cov_xy_max', 0.25))
             caa = float(self.sck.get('cov_yaw_max', 0.20))
-            if not all(math.isfinite(v) for v in cov):
+            cal = float(self.sck.get('cov_along_max', 0.60))
+            ok, along, across = cov_gate_ok(cov, getattr(self, '_amcl_cov_xy', 0.0),
+                                            cov_heading(self, pose), cxy, caa, cal)
+            if along is None:
                 fails.append('nonfinite localization covariance')
-            elif cov[0] > cxy or cov[1] > cxy:
-                fails.append('localization position covariance (%.4f, %.4f) over %.2f'
-                             % (cov[0], cov[1], cxy))
-            elif cov[2] > caa:
+            elif not ok and across > cxy:
+                fails.append('localization covariance across the path %.4f over %.2f '
+                             '(along %.4f)' % (across, cxy, along))
+            elif not ok and along > cal:
+                fails.append('localization covariance along the path %.4f over %.2f'
+                             % (along, cal))
+            elif not ok:
                 fails.append('localization yaw covariance %.4f over %.2f' % (cov[2], caa))
             elif self.amcl_count < int(self.sck.get('converge_updates', 3)):
                 fails.append('localization has only %d /amcl_pose updates, under the %d needed '
                              'to call it converged'
                              % (self.amcl_count, int(self.sck.get('converge_updates', 3))))
             else:
-                notes.append('localization converged: covariance xx %.4f yy %.4f aa %.4f '
-                             'over %d /amcl_pose updates'
-                             % (cov[0], cov[1], cov[2], self.amcl_count))
+                notes.append('localization converged: covariance along %.4f across %.4f '
+                             'yaw %.4f over %d /amcl_pose updates'
+                             % (along, across, cov[2], self.amcl_count))
         else:
             notes.append('no /amcl_pose covariance available (Cartographer publishes none)')
         if pose is not None:
@@ -1936,12 +1990,14 @@ class RaceNodeReal(Node):
         cov = self.localization_cov()
         cxy = float(self.sck.get('cov_xy_max', 0.25))
         caa = float(self.sck.get('cov_yaw_max', 0.20))
+        cal = float(self.sck.get('cov_along_max', 0.60))
         need = int(self.sck.get('converge_updates', 3))
         hold = float(self.sck.get('converge_hold_s', 1.5))
+        gate = cov_gate_ok(cov, getattr(self, '_amcl_cov_xy', 0.0), cov_heading(self),
+                           cxy, caa, cal)[0]
         ok = (cov is not None and all(math.isfinite(v) for v in cov)
               and self.amcl_count >= need
-              and max(cov) > 0.0
-              and cov[0] <= cxy and cov[1] <= cxy and cov[2] <= caa)
+              and max(cov) > 0.0 and bool(gate))
         mc = getattr(self, 'match_cost', None)
         if ok and mc is not None and mc > getattr(self, 'match_max', 0.14):
             ok = False
@@ -1990,11 +2046,20 @@ class RaceNodeReal(Node):
                 print('    3) 출발 표시 위치에 맞춰 놓고 pose 를 친다', flush=True)
         if now - self._converge_log > 1.0:
             self._converge_log = now
-            print('  위치추정 수렴 대기 %.0f s: /amcl_pose %d회, cov %s, 지도 일치 %s '
-                  '(목표 xy <= %.2f, yaw <= %.2f, %.1f s 유지, 일치 <= %.2f m)'
+            _, _along, _across = cov_gate_ok(
+                cov, getattr(self, '_amcl_cov_xy', 0.0), cov_heading(self),
+                float(self.sck.get('cov_xy_max', 0.25)),
+                float(self.sck.get('cov_yaw_max', 0.20)),
+                float(self.sck.get('cov_along_max', 0.60)))
+            print('  위치추정 수렴 대기 %.0f s: /amcl_pose %d회, cov 진행 %s 횡 %s yaw %s, '
+                  '지도 일치 %s (목표 진행 <= %.2f, 횡 <= %.2f, yaw <= %.2f, %.1f s 유지, '
+                  '일치 <= %.2f m)'
                   % (now - self._converge_t0, self.amcl_count,
-                     'none' if cov is None else '%.4f/%.4f/%.4f' % cov,
+                     'none' if _along is None else '%.4f' % _along,
+                     'none' if _across is None else '%.4f' % _across,
+                     'none' if cov is None else '%.4f' % cov[2],
                      'none' if self.match_cost is None else '%.3f m' % self.match_cost,
+                     float(self.sck.get('cov_along_max', 0.60)),
                      float(self.sck.get('cov_xy_max', 0.25)),
                      float(self.sck.get('cov_yaw_max', 0.20)),
                      float(self.sck.get('converge_hold_s', 1.5)),
@@ -2369,10 +2434,12 @@ class RaceNodeReal(Node):
         if self.scan_usable is False:
             quality.append('scan_invalid')
         cov = self.localization_cov()
-        if cov is not None and (not all(math.isfinite(v) for v in cov)
-                or cov[0] > float(self.sck.get('cov_xy_max', .25))
-                or cov[1] > float(self.sck.get('cov_xy_max', .25))
-                or cov[2] > float(self.sck.get('cov_yaw_max', .20))):
+        cov_ok, self.cov_along, self.cov_across = cov_gate_ok(
+            cov, getattr(self, '_amcl_cov_xy', 0.0), cov_heading(self, pose),
+            float(self.sck.get('cov_xy_max', .25)),
+            float(self.sck.get('cov_yaw_max', .20)),
+            float(self.sck.get('cov_along_max', .60)))
+        if cov_ok is False:
             quality.append('localization_untrusted')
         if self.last_odom_t is None or now-self.last_odom_t > .5:
             quality.append('odom_stale')
@@ -3098,6 +3165,10 @@ class RaceNodeReal(Node):
             'cov_yy': None if cov is None else round(cov[1], 5),
             'cov_aa': None if cov is None else round(cov[2], 5),
             'cov_xy': None if cov is None or cxy is None else round(cxy, 5),
+            'cov_along': (None if getattr(self, 'cov_along', None) is None
+                          else round(float(self.cov_along), 5)),
+            'cov_across': (None if getattr(self, 'cov_across', None) is None
+                           else round(float(self.cov_across), 5)),
             'detect_range': round(float(self.cur_detect_range), 3),
             'n_tracks': self.n_tracks, 'n_static': self.n_static,
             'n_dynamic': self.n_dynamic,

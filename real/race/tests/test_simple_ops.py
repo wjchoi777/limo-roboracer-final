@@ -66,8 +66,8 @@ def t_2_state_names_cover_every_node_state():
 
 
 def t_3_localization_gate_needs_updates_and_a_hold():
-    sck = {'cov_xy_max': 0.25, 'cov_yaw_max': 0.20, 'converge_updates': 3,
-           'converge_hold_s': 1.5}
+    sck = {'cov_xy_max': 0.25, 'cov_yaw_max': 0.20, 'cov_along_max': 0.60,
+           'converge_updates': 3, 'converge_hold_s': 1.5}
 
     def node(cov, count, since=None):
         n = types.SimpleNamespace(sck=sck, amcl_count=count, _converge_since=since)
@@ -86,10 +86,17 @@ def t_3_localization_gate_needs_updates_and_a_hold():
     check('hold started', n._converge_since, 100.0)
     check('still inside the hold', rn.RaceNodeReal.localization_converged(n, 101.0)[0], False)
     check('converged after the hold', rn.RaceNodeReal.localization_converged(n, 101.6)[0], True)
-    n = node((0.5, 0.01, 0.01), 5, since=100.0)
-    check('covariance over the limit: not converged',
+    # With no path to rotate into, the gate reads xx as along and yy as across.
+    n = node((0.01, 0.5, 0.01), 5, since=100.0)
+    check('covariance across the path over the limit: not converged',
           rn.RaceNodeReal.localization_converged(n, 102.0)[0], False)
     check('covariance over the limit clears the hold', n._converge_since, None)
+    n = node((0.5, 0.01, 0.01), 5, since=100.0)
+    check('covariance along the path within its own limit: still converged',
+          rn.RaceNodeReal.localization_converged(n, 102.0)[0], True)
+    n = node((0.8, 0.01, 0.01), 5, since=100.0)
+    check('covariance along the path over its limit: not converged',
+          rn.RaceNodeReal.localization_converged(n, 102.0)[0], False)
     n = node((0.01, 0.01, 0.9), 5, since=100.0)
     check('yaw covariance over the limit: not converged',
           rn.RaceNodeReal.localization_converged(n, 102.0)[0], False)

@@ -357,6 +357,7 @@ race:
     match_wait_s: 180.0
     tf_max_age_s: 0.3
     cov_xy_max: 0.25
+    cov_along_max: 0.60
     cov_yaw_max: 0.2
     battery_min_v: 10.0
     require_limo_status: true
