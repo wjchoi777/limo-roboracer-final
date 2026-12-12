@@ -541,7 +541,61 @@ def footprint_box_distance(fp, cx, cy, sx, sy, yaw=0.0):
     return 0.0 if inside else min(d1, d2)
 
 
-def moving_trajectory_safety(traj, objects, length, width, margin, age=0.):
+class PathMotion:
+    """Advance a tracked vehicle along the circuit instead of off its tangent.
+
+    A constant-velocity extrapolation of a car that is driving the track leaves
+    the corridor on every corner, which the guard then reads as a conflict and
+    answers with a speed cap. Anything whose velocity is not aligned with the
+    path keeps the straight-line prediction, so a box crossing the track is
+    still judged the conservative way.
+    """
+
+    def __init__(self, path, along_cos=0.8, travel_min_m=0.3):
+        self.xy = np.asarray(path['path_xy'], dtype=float)
+        self.normals = np.asarray(path['path_normals'], dtype=float)
+        self.heading = np.asarray(path['path_heading'], dtype=float)
+        ds = np.asarray(path['path_ds'], dtype=float)
+        self.s = np.concatenate([[0.0], np.cumsum(ds)])[:-1]
+        self.total = float(ds.sum())
+        self.n = len(self.xy)
+        self.along_cos = float(along_cos)
+        self.travel_min = float(travel_min_m)
+
+    def __call__(self, objects, times):
+        objects = np.asarray(objects, dtype=float)
+        times = np.asarray(times, dtype=float)
+        px = objects[None, :, 0] + times[:, None] * objects[None, :, 2]
+        py = objects[None, :, 1] + times[:, None] * objects[None, :, 3]
+        if not (np.isfinite(objects).all() and np.isfinite(times).all()):
+            return px, py
+        for j in range(objects.shape[0]):
+            x, y, vx, vy = objects[j, 0], objects[j, 1], objects[j, 2], objects[j, 3]
+            sp = math.hypot(vx, vy)
+            if sp < 1e-3:
+                continue
+            i = int(np.argmin(((self.xy - [x, y]) ** 2).sum(axis=1)))
+            tangent = (math.cos(self.heading[i]), math.sin(self.heading[i]))
+            ux, uy, un = vx, vy, sp
+            if objects.shape[1] >= 7:
+                tx, ty = x - objects[j, 5], y - objects[j, 6]
+                travel = math.hypot(tx, ty)
+                if travel >= self.travel_min:
+                    ux, uy, un = tx, ty, travel
+            along = (ux * tangent[0] + uy * tangent[1]) / un
+            if abs(along) < self.along_cos:
+                continue
+            lat = float((x - self.xy[i, 0]) * self.normals[i, 0]
+                        + (y - self.xy[i, 1]) * self.normals[i, 1])
+            s = (self.s[i] + math.copysign(sp, along) * times) % self.total
+            k = np.searchsorted(self.s, s, side='right') - 1
+            k = np.clip(k, 0, self.n - 1)
+            px[:, j] = self.xy[k, 0] + self.normals[k, 0] * lat
+            py[:, j] = self.xy[k, 1] + self.normals[k, 1] * lat
+        return px, py
+
+
+def moving_trajectory_safety(traj, objects, length, width, margin, age=0., predict=None):
     """Check time-matched moving circles against a solid vehicle rectangle."""
     if traj is None or len(traj)<2:
         return False,-1.,0.,0
@@ -553,8 +607,11 @@ def moving_trajectory_safety(traj, objects, length, width, margin, age=0.):
         return False,-1.,0.,0
     states = np.asarray(traj)
     tt,x,y,yaw = states.T
-    ox = objects[None,:,0] + (tt[:,None]+age)*objects[None,:,2]
-    oy = objects[None,:,1] + (tt[:,None]+age)*objects[None,:,3]
+    if predict is None:
+        ox = objects[None,:,0] + (tt[:,None]+age)*objects[None,:,2]
+        oy = objects[None,:,1] + (tt[:,None]+age)*objects[None,:,3]
+    else:
+        ox, oy = predict(objects, tt + age)
     dx,dy = ox-x[:,None],oy-y[:,None]
     c,sn = np.cos(yaw)[:,None],np.sin(yaw)[:,None]
     lx,ly = c*dx+sn*dy,-sn*dx+c*dy
@@ -588,6 +645,9 @@ class DynamicGuard:
         self.creep_speed = float(c.get('creep_speed_mps', 0.1))
         self.slow_speed = float(c.get('slow_speed_mps', 0.35))
         self.same_dir_cos = float(c.get('same_dir_cos', 0.6))
+        self.predictor = (PathMotion(path, c.get('predict_along_cos', 0.8),
+                                     c.get('predict_travel_min_m', 0.3))
+                          if int(c.get('predict_along_path', 0)) else None)
         self.length = float(body['length'])
         self.width = float(body['width'])
 
@@ -614,10 +674,13 @@ class DynamicGuard:
                    min_t=None, motion_verified=True)
         if not dyn:
             return res
-        objects = np.array([(*t.pos(), *t.vel(), max(t.radius(), .1)) for t in dyn])
+        objects = np.array([(*t.pos(), *t.vel(), max(t.radius(), .1),
+                             *np.asarray(getattr(t, 'origin', t.pos()), dtype=float)[:2])
+                            for t in dyn])
 
         def grade(traj):
-            return moving_trajectory_safety(traj,objects,self.length,self.width,self.clear_min,age)
+            return moving_trajectory_safety(traj,objects,self.length,self.width,self.clear_min,age,
+                                            predict=self.predictor)
 
         speeds = sorted(set([requested_speed, requested_speed*.75, requested_speed*.5,
                              requested_speed*.25, min(self.creep_speed,requested_speed),0.]),reverse=True)
@@ -858,7 +921,7 @@ class TrajectoryChecker:
             out.append(((k + 1) * self.dt, x, y, yaw))
         return out
 
-    def clearances(self, traj, obs_pts, stride=2, dynamic_obstacles=(), age=0.0):
+    def clearances(self, traj, obs_pts, stride=2, dynamic_obstacles=(), age=0.0, predict=None):
         if not traj:
             return -1.0, -1.0
         states = np.asarray(traj, dtype=float)[::stride]
@@ -885,8 +948,11 @@ class TrajectoryChecker:
             obs = solid_distance(points[None,:,0], points[None,:,1])
         if len(dynamic_obstacles):
             dyn = np.asarray(dynamic_obstacles,dtype=float)
-            px = dyn[None,:,0] + (t[:,None]+age)*dyn[None,:,2]
-            py = dyn[None,:,1] + (t[:,None]+age)*dyn[None,:,3]
+            if predict is None:
+                px = dyn[None,:,0] + (t[:,None]+age)*dyn[None,:,2]
+                py = dyn[None,:,1] + (t[:,None]+age)*dyn[None,:,3]
+            else:
+                px, py = predict(dyn, t + age)
             obs = min(obs,solid_distance(px,py,dyn[None,:,4]))
         return obs, wall
 

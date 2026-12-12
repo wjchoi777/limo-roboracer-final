@@ -217,7 +217,8 @@ def trajectory_clearances(checker, traj, obs_pts, dynamic_obstacles=(), age=0.0)
     if not traj:
         return -1.0, -1.0
     return checker.clearances(traj, obs_pts, stride=1,
-                              dynamic_obstacles=dynamic_obstacles, age=age)
+                              dynamic_obstacles=dynamic_obstacles, age=age,
+                              predict=getattr(checker, 'predictor', None))
 
 
 def defer_vehicle_track(track, pose, now, hold_s, size_m, range_m, disp_m=0.0):
@@ -314,7 +315,8 @@ def rejoin_future_is_safe(checker, pose, target, obs_pts, speed, measured_speed,
                               cur_obs_clear=current_clear):
             return False
         if not ob.moving_trajectory_safety(trajectory, dynamic_obstacles,
-                checker.length, checker.width, dynamic_margin, age)[0]:
+                checker.length, checker.width, dynamic_margin, age,
+                predict=getattr(checker, 'predictor', None))[0]:
             return False
     return deadline is None or time.monotonic() < deadline
 
@@ -733,6 +735,7 @@ class RaceNodeReal(Node):
         self.dynguard = ob.DynamicGuard(
             bundle, o2.get('dynamic', {}),
             {'length': self.body_len, 'width': self.body_wid})
+        self.checker.predictor = self.dynguard.predictor
         self.dyn_enable = bool(o2.get('dynamic', {}).get('enable', True))
         self.dyn_steer = bool(o2.get('dynamic', {}).get('steer_around', True))
         self.dyn_same_cos = float(o2.get('dynamic', {}).get('same_dir_cos', 0.6))
@@ -1401,7 +1404,8 @@ class RaceNodeReal(Node):
             _plan_idx, n_ahead, 5, plan_obs, _prev_offset, self.speed_max,
             pose=pose, v=_plan_v, kappa0=_plan_kappa, prev_cap=_prev_cap,
             static_obs=obs, obstacle_age=max(0.,time.time()-scan_t),
-            dynamic_obstacles=[(*t.pos(),*t.vel(),max(t.radius(),.1)) for t in motion_tracks],
+            dynamic_obstacles=[(*t.pos(),*t.vel(),max(t.radius(),.1),*t.origin[:2])
+                               for t in motion_tracks],
             initial_lat_i=_plan_lat_i, **_plan_extra)
         self.plan_ms = 1000.0 * (time.time() - _t_plan0)
         self.plan_ms_max = max(self.plan_ms_max, self.plan_ms)
@@ -1498,8 +1502,8 @@ class RaceNodeReal(Node):
         snap = build_snapshot(self.n_path, idxs, off, cap, self.speed_max, new_dyn,
                               scan_t=scan_t, pose_t=pose_t, done_t=time.time(),
                               info=info, obs_pts=obs, mapped_pts=mapped_pts,
-                              dynamic_obstacles=[(*t.pos(), *t.vel(), max(t.radius(),.1))
-                                                 for t in motion_tracks])
+                              dynamic_obstacles=[(*t.pos(), *t.vel(), max(t.radius(),.1),
+                                                  *t.origin[:2]) for t in motion_tracks])
         with self.plan_lock:
             self.plan = snap
             self.offset_full = snap.offset
@@ -2524,7 +2528,8 @@ class RaceNodeReal(Node):
             trajectories=[actual_rollout(v_cmd,False),actual_rollout(abs(self.v_meas),True)]
             motion_age=max(0.,time.time()-snap.scan_t)
             moving_safe=all(ob.moving_trajectory_safety(t,snap.dynamic_obstacles,self.body_len,
-                        self.body_wid,self.dynguard.clear_min,motion_age)[0] for t in trajectories)
+                        self.body_wid,self.dynguard.clear_min,motion_age,
+                        predict=self.dynguard.predictor)[0] for t in trajectories)
             static_safe=True
             if rejoining:
                 # A car wedged against a wall is already inside the wall margin, so

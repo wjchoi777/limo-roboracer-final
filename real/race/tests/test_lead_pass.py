@@ -13,7 +13,11 @@ sys.path[:0] = [str(RACE), str(RACE.parent / 'diag'), str(RACE / 'tests')]
 import frenet_planner as fp
 import obstacles as ob
 import racelib as rl
+import types
+
 from test_safety import circle_path, make_checker
+
+S = types.SimpleNamespace
 
 BODY = {'length': 0.37, 'width': 0.31}
 R = 8.0
@@ -78,6 +82,11 @@ def rival_clearance(path, idxs, off, obj, body=BODY):
 
 
 
+def plan_room(planner, path):
+    run(planner, path, 100, [lead_object(path, 100, 2.5, 0.5)])
+    return planner.relax_stats.get('lead_gate', 0)
+
+
 def path_of():
     _, path = make_planner()
     return path
@@ -87,6 +96,93 @@ def plan_with(enable, objs, half_width=1.0, start=100, speed_max=1.0):
     planner, path = make_planner(half_width=half_width, enable=enable)
     idxs, off, cap, info = run(planner, path, start, objs, speed_max=speed_max)
     return off, cap, dict(planner.relax_stats)
+
+class PathPrediction(unittest.TestCase):
+    def guard(self, predict):
+        cfg = dict(base_cfg()[0]['race']['obs2']['dynamic'])
+        cfg['predict_along_path'] = 1 if predict else 0
+        path = circle_path(r=R)
+        return ob.DynamicGuard(path, cfg, BODY), path
+
+    def test_the_switch_decides_whether_the_predictor_exists(self):
+        self.assertIsNone(self.guard(False)[0].predictor)
+        self.assertIsNotNone(self.guard(True)[0].predictor)
+
+    def test_a_car_on_the_circuit_is_carried_along_it_not_off_the_tangent(self):
+        guard, path = self.guard(True)
+        i = 100
+        x, y = path['path_xy'][i]
+        h = float(path['path_heading'][i])
+        obj = np.array([[x, y, 0.5 * math.cos(h), 0.5 * math.sin(h), 0.22]])
+        ts = np.array([0.0, 1.0, 2.0, 3.0])
+        px, py = guard.predictor(obj, ts)
+        lat = []
+        for k in range(len(ts)):
+            j = int(np.argmin(((path['path_xy'] - [px[k, 0], py[k, 0]]) ** 2).sum(axis=1)))
+            d = math.hypot(px[k, 0] - path['path_xy'][j, 0], py[k, 0] - path['path_xy'][j, 1])
+            lat.append(d)
+        self.assertLess(max(lat), 0.05)
+        straight = math.hypot(x + 3.0 * 0.5 * math.cos(h) - R * 0.0, 0.0)
+        j = int(np.argmin(((path['path_xy'] - [x + 3.0 * 0.5 * math.cos(h),
+                                               y + 3.0 * 0.5 * math.sin(h)]) ** 2).sum(axis=1)))
+        off = math.hypot(x + 3.0 * 0.5 * math.cos(h) - path['path_xy'][j, 0],
+                         y + 3.0 * 0.5 * math.sin(h) - path['path_xy'][j, 1])
+        self.assertGreater(off, 0.05)
+
+    def test_something_crossing_the_track_keeps_the_straight_line(self):
+        guard, path = self.guard(True)
+        i = 100
+        x, y = path['path_xy'][i]
+        h = float(path['path_heading'][i]) + math.pi / 2
+        obj = np.array([[x, y, 0.5 * math.cos(h), 0.5 * math.sin(h), 0.22]])
+        ts = np.array([0.0, 2.0])
+        px, py = guard.predictor(obj, ts)
+        self.assertAlmostEqual(px[1, 0], x + 2.0 * 0.5 * math.cos(h), places=6)
+        self.assertAlmostEqual(py[1, 0], y + 2.0 * 0.5 * math.sin(h), places=6)
+
+    def test_the_travelled_direction_beats_a_noisy_velocity(self):
+        guard, path = self.guard(True)
+        i = 100
+        x, y = path['path_xy'][i]
+        h = float(path['path_heading'][i])
+        back = (x - 1.0 * math.cos(h), y - 1.0 * math.sin(h))
+        noisy = (0.5 * math.cos(h + 1.2), 0.5 * math.sin(h + 1.2))
+        short = np.array([[x, y, noisy[0], noisy[1], 0.22, x - 0.05, y]])
+        full = np.array([[x, y, noisy[0], noisy[1], 0.22, back[0], back[1]]])
+        ts = np.array([0.0, 2.0])
+        sx, sy = guard.predictor(short, ts)
+        fx, fy = guard.predictor(full, ts)
+        self.assertAlmostEqual(sx[1, 0], x + 2.0 * noisy[0], places=6)
+        j = int(np.argmin(((path['path_xy'] - [fx[1, 0], fy[1, 0]]) ** 2).sum(axis=1)))
+        self.assertLess(math.hypot(fx[1, 0] - path['path_xy'][j, 0],
+                                   fy[1, 0] - path['path_xy'][j, 1]), 0.05)
+
+    def test_a_standing_object_is_left_where_it_is(self):
+        guard, path = self.guard(True)
+        x, y = path['path_xy'][100]
+        obj = np.array([[x, y, 0.0, 0.0, 0.22]])
+        px, py = guard.predictor(obj, np.array([0.0, 2.0]))
+        self.assertAlmostEqual(px[1, 0], x, places=9)
+        self.assertAlmostEqual(py[1, 0], y, places=9)
+
+    def test_the_two_predictions_differ_and_none_is_the_old_one(self):
+        guard, path = self.guard(True)
+        i = 150
+        x, y = path['path_xy'][i]
+        h = float(path['path_heading'][i])
+        obj = [(x, y, 0.5 * math.cos(h), 0.5 * math.sin(h), 0.22)]
+        traj = [(t, float(path['path_xy'][(i - 20 + int(round(t * 10))) % len(path['path_xy'])][0]),
+                 float(path['path_xy'][(i - 20 + int(round(t * 10))) % len(path['path_xy'])][1]),
+                 float(path['path_heading'][(i - 20 + int(round(t * 10))) % len(path['path_xy'])]))
+                for t in np.arange(0.0, 2.01, 0.1)]
+        line = ob.moving_trajectory_safety(traj, obj, BODY['length'], BODY['width'], 0.18)
+        along = ob.moving_trajectory_safety(traj, obj, BODY['length'], BODY['width'], 0.18,
+                                            predict=guard.predictor)
+        self.assertNotAlmostEqual(along[1], line[1], places=3)
+        self.assertEqual(ob.moving_trajectory_safety(traj, obj, BODY['length'], BODY['width'],
+                                                     0.18, predict=None), line)
+        self.assertGreater(along[1], 0.0)
+
 
 class LeadPass(unittest.TestCase):
     def test_off_by_default_a_slower_lead_is_not_a_gate(self):
@@ -168,6 +264,30 @@ class LeadPass(unittest.TestCase):
                 self.assertGreaterEqual(item['obs_clear'], planner.obs_clear[0])
         if planner.relax_stats.get('lead_dropped_for_relaxed_margin', 0):
             self.assertFalse(any(i.get('lead') for i in info))
+
+    def test_the_offset_is_held_past_the_lead_when_asked(self):
+        short, path = make_planner(enable=1)
+        idxs, off, cap, info = run(short, path, 100, [lead_object(path, 100, 2.5, 0.5)])
+        a = [i for i in info if i.get('lead')][0]
+        long, path2 = make_planner(enable=1, hold_ahead_m=2.0)
+        idxs2, off2, cap2, info2 = run(long, path2, 100, [lead_object(path2, 100, 2.5, 0.5)])
+        b = [i for i in info2 if i.get('lead')][0]
+        self.assertGreater((b['idx_b'] - b['idx_a']) % len(path2['path_xy']),
+                           (a['idx_b'] - a['idx_a']) % len(path['path_xy']))
+
+    def test_a_corner_can_be_ruled_out_for_passing(self):
+        planner, path = make_planner(enable=1, kappa_max=0.05)
+        obj = lead_object(path, 100, 2.5, 0.5)
+        idxs, off, cap, info = run(planner, path, 100, [obj])
+        self.assertEqual(planner.relax_stats.get('lead_gate', 0), 0)
+        self.assertGreater(planner.relax_stats.get('lead_corner', 0), 0)
+        self.assertGreater(float(np.min(cap)), 0.0)
+
+    def test_extra_room_can_be_demanded_before_passing(self):
+        planner, path = make_planner(enable=1)
+        self.assertGreater(plan_room(planner, path), 0)
+        tight, path2 = make_planner(enable=1, room_slack_m=0.30)
+        self.assertEqual(plan_room(tight, path2), 0)
 
     def test_a_ghost_track_that_never_moved_is_not_passed(self):
         planner, path = make_planner(enable=1)

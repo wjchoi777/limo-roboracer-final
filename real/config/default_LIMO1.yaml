@@ -221,6 +221,9 @@ race:
         hold_s: 1.0
         pass_speed_mps: 0.0
         min_disp_m: 0.5
+        kappa_max: 0.0
+        hold_ahead_m: 0.0
+        room_slack_m: 0.0
     align:
       enable: true
       cpp: 1
@@ -303,6 +306,9 @@ race:
       slow_speed_mps: 0.35
       same_dir_cos: 0.6
       steer_around: true
+      predict_along_path: 0
+      predict_along_cos: 0.8
+      predict_travel_min_m: 0.3
     rejoin:
       project_back_idx: 6
       project_forward_idx: 46

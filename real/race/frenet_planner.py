@@ -110,6 +110,9 @@ class FrenetPlanner:
         self.lead_backoff_max_s = float(lead.get('backoff_max_s', 6.0))
         self.lead_hold_s = float(lead.get('hold_s', 1.0))
         self.lead_min_disp = float(lead.get('min_disp_m', 0.5))
+        self.lead_kappa_max = float(lead.get('kappa_max', 0.0))
+        self.lead_hold_ahead = float(lead.get('hold_ahead_m', 0.0))
+        self.lead_room_slack = float(lead.get('room_slack_m', 0.0))
         self.lead_pass_speed = float(lead.get('pass_speed_mps', 0.0))
         self.lead_quiet_until = 0.0
         self.lead_pass_until = 0.0
@@ -513,13 +516,20 @@ class FrenetPlanner:
         ka, kb = int(k[ok].min()), int(k[ok].max())
         if kb + pad_k < k0 or (ka <= k0 and not passing):
             return None
-        gate = dict(ka=max(ka - pad_k, 0), kb=min(kb + pad_k, len(idxs) - 1),
+        hold_k = (0 if self.lead_hold_ahead <= 0.0
+                  else int(math.ceil((self.lead_hold_ahead + self.return_m) / self.mean_ds)))
+        gate = dict(ka=max(ka - pad_k, 0), kb=min(kb + pad_k + hold_k, len(idxs) - 1),
                     ka_core=ka, kb_core=kb,
                     intervals=self._intervals(lat[ok]),
                     dynamic=True, pts=boxes[ok], lead=True,
                     pass_speed=(min(v_use, self.lead_pass_speed) if self.lead_pass_speed > 0.0
                                 else v_use))
-        cands, _, _ = self._candidates(gate, idxs, self.obs_clear[0], self.wall_clear[0])
+        span = idxs[gate['ka']:gate['kb'] + 1]
+        if self.lead_kappa_max > 0.0 and float(np.abs(self.kappa[span]).max()) > self.lead_kappa_max:
+            self._count('lead_corner')
+            return None
+        cands, _, _ = self._candidates(gate, idxs, self.obs_clear[0] + self.lead_room_slack,
+                                       self.wall_clear[0])
         if len(cands) == 0:
             self._count('lead_no_lane')
             return None
@@ -780,7 +790,8 @@ class FrenetPlanner:
                                              start_idx=int(idxs[k0]), deadline=deadline)
             if traj is None:
                 return None
-            roc, rwc = self.checker.clearances(traj, statics, dynamic_obstacles=dyn, age=age)
+            roc, rwc = self.checker.clearances(traj, statics, dynamic_obstacles=dyn, age=age,
+                                               predict=getattr(self.checker, 'predictor', None))
             if roc < max(need_obs - self.rollout_slack, self.creep_obs) or rwc < max(need_wall - 0.02, 0.0):
                 self._note('stage', stage, 'committed rollout obs', roc, 'wall', rwc)
                 return None
@@ -1017,7 +1028,8 @@ class FrenetPlanner:
                     if traj is None:
                         self._count('rollout_timeout')
                         return None
-                    oc, wc = self.checker.clearances(traj, statics, dynamic_obstacles=dyn, age=age)
+                    oc, wc = self.checker.clearances(traj, statics, dynamic_obstacles=dyn, age=age,
+                                             predict=getattr(self.checker, 'predictor', None))
                 if oc < max(need_obs - self.rollout_slack, self.creep_obs) or wc < max(need_wall - 0.02, 0.0):
                     self._count('rollout_reject%d' % stage)
                     self._note('stage', stage, 'rollout reject obs', oc, 'wall', wc, 'need', need_obs, need_wall)
