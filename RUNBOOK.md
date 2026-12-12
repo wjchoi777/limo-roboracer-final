@@ -504,6 +504,15 @@ ros2 launch real/launch/race.launch.py
 정지는 `stop`, 비상정지 후 재출발은 `clear` → `go`, 정지 상태에서 위치 재설정은 `pose`다.
 종료는 Ctrl+C 한 번이다. 기종은 보드에서 판별하고 판별 실패 시 출발하지 않는다.
 
+`pose` 는 **주행 노드 하나만** 처리한다: 지금 있는 자리를 레이저로 맵에 맞춰 보고(지도 일치
+0.14 m 이하) 통과하면 AMCL 을 그 자리로 다시 심고, 실패하면 경로 전체를 훑어 맞는 자리를 찾고,
+그래도 실패하면 거부한다. 차를 들어 옮겨 **저장된 출발점**으로 되돌려야 할 때만 주행을 멈추고
+손으로 실행한다(상태 출력 창의 안내와 같다).
+
+```bash
+python3 real/race/tools/set_initialpose.py --config real/config/robot.yaml --map-name exam --search
+```
+
 ### 5-1. 연습 중 중간에 멈춘 뒤 다시 출발하기
 
 시험 주행 중 재배치·포즈 보정·재출발은 심판 지시에 따른다. 수업 OT 자료는 사람의 개입을 받은 랩의

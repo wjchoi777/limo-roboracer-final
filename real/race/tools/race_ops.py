@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 import os
-import subprocess
 import sys
-import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -59,15 +57,13 @@ def parse_state(data):
 
 
 class Ops(Node):
-    def __init__(self, cfg_path, map_name, sim, repose_cmd):
+    def __init__(self, cfg_path, map_name, sim):
         super().__init__('race_ops')
         self.cfg_path = cfg_path
         self.map_name = map_name
         self.sim = sim
-        self.repose_cmd = repose_cmd
         self.last_key = None
         self.last_print = 0.0
-        self.repose_busy = False
         self.repose_count = 0
         self.state = {}
         self.create_subscription(String, '/race/state', self.on_state, 10)
@@ -105,56 +101,38 @@ class Ops(Node):
                   flush=True)
 
     def on_repose(self, msg):
-        if not msg.data or self.repose_busy:
+        if not msg.data:
             return
         allowed, why = repose_allowed(self.state)
         if not allowed:
             print('[위치 재설정] 거부: %s' % why, flush=True)
             return
-        self.repose_busy = True
         self.repose_count += 1
-        threading.Thread(target=self.run_repose, daemon=True).start()
-
-    def run_repose(self):
-        print('[위치 재설정] 저장된 출발 위치로 AMCL 을 다시 심는다 (%d 번째)'
-              % self.repose_count, flush=True)
-        try:
-            res = subprocess.run(self.repose_cmd, capture_output=True, text=True, timeout=120)
-            for line in (res.stdout + res.stderr).splitlines():
-                print('       %s' % line, flush=True)
-            if res.returncode == 0:
-                print('[위치 재설정] PASS — 출발: launch 터미널에 go', flush=True)
-            else:
-                print('[위치 재설정] 실패 또는 경고 (exit %d). 차를 표시 위치에 다시 맞추고 '
-                      '같은 명령을 한 번 더 보낸다.' % res.returncode, flush=True)
-        except subprocess.TimeoutExpired:
-            print('[위치 재설정] 120 s 안에 끝나지 않았다. AMCL 이 살아 있는지 확인한다.',
-                  flush=True)
-        finally:
-            self.repose_busy = False
+        print('[위치 재설정] 주행 노드가 지금 자리를 레이저로 다시 맞춘다 (%d 번째). '
+              '통과/거부는 launch 터미널의 "위치 재설정" 줄에 찍힌다' % self.repose_count,
+              flush=True)
 
 
 def main():
-    ap = diaglib.base_parser('print the race state in plain words and re-seed AMCL '
-                             'when /race/repose arrives')
+    ap = diaglib.base_parser('print the race state in plain words; the race node owns '
+                             '/race/repose and is the only /initialpose publisher')
     ap.add_argument('--map-name', default='track')
     args = ap.parse_args()
     cfg_path = args.config or os.path.join(REAL, 'config', 'robot.yaml')
-    repose_cmd = [sys.executable, '-u', os.path.join(HERE, 'set_initialpose.py'),
-                  '--config', cfg_path, '--map-name', args.map_name, '--search']
-    if args.sim:
-        repose_cmd += ['--sim', '--yes']
     bar = '=' * 72
     print(bar, flush=True)
     print('  조작은 launch 터미널에 단어를 치고 Enter 한다', flush=True)
     print('  출발 go / 비상정지 stop / 해제 clear / 위치 재설정 pose', flush=True)
     print('  비상정지를 걸었으면 clear 로 해제한 뒤 go 를 다시 친다.', flush=True)
+    print('  pose 는 주행 노드 하나가 처리한다 — 지금 자리를 레이저로 맞춘다.', flush=True)
+    print('  차를 들어 옮겨 저장된 출발점으로 되돌려야 하면 RUNBOOK 의 '
+          'set_initialpose.py 를 손으로 실행한다.', flush=True)
     print('  다른 탭 예비: /race/go, /race/estop, /race/repose 토픽도 그대로 받는다.',
           flush=True)
     print(bar, flush=True)
     rclpy.init(signal_handler_options=rclpy.signals.SignalHandlerOptions.NO)
     diaglib.interrupt_on_signals()
-    node = Ops(cfg_path, args.map_name, bool(args.sim), repose_cmd)
+    node = Ops(cfg_path, args.map_name, bool(args.sim))
     try:
         rclpy.spin(node)
     except KeyboardInterrupt:
