@@ -316,6 +316,10 @@ race:
       scan_clear_m: 0.30
       max_s: 10.0
       progress_m: 0.15
+      vehicle_skip: 1
+      vehicle_moved_s: 5.0
+      vehicle_range_m: 2.0
+      vehicle_size_m: 0.30
     rejoin:
       project_back_idx: 6
       project_forward_idx: 46

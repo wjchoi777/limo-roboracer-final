@@ -52,6 +52,8 @@ def node(**kw):
     n = types.SimpleNamespace(
         bcreep_enable=True, bcreep_after_s=1.0, bcreep_speed=0.1,
         bcreep_scan_clear=0.30, bcreep_max_s=10.0, bcreep_progress_m=0.15,
+        bcreep_vehicle_skip=True, bcreep_vehicle_moved_s=5.0,
+        bcreep_vehicle_range=2.0, bcreep_vehicle_size=0.30,
         bcreep_blocked_since=None, bcreep_since=None, bcreep_from=None,
         bcreep_gave_up=False, bcreep_active=False, bcreep_events=0,
         bcreep_seconds=0.0, bcreep_refused={}, bcreep_min_obs_clear=float('inf'),
@@ -66,7 +68,8 @@ def node(**kw):
 
 
 def snap(pts):
-    return types.SimpleNamespace(scan_pts=np.asarray(pts, dtype=float).reshape(-1, 2))
+    return types.SimpleNamespace(scan_pts=np.asarray(pts, dtype=float).reshape(-1, 2),
+                                 vehicles=())
 
 
 def tick(n, now, pose=(0.0, 0.0, 0.0), pts=((5.0, 0.0),), v=0.0, reasons=('blocked',)):

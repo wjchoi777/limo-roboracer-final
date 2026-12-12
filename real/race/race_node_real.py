@@ -115,10 +115,12 @@ class Keyboard(threading.Thread):
 
 class PlanSnapshot(object):
     __slots__ = ('offset', 'cap', 'dyn', 'scan_t', 'pose_t', 'done_t', 'info',
-                 'obs_pts', 'mapped_pts', 'scan_pts', 'dynamic_obstacles', 'avoiding')
+                 'obs_pts', 'mapped_pts', 'scan_pts', 'dynamic_obstacles', 'vehicles',
+                 'avoiding')
 
     def __init__(self, offset, cap, dyn, scan_t, pose_t, done_t, info,
-                 obs_pts=None, dynamic_obstacles=(), mapped_pts=None, scan_pts=None):
+                 obs_pts=None, dynamic_obstacles=(), mapped_pts=None, scan_pts=None,
+                 vehicles=()):
         self.obs_pts = np.array([] if obs_pts is None else obs_pts,
                                 dtype=float).reshape(-1, 2).copy()
         self.obs_pts.setflags(write=False)
@@ -128,6 +130,7 @@ class PlanSnapshot(object):
         self.scan_pts = np.array([] if scan_pts is None else scan_pts,
                                  dtype=float).reshape(-1, 2).copy()
         self.scan_pts.setflags(write=False)
+        self.vehicles = tuple(tuple(float(v) for v in car) for car in vehicles)
         offset.setflags(write=False)
         cap.setflags(write=False)
         self.offset = offset
@@ -143,7 +146,7 @@ class PlanSnapshot(object):
 
 def build_snapshot(n_path, idxs, off, cap, speed_max, dyn, scan_t, pose_t,
                    done_t, info, obs_pts=None, dynamic_obstacles=(), mapped_pts=None,
-                   scan_pts=None):
+                   scan_pts=None, vehicles=()):
     new_off = np.zeros(n_path)
     new_cap = np.full(n_path, speed_max)
     if idxs is not None and len(idxs):
@@ -151,7 +154,7 @@ def build_snapshot(n_path, idxs, off, cap, speed_max, dyn, scan_t, pose_t,
         new_cap[idxs] = np.minimum(cap, speed_max)
     return PlanSnapshot(new_off, new_cap, copy.deepcopy(dyn), scan_t, pose_t,
                         done_t, copy.deepcopy(info), obs_pts, dynamic_obstacles, mapped_pts,
-                        scan_pts)
+                        scan_pts, vehicles)
 
 
 def yaw_from_quat(x, y, z, w):
@@ -324,6 +327,40 @@ def rejoin_future_is_safe(checker, pose, target, obs_pts, speed, measured_speed,
                 predict=getattr(checker, 'predictor', None))[0]:
             return False
     return deadline is None or time.monotonic() < deadline
+
+
+def vehicle_snapshot(tracks, now, size_m):
+    """Car-sized confirmed tracks with how long each has been standing still."""
+    out = []
+    for tr in tracks:
+        if not getattr(tr, 'confirmed', False):
+            continue
+        try:
+            big = max(float(tr.size[0]), float(tr.size[1]))
+        except (TypeError, IndexError, ValueError):
+            continue
+        if big < float(size_m):
+            continue
+        slow = getattr(tr, 'slow_since', None)
+        stopped = 0.0
+        if getattr(tr, 'static', False) and slow is not None:
+            stopped = max(0.0, float(now) - float(slow))
+        out.append((float(tr.x[0]), float(tr.x[1]), big, stopped))
+    return tuple(out)
+
+
+def vehicle_ahead(pose, vehicles, half_width, range_m, moved_s, size_m=0.0):
+    """A car that moved within moved_s and sits in the corridor ahead."""
+    c, sn = math.cos(pose[2]), math.sin(pose[2])
+    for vx, vy, big, stopped in vehicles or ():
+        if big < float(size_m) or stopped >= float(moved_s):
+            continue
+        dx, dy = vx - pose[0], vy - pose[1]
+        x = dx * c + dy * sn
+        y = -dx * sn + dy * c
+        if 0.0 < x <= float(range_m) and abs(y) <= half_width + 0.5 * big:
+            return True
+    return False
 
 
 def forward_scan_clear(pose, pts, half_width, front_m, reach=3.0):
@@ -654,6 +691,10 @@ class RaceNodeReal(Node):
         self.bcreep_scan_clear = float(bc.get('scan_clear_m', 0.30))
         self.bcreep_max_s = float(bc.get('max_s', 10.0))
         self.bcreep_progress_m = float(bc.get('progress_m', 0.15))
+        self.bcreep_vehicle_skip = bool(int(bc.get('vehicle_skip', 1)))
+        self.bcreep_vehicle_moved_s = float(bc.get('vehicle_moved_s', 5.0))
+        self.bcreep_vehicle_range = float(bc.get('vehicle_range_m', 2.0))
+        self.bcreep_vehicle_size = float(bc.get('vehicle_size_m', 0.30))
         self.bcreep_blocked_since = None
         self.bcreep_since = None
         self.bcreep_from = None
@@ -1566,7 +1607,9 @@ class RaceNodeReal(Node):
                               info=info, obs_pts=obs, mapped_pts=mapped_pts,
                               dynamic_obstacles=[(*t.pos(), *t.vel(), max(t.radius(),.1),
                                                   *t.origin[:2]) for t in motion_tracks],
-                              scan_pts=pts)
+                              scan_pts=pts,
+                              vehicles=vehicle_snapshot(confirmed, scan_t,
+                                                        self.bcreep_vehicle_size))
         with self.plan_lock:
             self.plan = snap
             self.offset_full = snap.offset
@@ -2806,6 +2849,17 @@ class RaceNodeReal(Node):
             return v_cmd, stop_reasons
         if self.bcreep_gave_up:
             return v_cmd, stop_reasons + ['creep_given_up']
+        if self.bcreep_vehicle_skip and vehicle_ahead(
+                pose, getattr(snap, 'vehicles', ()), self.body_half + 0.05,
+                self.bcreep_vehicle_range, self.bcreep_vehicle_moved_s,
+                self.bcreep_vehicle_size):
+            self.bcreep_refuse('vehicle_ahead')
+            if now - self.bcreep_last_log > 2.0:
+                self.bcreep_last_log = now
+                self.log('앞에 최근 움직인 차가 있다: 서서히 전진하지 않고 동적 가드의 '
+                         '추종 간격에 맡긴다 (%.1f s 이상 멈춰 있으면 정물로 본다)'
+                         % self.bcreep_vehicle_moved_s)
+            return v_cmd, stop_reasons + ['creep_vehicle_ahead']
         clear = forward_scan_clear(pose, None if snap is None else snap.scan_pts,
                                    self.body_half + 0.05, 0.5 * self.body_len)
         self.bcreep_scan_clear_now = clear
