@@ -111,11 +111,62 @@ class HandoverAlwaysHappens(unittest.TestCase):
         self.assertEqual(n.rejoin_blocked_since, 100.0)
 
 
+class AFullSpeedPullInIsNotARecovery(unittest.TestCase):
+    """Q1 starts 0.37 m off the path point; path following closes that at
+    1.0 m/s in 1.4 s, while the recovery would crawl at 0.3 m/s for 8 s."""
+    def node(self, **kw):
+        return HandoverAlwaysHappens().node(rejoin_state='off', rejoin_trigger_hold_s=1.0,
+                                            _rejoin_hi_since=None, **kw)
+
+    def tick(self, n, now, lat, nominal_blocked=False):
+        return rn.RaceNodeReal.rejoin_tick(n, now, (0., 0., 0.), lat, nominal_blocked, 0.0)
+
+    def test_a_transient_excursion_is_left_to_the_controller(self):
+        n = self.node()
+        self.assertIsNone(self.tick(n, 100.0, 0.374))
+        self.assertIsNone(self.tick(n, 100.5, 0.2))
+        self.assertIsNone(self.tick(n, 101.4, 0.0))
+        self.assertEqual(n.rejoin_state, 'off')
+        self.assertEqual(n.rejoin_events, [])
+
+    def test_a_persistent_error_still_gets_the_recovery(self):
+        n = self.node(rejoin_pick_target=lambda *a, **k: (3, 1.0, 0.1))
+        self.assertIsNone(self.tick(n, 100.0, 0.40))
+        self.assertIsNone(self.tick(n, 100.9, 0.42))
+        out = self.tick(n, 101.1, 0.41)
+        self.assertEqual(n.rejoin_state, 'forward')
+        self.assertTrue(out['reachable'])
+
+    def test_a_blocked_plan_never_waits(self):
+        n = self.node(rejoin_pick_target=lambda *a, **k: (3, 1.0, 0.1))
+        out = self.tick(n, 100.0, 0.05, nominal_blocked=True)
+        self.assertEqual(n.rejoin_state, 'forward')
+        self.assertTrue(out['reachable'])
+
+    def test_dropping_under_the_trigger_clears_the_timer(self):
+        n = self.node()
+        self.tick(n, 100.0, 0.40)
+        self.tick(n, 100.5, 0.10)
+        self.assertIsNone(n._rejoin_hi_since)
+        self.assertIsNone(self.tick(n, 101.2, 0.40))
+        self.assertEqual(n.rejoin_state, 'off')
+
+
 class ArmedFromTheStart(unittest.TestCase):
-    def test_a_car_that_starts_off_the_path_recovers_at_once(self):
+    def test_a_car_that_starts_off_the_path_recovers_as_soon_as_it_persists(self):
         n = HandoverAlwaysHappens().node(rejoin_state='off', rejoin_armed=True,
+                                         rejoin_trigger_hold_s=1.0, _rejoin_hi_since=None,
                                          rejoin_pick_target=lambda *a, **k: (3, 1.0, 0.1))
-        out = rn.RaceNodeReal.rejoin_tick(n, 100.0, (0., 0., 0.), 0.9, False, 0.0)
+        rn.RaceNodeReal.rejoin_tick(n, 100.0, (0., 0., 0.), 0.9, False, 0.0)
+        out = rn.RaceNodeReal.rejoin_tick(n, 101.1, (0., 0., 0.), 0.9, False, 0.0)
+        self.assertEqual(n.rejoin_state, 'forward')
+        self.assertTrue(out['reachable'])
+
+    def test_a_blocked_plan_off_the_path_recovers_at_once(self):
+        n = HandoverAlwaysHappens().node(rejoin_state='off', rejoin_armed=True,
+                                         rejoin_trigger_hold_s=1.0, _rejoin_hi_since=None,
+                                         rejoin_pick_target=lambda *a, **k: (3, 1.0, 0.1))
+        out = rn.RaceNodeReal.rejoin_tick(n, 100.0, (0., 0., 0.), 1.4, True, 0.0)
         self.assertEqual(n.rejoin_state, 'forward')
         self.assertTrue(out['reachable'])
 
@@ -132,6 +183,8 @@ class ConfigValues(unittest.TestCase):
             rj = cfg['race']['obs2']['rejoin']
             self.assertEqual(rj['handover_after_s'], 0.5, name)
             self.assertEqual(rj['block_handover_s'], 0.5, name)
+            self.assertEqual(rj['trigger_hold_s'], 1.0, name)
+            self.assertEqual(rj['trigger_lat_err_m'], 0.35, name)
 
     def test_the_guard_margins_are_untouched(self):
         for name, cfg in (('PRO', CFG), ('LIMO1', CFG1)):

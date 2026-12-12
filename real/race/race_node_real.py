@@ -670,6 +670,8 @@ class RaceNodeReal(Node):
         self.proj_back = int(rj.get('project_back_idx', 6))
         self.proj_fwd = int(rj.get('project_forward_idx', 46))
         self.rejoin_trigger = float(rj.get('trigger_lat_err_m', 0.35))
+        self.rejoin_trigger_hold_s = float(rj.get('trigger_hold_s', 1.0))
+        self._rejoin_hi_since = None
         self.rejoin_clear = float(rj.get('clear_lat_err_m', 0.15))
         self.rejoin_clear_heading = float(rj.get('clear_heading_err_rad', .25))
         self.rejoin_speed = float(rj.get('speed_mps', 0.3))
@@ -2843,7 +2845,19 @@ class RaceNodeReal(Node):
         self.rejoin_armed = True
         if self.rejoin_state == 'off':
             if mag < self.rejoin_trigger and not nominal_blocked:
+                self._rejoin_hi_since = None
                 return None
+
+            if not nominal_blocked:
+                # Plain path following pulls a lateral error in at full speed.
+                # Taking over at the recovery speed is slower, so the recovery
+                # waits to see whether the error is actually persistent.
+                since = getattr(self, '_rejoin_hi_since', None)
+                if since is None:
+                    since = self._rejoin_hi_since = now
+                if now - since < getattr(self, 'rejoin_trigger_hold_s', 1.0):
+                    return None
+            self._rejoin_hi_since = None
             if now < getattr(self, 'rejoin_suppressed_until', 0.0):
                 return None
             self.rejoin_state = 'forward'
