@@ -564,7 +564,10 @@ scp -r agilex@로봇IP:~/Documents/limo-roboracer-final/logs ~/limo-logs
 - 매핑이 WARN·FAIL이면 해당 실행 보고서를 확인한다. 맵·궤적은 저장됐고 경로만 실패했으면 `path_only:=true`로 다시 계산한다.
 - 이전 경로·변경된 맵이라는 출발 거부가 나오면 새 매핑을 정상 종료하고 PASS를 확인한다.
 - 위치추정이 오래 걸리면 차를 출발 표시와 방향에 맞추고 지도 일치가 0.14 m 이하인지 확인한다. 정지 상태에서 `pose`를 쓰거나 RViz의 **2D Pose Estimate**로 실제 자리와 방향을 찍는다.
-- `blocked`·`rejoin_blocked`가 반복되면 `stop`으로 정지시키고 Ctrl+C로 로그를 저장한다. `race_raw.csv`와 `race_node_real.json`에서 위치추정, 경로 검사 탈락, 계산 시간 초과를 구분한다.
+- `rejoin_blocked`는 더 이상 정지 사유가 아니다: 복귀 타깃을 0.5 s 안에 못 찾으면 그 자리의
+  횡오프셋에서 시작하는 Frenet 계획으로 넘긴다(`race_raw.csv` 의 `rejoin` 열이
+  `forward`/`no_target`/`creep`/`off` 로 찍힌다). `blocked`가 반복되면 `stop`으로 정지시키고
+  Ctrl+C로 로그를 저장한다. `race_raw.csv`와 `race_node_real.json`에서 위치추정, 경로 검사 탈락, 계산 시간 초과를 구분한다.
 - `control_mode=3`이면 리모컨을 끈다. 같은 bringup 에서 1 로 돌아오고, 그 뒤 `clear` → `go` 다.
 - `limo_msgs`를 못 읽으면 우리 Docker 안에서 해당 기종의 드라이버 workspace source를 확인한다.
 - LIMO1 장치가 안 잡히면 PPT의 장치 옵션으로 조교 컨테이너를 다시 연다.

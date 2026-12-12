@@ -364,8 +364,6 @@ def decide_speed(st):
         reasons.append('scan_stale')
     if st['rejoining']:
         v = min(v, st['rejoin_speed'])
-        if not st['rejoin_reachable']:
-            reasons.append('rejoin_blocked')
     if st['estop']:
         reasons.append('estop')
     if st['halted']:
@@ -658,7 +656,7 @@ class RaceNodeReal(Node):
         self.rejoin_snap_off = None
         self.body_obs_clr = float('inf')
         self.rejoin_state = 'off'
-        self.rejoin_armed = False
+        self.rejoin_armed = True
         self.rejoin_cursor = 1
         self.rejoin_cursor_resumes = 0
         _rs = cfg.get('race', {}).get('localization', {}).get('reseed', {})
@@ -2738,11 +2736,7 @@ class RaceNodeReal(Node):
     def rejoin_tick(self, now, pose, lat_err, nominal_blocked=False, heading_error=0.):
         mag = abs(lat_err)
         self.max_lat_err_seen = max(self.max_lat_err_seen, mag)
-        if not self.rejoin_armed:
-            if mag < self.rejoin_clear:
-                self.rejoin_armed = True
-                self.log('rejoin recovery armed: first join at %.3f m' % lat_err)
-            return None
+        self.rejoin_armed = True
         if self.rejoin_state == 'off':
             if mag < self.rejoin_trigger and not nominal_blocked:
                 return None
@@ -2776,7 +2770,9 @@ class RaceNodeReal(Node):
                                       self.rejoin_snap_off)
         self.rejoin_target = None if tgt is None else tgt[0]
         moved = self.moved_window_m
-        blocked = (tgt is None) or (moved >= 0.0 and moved <= self.motion_eps)
+        last = getattr(self, 'last_cmd', None)
+        asked_to_move = bool(last is not None and abs(float(last[0])) > 1e-3)
+        blocked = (tgt is None) or (asked_to_move and 0.0 <= moved <= self.motion_eps)
         if blocked:
             if self.rejoin_blocked_since is None:
                 self.rejoin_blocked_since = now
@@ -2787,12 +2783,12 @@ class RaceNodeReal(Node):
                                             now - self.rejoin_blocked_since)
         if self.rejoin_blocked_since is not None and \
                 now - self.rejoin_blocked_since > self.rejoin_block_s:
-            if (tgt is None and not nominal_blocked
-                    and now - self.rejoin_blocked_since
-                    > getattr(self, 'rejoin_handover_s', 3.0)):
-                self.log('rejoin found no target for %.1f s while the plan is clear '
-                         '(lateral error %.3f m): handing back to path following'
-                         % (now - self.rejoin_blocked_since, lat_err))
+            if (tgt is None and now - self.rejoin_blocked_since
+                    > getattr(self, 'rejoin_handover_s', 0.5)):
+                self.log('rejoin found no target for %.1f s (lateral error %.3f m, plan %s): '
+                         'handing back to the frenet plan from here'
+                         % (now - self.rejoin_blocked_since, lat_err,
+                            'blocked' if nominal_blocked else 'clear'))
                 self.rejoin_events.append({'t': self.run_time(), 'event': 'handover_to_plan',
                                            'lat_err': lat_err})
                 self.rejoin_state = 'off'

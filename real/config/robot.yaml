@@ -323,11 +323,11 @@ race:
       search_budget_ms: 8.0
       wall_creep_after_s: 2.0
       wall_creep_speed_mps: 0.15
-      handover_after_s: 3.0
+      handover_after_s: 0.5
       suppress_s: 2.0
       footprint_clear_m: 0.03
       obstacle_clear_m: 0.10
-      block_handover_s: 1.5
+      block_handover_s: 0.5
     plan_age:
       slow_after_s: 0.6
       stop_after_s: 1.5

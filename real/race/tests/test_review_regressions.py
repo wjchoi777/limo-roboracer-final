@@ -105,7 +105,13 @@ class ReviewRegressions(unittest.TestCase):
         v, why = rn.decide_speed(base_state(plan_cap=.5))
         self.assertGreater(v, 0.)
         self.assertEqual(why, [])
-        self.assertEqual(rn.decide_speed(base_state(rejoining=True, rejoin_reachable=False))[0], 0.)
+        # A recovery without a target is a frenet start condition, not a stop:
+        # it drives the open plan at the recovery speed and hands over in 0.5 s.
+        v, why = rn.decide_speed(base_state(rejoining=True, rejoin_reachable=False))
+        self.assertGreater(v, 0.)
+        self.assertNotIn('rejoin_blocked', why)
+        self.assertEqual(rn.decide_speed(base_state(plan_cap=0., rejoining=True,
+                                                    rejoin_reachable=False))[0], 0.)
 
     def test_rejoin_speed_cap_survives_gain_and_minimum_speed(self):
         for gain, minimum in ((2., .1), (1., .5), (2., .5)):

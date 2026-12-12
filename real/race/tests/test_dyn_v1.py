@@ -137,7 +137,7 @@ class RejoinHandsBackWhenItFindsNothing(unittest.TestCase):
     def node(self, **kw):
         n = S(rejoin_armed=True, rejoin_state='forward', rejoin_since=0.0,
               rejoin_trigger=0.35, rejoin_clear=0.15, rejoin_clear_heading=0.25,
-              rejoin_blocked_since=None, rejoin_block_s=1.5, rejoin_handover_s=3.0,
+              rejoin_blocked_since=None, rejoin_block_s=0.5, rejoin_handover_s=3.0,
               rejoin_suppress_s=2.0, rejoin_suppressed_until=0.0, rejoin_giveups=0,
               rejoin_handovers=0,
               rejoin_events=[], depart_events=[], max_lat_err_seen=0.0,
@@ -172,11 +172,13 @@ class RejoinHandsBackWhenItFindsNothing(unittest.TestCase):
         self.assertEqual(n.rejoin_suppressed_until, 106.0)
         self.assertTrue(any('handing back' in m for m in n.logs))
 
-    def test_a_blocked_plan_keeps_the_hold(self):
+    def test_a_blocked_plan_hands_over_too(self):
+        # The old behaviour kept the recovery on exactly when the plan was also
+        # blocked, and the pair deadlocked at zero speed (12/12, 587 rows).
         n = self.node()
         self.tick(n, 100.0, nominal_blocked=True)
-        self.assertEqual(self.tick(n, 104.0, nominal_blocked=True), {'reachable': False})
-        self.assertEqual(n.rejoin_giveups, 0)
+        self.assertIsNone(self.tick(n, 104.0, nominal_blocked=True))
+        self.assertEqual(n.rejoin_giveups, 1)
 
     def test_the_cooldown_stops_an_immediate_retrigger(self):
         n = self.node(rejoin_state='off', rejoin_suppressed_until=110.0)
@@ -191,13 +193,14 @@ class RejoinHandsBackWhenItFindsNothing(unittest.TestCase):
         self.assertIsNone(self.tick(n, 104.0))
         self.assertEqual(n.rejoin_giveups, 1)
 
-    def test_a_blocked_plan_holds_and_never_reverses(self):
+    def test_a_blocked_plan_never_reverses_while_handing_over(self):
         n = self.node()
         self.tick(n, 100.0, nominal_blocked=True)
         self.tick(n, 104.0, nominal_blocked=True)
         self.assertEqual(n.rejoin_handovers, 0)
-        self.assertEqual(n.rejoin_giveups, 0)
-        self.assertTrue(any('holding' in m for m in n.logs))
+        self.assertEqual(n.rejoin_giveups, 1)
+        self.assertEqual(n.rejoin_state, 'off')
+        self.assertTrue(any('handing back' in m for m in n.logs))
 
 
 class DeferVehicleGate(unittest.TestCase):
