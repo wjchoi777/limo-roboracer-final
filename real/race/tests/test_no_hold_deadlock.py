@@ -115,6 +115,7 @@ class AFullSpeedPullInIsNotARecovery(unittest.TestCase):
     """Q1 starts 0.37 m off the path point; path following closes that at
     1.0 m/s in 1.4 s, while the recovery would crawl at 0.3 m/s for 8 s."""
     def node(self, **kw):
+        kw.setdefault('last_cmd', (1.0, 0.0))
         return HandoverAlwaysHappens().node(rejoin_state='off', rejoin_trigger_hold_s=1.0,
                                             _rejoin_hi_since=None, **kw)
 
@@ -143,6 +144,20 @@ class AFullSpeedPullInIsNotARecovery(unittest.TestCase):
         self.assertEqual(n.rejoin_state, 'forward')
         self.assertTrue(out['reachable'])
 
+    def test_time_spent_held_by_something_else_does_not_count(self):
+        # Q1: the covariance gate stops the car mid-excursion, so the error
+        # cannot shrink; the recovery must not read that as a failure.
+        n = self.node(rejoin_pick_target=lambda *a, **k: (3, 1.0, 0.1),
+                      last_cmd=(0.0, 0.0))
+        self.assertIsNone(self.tick(n, 100.0, 0.52))
+        self.assertIsNone(self.tick(n, 101.5, 0.52))
+        self.assertEqual(n.rejoin_state, 'off')
+        n.last_cmd = (1.0, 0.0)
+        self.assertIsNone(self.tick(n, 101.6, 0.52))
+        out = self.tick(n, 102.7, 0.52)
+        self.assertEqual(n.rejoin_state, 'forward')
+        self.assertTrue(out['reachable'])
+
     def test_dropping_under_the_trigger_clears_the_timer(self):
         n = self.node()
         self.tick(n, 100.0, 0.40)
@@ -156,6 +171,7 @@ class ArmedFromTheStart(unittest.TestCase):
     def test_a_car_that_starts_off_the_path_recovers_as_soon_as_it_persists(self):
         n = HandoverAlwaysHappens().node(rejoin_state='off', rejoin_armed=True,
                                          rejoin_trigger_hold_s=1.0, _rejoin_hi_since=None,
+                                         last_cmd=(1.0, 0.0),
                                          rejoin_pick_target=lambda *a, **k: (3, 1.0, 0.1))
         rn.RaceNodeReal.rejoin_tick(n, 100.0, (0., 0., 0.), 0.9, False, 0.0)
         out = rn.RaceNodeReal.rejoin_tick(n, 101.1, (0., 0., 0.), 0.9, False, 0.0)

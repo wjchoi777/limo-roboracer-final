@@ -2851,9 +2851,12 @@ class RaceNodeReal(Node):
             if not nominal_blocked:
                 # Plain path following pulls a lateral error in at full speed.
                 # Taking over at the recovery speed is slower, so the recovery
-                # waits to see whether the error is actually persistent.
+                # waits to see whether the error survives a second of driving.
+                # A car held at zero by something else never had that second.
+                last = getattr(self, 'last_cmd', None)
+                driving = bool(last is not None and abs(float(last[0])) > 1e-3)
                 since = getattr(self, '_rejoin_hi_since', None)
-                if since is None:
+                if since is None or not driving:
                     since = self._rejoin_hi_since = now
                 if now - since < getattr(self, 'rejoin_trigger_hold_s', 1.0):
                     return None

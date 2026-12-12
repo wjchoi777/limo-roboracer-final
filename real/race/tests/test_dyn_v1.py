@@ -143,7 +143,8 @@ class RejoinHandsBackWhenItFindsNothing(unittest.TestCase):
               rejoin_events=[], depart_events=[], max_lat_err_seen=0.0,
               moved_window_m=0.0, motion_eps=0.02, lat_i=0.0, rejoin_target=None,
               rejoin_obs_pts=None, rejoin_snap_off=None, args=S(mode='unified'),
-              nearest_idx=0, rejoin_speed=0.3,
+              nearest_idx=0, rejoin_speed=0.3, last_cmd=(0.3, 0.0),
+              rejoin_trigger_hold_s=0.0,
               logs=[])
         n.log = n.logs.append
         n.run_time = lambda: 10.0
