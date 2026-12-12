@@ -24,6 +24,7 @@ STATE_KR = {
     'estop': '비상정지',
     'rejoin': '경로 복귀',
     'blocked': '앞이 막힘',
+    'blocked_creep': '앞이 막혀 서서히 전진',
     'no_plan': '첫 계획 대기',
     'plan_stale': '계획 지연 대기',
     'scan_stale': '스캔 대기',

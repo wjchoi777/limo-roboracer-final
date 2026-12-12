@@ -309,6 +309,13 @@ race:
       predict_along_path: 0
       predict_along_cos: 0.8
       predict_travel_min_m: 0.3
+    blocked_creep:
+      enable: 1
+      after_s: 1.0
+      speed_mps: 0.1
+      scan_clear_m: 0.30
+      max_s: 10.0
+      progress_m: 0.15
     rejoin:
       project_back_idx: 6
       project_forward_idx: 46

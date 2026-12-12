@@ -115,16 +115,19 @@ class Keyboard(threading.Thread):
 
 class PlanSnapshot(object):
     __slots__ = ('offset', 'cap', 'dyn', 'scan_t', 'pose_t', 'done_t', 'info',
-                 'obs_pts', 'mapped_pts', 'dynamic_obstacles', 'avoiding')
+                 'obs_pts', 'mapped_pts', 'scan_pts', 'dynamic_obstacles', 'avoiding')
 
     def __init__(self, offset, cap, dyn, scan_t, pose_t, done_t, info,
-                 obs_pts=None, dynamic_obstacles=(), mapped_pts=None):
+                 obs_pts=None, dynamic_obstacles=(), mapped_pts=None, scan_pts=None):
         self.obs_pts = np.array([] if obs_pts is None else obs_pts,
                                 dtype=float).reshape(-1, 2).copy()
         self.obs_pts.setflags(write=False)
         self.mapped_pts = np.array([] if mapped_pts is None else mapped_pts,
                                    dtype=float).reshape(-1, 2).copy()
         self.mapped_pts.setflags(write=False)
+        self.scan_pts = np.array([] if scan_pts is None else scan_pts,
+                                 dtype=float).reshape(-1, 2).copy()
+        self.scan_pts.setflags(write=False)
         offset.setflags(write=False)
         cap.setflags(write=False)
         self.offset = offset
@@ -139,14 +142,16 @@ class PlanSnapshot(object):
 
 
 def build_snapshot(n_path, idxs, off, cap, speed_max, dyn, scan_t, pose_t,
-                   done_t, info, obs_pts=None, dynamic_obstacles=(), mapped_pts=None):
+                   done_t, info, obs_pts=None, dynamic_obstacles=(), mapped_pts=None,
+                   scan_pts=None):
     new_off = np.zeros(n_path)
     new_cap = np.full(n_path, speed_max)
     if idxs is not None and len(idxs):
         new_off[idxs] = off
         new_cap[idxs] = np.minimum(cap, speed_max)
     return PlanSnapshot(new_off, new_cap, copy.deepcopy(dyn), scan_t, pose_t,
-                        done_t, copy.deepcopy(info), obs_pts, dynamic_obstacles, mapped_pts)
+                        done_t, copy.deepcopy(info), obs_pts, dynamic_obstacles, mapped_pts,
+                        scan_pts)
 
 
 def yaw_from_quat(x, y, z, w):
@@ -319,6 +324,20 @@ def rejoin_future_is_safe(checker, pose, target, obs_pts, speed, measured_speed,
                 predict=getattr(checker, 'predictor', None))[0]:
             return False
     return deadline is None or time.monotonic() < deadline
+
+
+def forward_scan_clear(pose, pts, half_width, front_m, reach=3.0):
+    """Free distance straight ahead measured from the scan alone, no map."""
+    if pose is None or pts is None or not len(pts):
+        return None
+    rel = np.asarray(pts, dtype=float) - np.asarray(pose[:2], dtype=float)
+    c, sn = math.cos(pose[2]), math.sin(pose[2])
+    x = rel[:, 0] * c + rel[:, 1] * sn
+    y = -rel[:, 0] * sn + rel[:, 1] * c
+    ahead = (x > 0.0) & (np.abs(y) <= half_width)
+    if not bool(ahead.any()):
+        return float(reach)
+    return float(max(0.0, x[ahead].min() - front_m))
 
 
 def plan_age_of(snap, now):
@@ -628,6 +647,25 @@ class RaceNodeReal(Node):
         self.ld_min = float(ctl.get('lookahead_min_m', 0.12))
         self.ld_floor_enable = bool(ctl.get('lookahead_floor_enable', False))
         self.ld_floor = float(ctl.get('lookahead_floor_m', 0.35))
+        bc = o2.get('blocked_creep', {}) or {}
+        self.bcreep_enable = bool(int(bc.get('enable', 1)))
+        self.bcreep_after_s = float(bc.get('after_s', 1.0))
+        self.bcreep_speed = float(bc.get('speed_mps', 0.1))
+        self.bcreep_scan_clear = float(bc.get('scan_clear_m', 0.30))
+        self.bcreep_max_s = float(bc.get('max_s', 10.0))
+        self.bcreep_progress_m = float(bc.get('progress_m', 0.15))
+        self.bcreep_blocked_since = None
+        self.bcreep_since = None
+        self.bcreep_from = None
+        self.bcreep_gave_up = False
+        self.bcreep_active = False
+        self.bcreep_events = 0
+        self.bcreep_seconds = 0.0
+        self.bcreep_refused = {}
+        self.bcreep_min_obs_clear = float('inf')
+        self.bcreep_min_scan_clear = float('inf')
+        self.bcreep_scan_clear_now = None
+        self.bcreep_last_log = 0.0
         rj = o2.get('rejoin', {})
         self.proj_back = int(rj.get('project_back_idx', 6))
         self.proj_fwd = int(rj.get('project_forward_idx', 46))
@@ -1525,7 +1563,8 @@ class RaceNodeReal(Node):
                               scan_t=scan_t, pose_t=pose_t, done_t=time.time(),
                               info=info, obs_pts=obs, mapped_pts=mapped_pts,
                               dynamic_obstacles=[(*t.pos(), *t.vel(), max(t.radius(),.1),
-                                                  *t.origin[:2]) for t in motion_tracks])
+                                                  *t.origin[:2]) for t in motion_tracks],
+                              scan_pts=pts)
         with self.plan_lock:
             self.plan = snap
             self.offset_full = snap.offset
@@ -2501,6 +2540,7 @@ class RaceNodeReal(Node):
             st['dyn_action']='none'
             st['dyn_cap']=None
         v_cmd, stop_reasons = decide_speed(st)
+        v_cmd, stop_reasons = self.blocked_creep_tick(now, pose, snap, v_cmd, stop_reasons)
         self.stop_reasons = stop_reasons
         plan_stale = 'plan_stale' in stop_reasons or 'no_plan' in stop_reasons
         slowed = age > self.tf_slow
@@ -2535,7 +2575,8 @@ class RaceNodeReal(Node):
                      + math.hypot(self.body_len, self.body_wid) / 2 + self.rejoin_obs_margin)
             distance = np.linalg.norm(snap.mapped_pts - pose[:2], axis=1)
             mapped_near = snap.mapped_pts[distance <= reach]
-        if v_cmd > 1e-6 and snap is not None and (rejoining or snap.dynamic_obstacles or len(mapped_near)):
+        if v_cmd > 1e-6 and snap is not None and (rejoining or self.bcreep_active
+                or snap.dynamic_obstacles or len(mapped_near)):
             deadline=time.monotonic()+.012
             horizon=self.dynguard.horizon_s
             accel=float(self.cfg['limits']['a_long_max'])
@@ -2564,6 +2605,16 @@ class RaceNodeReal(Node):
                                           cur_obs_clear=self.body_obs_clr):
                         static_safe=False
                         break
+            elif self.bcreep_active:
+                # The map may be the thing that is wrong, so the wall margin is
+                # dropped here. Every obstacle the laser sees keeps its margin.
+                pts = snap.obs_pts if len(snap.obs_pts) else mapped_near
+                for trajectory in trajectories:
+                    oc, wc = trajectory_clearances(self.checker, trajectory, pts)
+                    self.bcreep_min_obs_clear = min(self.bcreep_min_obs_clear, oc)
+                    if oc < self.rejoin_obs_margin:
+                        static_safe = False
+                        break
             elif len(mapped_near):
                 for trajectory in trajectories:
                     oc, wc = trajectory_clearances(self.checker, trajectory, mapped_near)
@@ -2573,6 +2624,7 @@ class RaceNodeReal(Node):
             timed_out=any(t is None for t in trajectories) or time.monotonic()>=deadline
             if timed_out or not moving_safe or not static_safe:
                 prefix = ('rejoin' if rejoining else
+                          'blocked_creep' if self.bcreep_active else
                           'mapped_obstacle' if len(mapped_near)
                           and (not static_safe or not snap.dynamic_obstacles) else 'dynamic')
                 stop_reasons.append(prefix+'_guard_timeout' if timed_out
@@ -2589,6 +2641,8 @@ class RaceNodeReal(Node):
             self.kappa_prev = 0.
         if rejoining:
             self.state = 'rejoin'
+        elif self.bcreep_active:
+            self.state = 'blocked_creep'
         elif plan_stale:
             self.state = 'plan_stale'
         else:
@@ -2732,6 +2786,56 @@ class RaceNodeReal(Node):
                          % (self.body_wall_clr, blocked_s, self.wall_creep_speed))
             return creep
         return best
+
+    def blocked_creep_tick(self, now, pose, snap, v_cmd, stop_reasons):
+        """Only a plan that found nothing may be overridden, and only forward."""
+        self.bcreep_active = False
+        self.bcreep_scan_clear_now = None
+        only_plan = bool(stop_reasons) and not (set(stop_reasons) - {'blocked', 'no_plan'})
+        if not only_plan or not self.bcreep_enable or self.estop or self.halted:
+            self.bcreep_blocked_since = None
+            self.bcreep_since = None
+            self.bcreep_from = None
+            self.bcreep_gave_up = False
+            return v_cmd, stop_reasons
+        if self.bcreep_blocked_since is None:
+            self.bcreep_blocked_since = now
+        if now - self.bcreep_blocked_since < self.bcreep_after_s:
+            return v_cmd, stop_reasons
+        if self.bcreep_gave_up:
+            return v_cmd, stop_reasons + ['creep_given_up']
+        clear = forward_scan_clear(pose, None if snap is None else snap.scan_pts,
+                                   self.body_half + 0.05, 0.5 * self.body_len)
+        self.bcreep_scan_clear_now = clear
+        if clear is None:
+            self.bcreep_refuse('no_scan')
+            return v_cmd, stop_reasons + ['creep_no_scan']
+        if clear < self.bcreep_scan_clear - 1e-9:
+            self.bcreep_refuse('scan_clear')
+            return v_cmd, stop_reasons + ['creep_scan_blocked']
+        if self.bcreep_since is None:
+            self.bcreep_since = now
+            self.bcreep_from = (float(pose[0]), float(pose[1]))
+            self.bcreep_events += 1
+        moved = (0.0 if self.bcreep_from is None
+                 else math.hypot(pose[0] - self.bcreep_from[0], pose[1] - self.bcreep_from[1]))
+        if now - self.bcreep_since > self.bcreep_max_s and moved < self.bcreep_progress_m:
+            self.bcreep_gave_up = True
+            self.log('앞이 막혀 %.0f s 동안 서서히 전진했지만 %.2f m 밖에 못 갔다: 정지 유지'
+                     % (now - self.bcreep_since, moved))
+            return v_cmd, stop_reasons + ['creep_given_up']
+        self.bcreep_min_scan_clear = min(self.bcreep_min_scan_clear, clear)
+        self.bcreep_seconds += max(0.0, min(float(getattr(self, 'tick_dt', 0.0)), 0.2))
+        self.bcreep_active = True
+        if now - self.bcreep_last_log > 2.0:
+            self.bcreep_last_log = now
+            self.log('계획이 %.1f s 막혔다 (%s): 앞 %.2f m 가 비어 있어 %.2f m/s 로 전진한다'
+                     % (now - self.bcreep_blocked_since, ','.join(stop_reasons), clear,
+                        self.bcreep_speed))
+        return min(self.bcreep_speed, self.speed_max), []
+
+    def bcreep_refuse(self, key):
+        self.bcreep_refused[key] = self.bcreep_refused.get(key, 0) + 1
 
     def rejoin_tick(self, now, pose, lat_err, nominal_blocked=False, heading_error=0.):
         mag = abs(lat_err)
@@ -3295,6 +3399,18 @@ def summarize(session, args, node):
         'rejoin_giveups': getattr(node, 'rejoin_giveups', 0),
         'viz_skipped': getattr(node, 'viz_skipped', 0),
         'rejoin_cursor_resumes': getattr(node, 'rejoin_cursor_resumes', 0),
+        'blocked_creep': {
+            'events': getattr(node, 'bcreep_events', 0),
+            'seconds': round(float(getattr(node, 'bcreep_seconds', 0.0)), 2),
+            'gave_up': bool(getattr(node, 'bcreep_gave_up', False)),
+            'refused': dict(getattr(node, 'bcreep_refused', {})),
+            'min_obs_clear': (None if not math.isfinite(getattr(node, 'bcreep_min_obs_clear',
+                                                                float('inf')))
+                              else round(float(node.bcreep_min_obs_clear), 4)),
+            'min_scan_clear': (None if not math.isfinite(getattr(node, 'bcreep_min_scan_clear',
+                                                                 float('inf')))
+                               else round(float(node.bcreep_min_scan_clear), 4)),
+        },
         'rejoin': {
             'state': getattr(node, 'rejoin_state', 'off'),
             'armed': bool(getattr(node, 'rejoin_armed', False)),
