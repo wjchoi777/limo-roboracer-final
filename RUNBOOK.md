@@ -577,6 +577,9 @@ scp -r agilex@로봇IP:~/Documents/limo-roboracer-final/logs ~/limo-logs
 - 계획이 한 번 막히면 **1 s 뒤**(`restart_after_s`) 완화 최종 단계(creep 0.1 m/s, 장애물 0.01 m,
   벽 0.0 m)를 쓴다. creep 으로 풀린 계획은 다음 틱에도 creep 를 쓸 수 있게 타이머를 유지한다 —
   예전에는 한 틱만 기어가고 다시 1 s 서는 왕복이 됐다.
+- 계획만 막힌 상태가 **3 s** 이어지면 **런타임 정적 트랙을 한 번 비우고 다시 계획**한다(2 s 간격,
+  최대 3회). 맵에서 온 장애물은 그대로 두고, 실제 상자는 다음 스캔 3히트(~0.3 s)에 되살아난다.
+  `clear`(비상정지 해제)도 같은 초기화를 한다.
 - `rejoin_blocked`는 더 이상 정지 사유가 아니다: 복귀 타깃을 0.5 s 안에 못 찾으면 그 자리의
   횡오프셋에서 시작하는 Frenet 계획으로 넘긴다(`race_raw.csv` 의 `rejoin` 열이
   `forward`/`no_target`/`creep`/`off` 로 찍힌다). `blocked`가 반복되면 `stop`으로 정지시키고

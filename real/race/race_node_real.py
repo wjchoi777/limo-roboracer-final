@@ -741,6 +741,15 @@ class RaceNodeReal(Node):
         self.bcreep_vehicle_moved_s = float(bc.get('vehicle_moved_s', 5.0))
         self.bcreep_vehicle_range = float(bc.get('vehicle_range_m', 2.0))
         self.bcreep_vehicle_size = float(bc.get('vehicle_size_m', 0.30))
+        _tk = o2.get('track', {}) or {}
+        self.treset_after_s = float(_tk.get('blocked_reset_after_s', 3.0))
+        self.treset_grace_s = float(_tk.get('blocked_reset_grace_s', 2.0))
+        self.treset_max = int(_tk.get('blocked_reset_max', 3))
+        self.treset_requested = False
+        self.treset_events = 0
+        self.treset_last = 0.0
+        self.treset_applied = 0
+        self.treset_dropped = 0
         self.cov_along = None
         self.cov_across = None
         self.bcreep_blocked_since = None
@@ -1142,6 +1151,8 @@ class RaceNodeReal(Node):
             self._publish_twist(0.0, 0.0)
         if not want:
             self.restart_fix = 'pending'
+            self.treset_requested = True
+            self.treset_events = 0
         self.log('estop %s from %s; clear 로 해제한 뒤 go 를 다시 친다'
                  % ('ENGAGED' if want else 'released', source))
 
@@ -1469,6 +1480,7 @@ class RaceNodeReal(Node):
                                    'yaw_sigma': yaw_sigma,
                                    'points': self.last_align.get('points', 0)})
 
+        self.apply_track_reset()
         self.tracker.step(clusters, scan_t)
         free_padding = 0.2 + self.cur_detect_range * math.tan(min(yaw_sigma, self.yaw_sigma_max))
         self.tracker.clear_visible_free(
@@ -2653,6 +2665,7 @@ class RaceNodeReal(Node):
             st['dyn_cap']=None
         v_cmd, stop_reasons = decide_speed(st)
         v_cmd, stop_reasons = self.blocked_creep_tick(now, pose, snap, v_cmd, stop_reasons)
+        self.blocked_reset_tick(now, stop_reasons)
         self.stop_reasons = stop_reasons
         plan_stale = 'plan_stale' in stop_reasons or 'no_plan' in stop_reasons
         slowed = age > self.tf_slow
@@ -2956,6 +2969,48 @@ class RaceNodeReal(Node):
                      % (now - self.bcreep_blocked_since, ','.join(stop_reasons), clear,
                         self.bcreep_speed))
         return min(self.bcreep_speed, self.speed_max), []
+
+    def blocked_reset_tick(self, now, stop_reasons):
+        """Ask the scan thread to forget the runtime static tracks once."""
+        only_plan = bool(stop_reasons) and not (
+            set(stop_reasons) - {'blocked', 'no_plan', 'creep_scan_blocked',
+                                 'creep_no_scan', 'creep_given_up', 'creep_vehicle_ahead',
+                                 'blocked_creep_actual_blocked'})
+        since = getattr(self, 'bcreep_blocked_since', None)
+        if not only_plan or since is None:
+            self.treset_events = 0
+            return False
+        if self.treset_after_s <= 0.0 or self.treset_events >= self.treset_max:
+            return False
+        if now - since < self.treset_after_s:
+            return False
+        if self.treset_events and now - self.treset_last < self.treset_grace_s:
+            return False
+        self.treset_last = now
+        self.treset_events += 1
+        self.treset_requested = True
+        self.log('계획이 %.1f s 막혔다: 런타임 정적 트랙을 비우고 다시 계획한다 '
+                 '(%d/%d, 맵에 있는 장애물은 그대로)'
+                 % (now - since, self.treset_events, self.treset_max))
+        return True
+
+    def apply_track_reset(self):
+        """Runs on the scan thread, which owns the tracker."""
+        if not getattr(self, 'treset_requested', False):
+            return False
+        self.treset_requested = False
+        tracker = getattr(self, 'tracker', None)
+        if tracker is not None:
+            keep = [t for t in tracker.tracks
+                    if not (getattr(t, 'confirmed', False) and getattr(t, 'static', False))]
+            self.treset_dropped = (getattr(self, 'treset_dropped', 0)
+                                   + len(tracker.tracks) - len(keep))
+            tracker.tracks = keep
+        planner = getattr(self, 'planner', None)
+        if planner is not None and hasattr(planner, 'sweeps'):
+            planner.sweeps = []
+        self.treset_applied = getattr(self, 'treset_applied', 0) + 1
+        return True
 
     def bcreep_refuse(self, key):
         self.bcreep_refused[key] = self.bcreep_refused.get(key, 0) + 1
@@ -3541,6 +3596,11 @@ def summarize(session, args, node):
         'rejoin_giveups': getattr(node, 'rejoin_giveups', 0),
         'viz_skipped': getattr(node, 'viz_skipped', 0),
         'rejoin_cursor_resumes': getattr(node, 'rejoin_cursor_resumes', 0),
+        'track_reset': {
+            'requests': getattr(node, 'treset_events', 0),
+            'applied': getattr(node, 'treset_applied', 0),
+            'tracks_dropped': getattr(node, 'treset_dropped', 0),
+        },
         'blocked_creep': {
             'events': getattr(node, 'bcreep_events', 0),
             'seconds': round(float(getattr(node, 'bcreep_seconds', 0.0)), 2),
