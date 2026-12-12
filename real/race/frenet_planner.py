@@ -304,6 +304,7 @@ class FrenetPlanner:
                          rollout=False, relax_stage=3, need_obs=0., need_wall=0.,
                          plan_obs_clear=0., speed_cap=0., reason=reason))
         self._count('no_feasible_plan')
+        self._count('hold_%s' % reason)
         return idxs, off, cap, info
 
     def _offset_xy(self, idxs, off):

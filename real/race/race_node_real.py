@@ -60,9 +60,9 @@ CSV_COLS = ['t', 'lap', 'mode', 'state', 'map_x', 'map_y', 'map_yaw', 'tf_age',
             'wall_clear', 'dyn_action', 'dyn_clear', 'progress_m',
             'scan_ms', 'plan_ms', 'loop_dt', 'idx_jump',
             'plan_age', 'rtf', 'amcl_ms', 'scan_valid_frac', 'scan_below_min',
-            'scan_near_m', 'body_wall_clr', 'relax_stage', 'stop_reasons']
+            'scan_near_m', 'body_wall_clr', 'relax_stage', 'rejoin', 'stop_reasons']
 
-SLIM_COLS = ['t', 'lap', 'state', 'stop_reasons', 'map_x', 'map_y', 'map_yaw',
+SLIM_COLS = ['t', 'lap', 'state', 'stop_reasons', 'rejoin', 'map_x', 'map_y', 'map_yaw',
              'lat_err', 'v_cmd', 'v_meas', 'kappa_cmd', 'avoiding', 'n_tracks',
              'obs_clear', 'wall_clear', 'body_wall_clr', 'scan_ms', 'plan_ms',
              'plan_age', 'tf_age', 'loop_dt']
@@ -429,6 +429,17 @@ def scan_is_usable(msg):
     return bool(usable.mean()>=.2)
 
 
+def rejoin_why_add(node, key):
+    why = getattr(node, 'rejoin_why', None)
+    if why is None:
+        why = {}
+        try:
+            node.rejoin_why = why
+        except AttributeError:
+            return
+    why[key] = why.get(key, 0) + 1
+
+
 def vehicle_status_issues(status, received_t, now, cfg, manual_mode=False):
     check=cfg.get('race',{}).get('selfcheck',{})
     if status is None:
@@ -693,6 +704,9 @@ class RaceNodeReal(Node):
         self.tick_late = 0
         self.tick_hist = []
         self.rejoin_blocked_since = None
+        self.rejoin_why = {k: 0 for k in ('wall_cell', 'behind', 'kappa', 'path_clear',
+                                          'future_clear', 'budget')}
+        self.rejoin_blocked_s_max = 0.0
         self.av_ld_min = float(ac.get('lookahead_min_m', self.ld_min))
         self.av_ld_base = float(ac.get('lookahead_base_m', self.ld_base))
         self.av_ld_gain = float(ac.get('lookahead_gain', self.ld_gain))
@@ -904,7 +918,17 @@ class RaceNodeReal(Node):
                    self.pre_fix_events, self.pre_fix_refused,
                    self.rc_estop_events, self.restart_fix_ok, self.restart_fix_refused,
                    '' if not last else ' (last %s at %.3f m)'
-                   % (last.get('fix'), last.get('cost', float('nan')))))
+                   % (last.get('fix'), last.get('cost', float('nan'))))
+                + self.rejoin_status())
+
+    def rejoin_status(self):
+        why = {k: v for k, v in getattr(self, 'rejoin_why', {}).items() if v}
+        if not why and not self.rejoin_blocked_s_max:
+            return ''
+        top = ', '.join('%s %d' % kv for kv in
+                        sorted(why.items(), key=lambda kv: -kv[1])[:3])
+        return (', 복귀 타깃 거부 %s, 최장 막힘 %.1f s'
+                % (top or 'none', self.rejoin_blocked_s_max))
 
     def banner_once(self):
         if self._banner_done or self.start_time is None:
@@ -2605,6 +2629,7 @@ class RaceNodeReal(Node):
                 # ever. Resume from here on the next tick instead.
                 self.rejoin_cursor = order[pos]
                 self.rejoin_cursor_resumes = getattr(self, 'rejoin_cursor_resumes', 0) + 1
+                rejoin_why_add(self, 'budget')
                 break
             i = (self.nearest_idx + k) % self.n_path
             offset = 0.0 if snap_off is None else float(snap_off[i])
@@ -2613,10 +2638,12 @@ class RaceNodeReal(Node):
             yaw = float(self.path_heading[i])
             fp = ob.footprint(x, y, yaw, self.body_len, self.body_wid, n_side=3)
             if float(self.field.clearance_pts(fp).min()) < self.rejoin_margin:
+                rejoin_why_add(self, 'wall_cell')
                 continue
             dx, dy = x - pose[0], y - pose[1]
             along = dx * math.cos(pose[2]) + dy * math.sin(pose[2])
             if along <= 0.05:
+                rejoin_why_add(self, 'behind')
                 continue
             d = math.hypot(dx, dy)
             kappa_need = 0.0
@@ -2624,6 +2651,7 @@ class RaceNodeReal(Node):
             if d > 1e-6:
                 kappa_need = abs(2.0 * ly / (d * d))
             if kappa_need > self.kappa_max:
+                rejoin_why_add(self, 'kappa')
                 continue
             if self.checker is not None:
                 try:
@@ -2656,6 +2684,7 @@ class RaceNodeReal(Node):
                                                cur_obs_clear=self.body_obs_clr)):
                         creep = (i, d, kappa_need)
                     self.rejoin_rejects += 1
+                    rejoin_why_add(self, 'path_clear')
                     continue
             # A close first target can be reachable while the commanded speed
             # carries the car into an obstacle beyond it. Reject it here so a
@@ -2687,6 +2716,7 @@ class RaceNodeReal(Node):
                         deadline=deadline, dt=getattr(self, 'rejoin_dt', 0.05))):
                     creep = (i, d, kappa_need)
                 self.rejoin_rejects += 1
+                rejoin_why_add(self, 'future_clear')
                 continue
             best = (i, d, kappa_need)
             self.rejoin_cursor = 1
@@ -2752,6 +2782,9 @@ class RaceNodeReal(Node):
                 self.rejoin_blocked_since = now
         else:
             self.rejoin_blocked_since = None
+        if self.rejoin_blocked_since is not None:
+            self.rejoin_blocked_s_max = max(getattr(self, 'rejoin_blocked_s_max', 0.0),
+                                            now - self.rejoin_blocked_since)
         if self.rejoin_blocked_since is not None and \
                 now - self.rejoin_blocked_since > self.rejoin_block_s:
             if (tgt is None and not nominal_blocked
@@ -2836,6 +2869,13 @@ class RaceNodeReal(Node):
             self.exit_reason = 'duration %.0f s reached' % self.args.duration
             self.finished = True
 
+    def rejoin_row(self):
+        if self.rejoin_state == 'off':
+            return 'off' if self.rejoin_armed else 'unarmed'
+        if getattr(self, 'rejoin_creep', False):
+            return 'creep'
+        return 'forward' if self.rejoin_target is not None else 'no_target'
+
     def record(self, pose, age, lat_err, head_err, kappa, v_cmd, kappa_pp=0.0):
         self.banner_once()
         if self.exam_log:
@@ -2907,6 +2947,7 @@ class RaceNodeReal(Node):
             'scan_near_m': round(float(self.scan_near_m), 4),
             'body_wall_clr': round(float(self.body_wall_clr), 4),
             'relax_stage': self.relax_stage_now,
+            'rejoin': self.rejoin_row(),
             'scan_ms': round(float(self.scan_ms), 2),
             'plan_ms': round(float(self.plan_ms), 2),
             'plan_age': None if self.plan_age_now is None
@@ -3258,6 +3299,16 @@ def summarize(session, args, node):
         'rejoin_giveups': getattr(node, 'rejoin_giveups', 0),
         'viz_skipped': getattr(node, 'viz_skipped', 0),
         'rejoin_cursor_resumes': getattr(node, 'rejoin_cursor_resumes', 0),
+        'rejoin': {
+            'state': getattr(node, 'rejoin_state', 'off'),
+            'armed': bool(getattr(node, 'rejoin_armed', False)),
+            'events': len(getattr(node, 'rejoin_events', [])),
+            'giveups': getattr(node, 'rejoin_giveups', 0),
+            'rejects': getattr(node, 'rejoin_rejects_total', 0),
+            'blocked_s_max': round(float(getattr(node, 'rejoin_blocked_s_max', 0.0)), 2),
+            'why': dict(getattr(node, 'rejoin_why', {})),
+            'max_lat_err_seen': round(float(getattr(node, 'max_lat_err_seen', 0.0)), 3),
+        },
         'plan_ms_last_internal': getattr(node.planner, 'last_plan_ms', None),
         'relax_min_obs_clear': node.relax_min_obs_clear,
         'plan_slowdown': node.plan_slowdown,
