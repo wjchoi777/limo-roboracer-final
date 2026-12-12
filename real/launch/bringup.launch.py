@@ -32,6 +32,7 @@ def setup(context, *a, **k):
         wanted.append(('driver', bp.driver_candidates(model)))
     if with_lidar:
         wanted.append(('lidar', bp.LIDAR_LAUNCH))
+        wanted.append(('lidar_params', bp.YDLIDAR_PARAMS))
     if with_ekf:
         wanted.append(('ekf', bp.EKF_PARAMS))
     if with_urdf:
@@ -39,7 +40,8 @@ def setup(context, *a, **k):
     found = [bp.resolve(kind, cands, get_package_share_directory,
                         first=bp.urdf_first(model, repo) if kind == 'urdf' else ())
              for kind, cands in wanted]
-    missing = [f for f in found if not f['path']]
+    missing = [f for f in found if not f['path'] and f['kind'] != 'lidar_params']
+    lidar_plan = _lidar_params_plan(repo, cfg, found) if with_lidar else None
 
     cmd_vel = (cfg.get('topics') or {}).get('cmd_vel', '/cmd_vel')
     ack_cmd = (cfg.get('topics') or {}).get('ack_cmd', '/limo/ack_cmd')
@@ -49,7 +51,9 @@ def setup(context, *a, **k):
          '설정: %s' % cfg_path,
          ('중계: %s -> %s' % (cmd_vel, ack_cmd)) if relay
          else '중계 없음 — 드라이버가 %s Twist 를 직접 받는다' % cmd_vel,
-         '리모컨은 꺼져 있어야 control_mode 1 로 명령을 받는다.'] + bp.summary(found)))]
+         '리모컨은 꺼져 있어야 control_mode 1 로 명령을 받는다.']
+        + bp.summary([f for f in found if f['kind'] != 'lidar_params'])
+        + ([lidar_plan['line']] if lidar_plan else [])))]
     if missing:
         actions.append(LogInfo(msg=lo.banner(
             ['bringup 을 시작하지 않는다 — 찾지 못한 구성이 %d 개 있다.' % len(missing)]
@@ -76,8 +80,13 @@ def setup(context, *a, **k):
                             name='base_link_to_laser', output='screen',
                             arguments=bp.static_tf_args(cfg)))
     if with_lidar:
-        actions.append(IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(by_kind['lidar']['path'])))
+        if lidar_plan and lidar_plan['params_path']:
+            actions.append(Node(package=bp.YDLIDAR_NODE[0], executable=bp.YDLIDAR_NODE[1],
+                                name=lidar_plan['node'], output='screen',
+                                parameters=[lidar_plan['params_path']]))
+        else:
+            actions.append(IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(by_kind['lidar']['path'])))
     if with_driver:
         actions.append(IncludeLaunchDescription(
             PythonLaunchDescriptionSource(by_kind['driver']['path'])))
@@ -95,6 +104,34 @@ def setup(context, *a, **k):
         '차 상태는 주행 노드가 기동할 때 스스로 보고 이상하면 출발을 거부한다.',
         '컨테이너는 이 bringup 과 토픽만 공유한다(도커 명령은 sudo).'])))
     return actions
+
+
+def _lidar_params_plan(repo, cfg, found):
+    spec = bp.ydlidar_spec(cfg)
+    base_found = next((f for f in found if f['kind'] == 'lidar_params'), None)
+    launch_found = next((f for f in found if f['kind'] == 'lidar'), None)
+    if launch_found is not None and launch_found.get('source') == 'env':
+        return {'params_path': None, 'node': None,
+                'line': bp.lidar_banner_line(None, [], why='%s 로 지정한 launch 를 그대로 쓴다'
+                                             % bp.ENV_KEYS['lidar'])}
+    if not spec:
+        return {'params_path': None, 'node': None,
+                'line': bp.lidar_banner_line(None, [], why='설정에 lidar 블록이 없다')}
+    if base_found is None or not base_found['path']:
+        return {'params_path': None, 'node': None,
+                'line': bp.lidar_banner_line(
+                    None, [], why=(base_found or {}).get('why', 'params 파일을 찾지 못했다'))}
+    try:
+        node, base = bp.read_params(base_found['path'])
+        node = node or bp.YDLIDAR_NODE[1]
+        out = os.path.join(lo.logdir(repo), 'ydlidar_params.yaml')
+        bp.write_params(out, node, bp.merge_params(base, spec))
+    except Exception as exc:
+        return {'params_path': None, 'node': None,
+                'line': bp.lidar_banner_line(None, [], why='%s: %s'
+                                             % (type(exc).__name__, exc))}
+    return {'params_path': out, 'node': node,
+            'line': bp.lidar_banner_line(out, bp.params_diff(base, spec), node)}
 
 
 def _xacro(path):

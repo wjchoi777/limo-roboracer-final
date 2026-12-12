@@ -246,6 +246,14 @@ tar 를 가져왔다면 로봇에서 `sudo docker load -i limo-race-pro-arm64.ta
 
 리모컨을 끈 상태에서 실행하고 이 터미널을 그대로 둔다. 우리 bringup은 카메라를 켜지 않는다.
 
+bringup 은 라이다 각도·주기·sample_rate·거리를 **우리 설정**(`real/config/robot.yaml` 의 `lidar:`
+블록, PRO ±110° / 10 Hz / 4 kHz / 0.01–64 m)으로 지정한다. 로봇의 `wego_ws` params 파일은 읽기만
+하고 바꾸지 않는다: 그 파일의 포트·보드레이트·기종 값을 그대로 두고 위 네 항목만 덮어쓴 복사본을
+`logs/run_*/ydlidar_params.yaml` 에 쓴 뒤 그 파일로 드라이버 노드를 띄운다. 배너에 한 줄이 찍힌다 —
+`라이다 params 를 우리 설정으로 지정했다 (...): angle_min -110.0 (로봇 -180.0), ...`.
+params 파일을 못 찾으면 `WARNING ...` 한 줄과 함께 로봇 launch 를 그대로 쓴다.
+`LIMO_LIDAR_PARAMS=<파일>` 로 기준 파일을, `LIMO_LIDAR_LAUNCH=<launch>` 로 예전 동작을 지정할 수 있다.
+
 **PRO · 호스트**
 
 PRO 시험에서는 로봇에 연결된 화면에서 창 1을 연다.

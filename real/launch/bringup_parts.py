@@ -20,6 +20,15 @@ LIDAR_LAUNCH = (
                              'launch/ydlidar_launch_view.py')),
     ('wego', ('launch/ydlidar_launch.py', 'launch/lidar_launch.py')),
 )
+YDLIDAR_PARAMS = (
+    ('ydlidar_ros2_driver', ('params/ydlidar.yaml', 'params/ydlidar_ros2_driver.yaml',
+                             'params/X2.yaml', 'params/X4.yaml', 'params/TG.yaml',
+                             'params/G4.yaml')),
+    ('limo_bringup', ('param/ydlidar.yaml', 'params/ydlidar.yaml', 'param/lidar.yaml',
+                      'param/ydlidar_x2.yaml')),
+    ('wego', ('param/ydlidar.yaml', 'params/ydlidar.yaml')),
+)
+YDLIDAR_NODE = ('ydlidar_ros2_driver', 'ydlidar_ros2_driver_node')
 EKF_PARAMS = (
     ('robot_localization', ('params/limo_ekf.yaml', 'params/ekf.yaml', 'config/ekf.yaml')),
     ('wego', ('param/ekf.yaml', 'config/ekf.yaml', 'params/ekf.yaml',
@@ -34,7 +43,8 @@ URDF_XACRO = (
 )
 URDF_REPO = {'LIMO1': (('real', 'launch', 'urdf', 'limo_nocam.xacro'),)}
 ENV_KEYS = {'driver': 'LIMO_DRIVER_LAUNCH', 'lidar': 'LIMO_LIDAR_LAUNCH',
-            'ekf': 'LIMO_EKF_PARAMS', 'urdf': 'LIMO_URDF'}
+            'ekf': 'LIMO_EKF_PARAMS', 'urdf': 'LIMO_URDF',
+            'lidar_params': 'LIMO_LIDAR_PARAMS'}
 
 
 def resolve(kind, candidates, share_lookup, env=None, exists=os.path.isfile, first=()):
@@ -112,3 +122,76 @@ def summary(found_list):
         else:
             lines.append('  %-7s MISSING - %s' % (f['kind'], f.get('why', '')))
     return lines
+
+
+def ydlidar_spec(cfg):
+    """The scan the repo config asks the driver for, in the driver's own units."""
+    import math
+    lid = (cfg or {}).get('lidar') or {}
+    inc = float(lid.get('angle_increment_rad', 0.0))
+    beams = int(lid.get('beams', 0))
+    rate = float(lid.get('rate_hz', 0.0))
+    if inc <= 0.0 or beams <= 0 or rate <= 0.0:
+        return {}
+    half = round(abs(math.degrees(float(lid.get('angle_min_rad', 0.0)))), 1)
+    per_rev = 2.0 * math.pi / inc
+    spec = {'angle_min': -half, 'angle_max': half,
+            'frequency': round(rate, 1),
+            'sample_rate': int(round(per_rev * rate / 1000.0)),
+            'range_min': float(lid.get('range_min_m', 0.05)),
+            'range_max': float(lid.get('range_max_m', 12.0))}
+    for key, value in (lid.get('driver') or {}).items():
+        spec[key] = value
+    return spec
+
+
+def read_params(path, loader=None):
+    """The robot's params file, read only, as (node name, flat parameter dict)."""
+    if loader is None:
+        import yaml
+        loader = yaml.safe_load
+    with open(path) as fh:
+        data = loader(fh.read()) or {}
+    if not isinstance(data, dict):
+        return None, {}
+    for name, body in data.items():
+        if isinstance(body, dict) and isinstance(body.get('ros__parameters'), dict):
+            return str(name), dict(body['ros__parameters'])
+    return None, dict(data)
+
+
+def merge_params(base, spec):
+    out = dict(base)
+    out.update(spec)
+    return out
+
+
+def params_diff(base, spec):
+    out = []
+    for key in sorted(spec):
+        if key not in base:
+            out.append('%s %s (로봇 파일에 없음)' % (key, spec[key]))
+        elif str(base[key]) != str(spec[key]):
+            out.append('%s %s (로봇 %s)' % (key, spec[key], base[key]))
+    return out
+
+
+def write_params(path, node, params, dumper=None):
+    if dumper is None:
+        import yaml
+        dumper = yaml.safe_dump
+    body = dumper({node: {'ros__parameters': params}}, default_flow_style=False,
+                  sort_keys=True, allow_unicode=True)
+    with open(path, 'w') as fh:
+        fh.write(body)
+    return path
+
+
+def lidar_banner_line(applied_path, diff, node=None, why=None):
+    if not applied_path:
+        return ('WARNING 라이다 각도/주기/거리를 우리 값으로 지정하지 못했다 (%s): 로봇 launch 를 '
+                '그대로 쓴다 — 스캔이 설정과 다를 수 있다' % (why or 'params 파일을 찾지 못했다'))
+    if not diff:
+        return '라이다 params 가 우리 설정과 같다 (%s)' % applied_path
+    return ('라이다 params 를 우리 설정으로 지정했다 (%s%s): %s'
+            % (applied_path, '' if node is None else ', node %s' % node, ', '.join(diff)))

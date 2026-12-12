@@ -65,7 +65,7 @@ def t_1_bringup_finds_the_class_files():
     check('a wrong override is a clear failure, not a silent fallback',
           found['path'] is None and 'does not exist' in found['why'], True)
     check('every kind has an override key', sorted(bp.ENV_KEYS),
-          ['driver', 'ekf', 'lidar', 'urdf'])
+          ['driver', 'ekf', 'lidar', 'lidar_params', 'urdf'])
 
 
 def t_2_bringup_static_tf_uses_the_measured_mount():
