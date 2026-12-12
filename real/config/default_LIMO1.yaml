@@ -322,7 +322,8 @@ race:
       vehicle_skip: 1
       vehicle_moved_s: 5.0
       vehicle_range_m: 2.0
-      vehicle_size_m: 0.30
+      vehicle_size_m: 0.20
+      vehicle_moved_disp_m: 0.30
     rejoin:
       project_back_idx: 6
       project_forward_idx: 46

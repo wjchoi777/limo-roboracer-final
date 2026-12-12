@@ -29,7 +29,7 @@ def node(**kw):
         bcreep_enable=True, bcreep_after_s=1.0, bcreep_speed=0.1,
         bcreep_scan_clear=0.30, bcreep_max_s=10.0, bcreep_progress_m=0.15,
         bcreep_vehicle_skip=True, bcreep_vehicle_moved_s=5.0,
-        bcreep_vehicle_range=2.0, bcreep_vehicle_size=0.30,
+        bcreep_vehicle_range=2.0, bcreep_vehicle_size=0.20,
         bcreep_blocked_since=None, bcreep_since=None, bcreep_from=None,
         bcreep_gave_up=False, bcreep_active=False, bcreep_events=0,
         bcreep_seconds=0.0, bcreep_refused={}, bcreep_min_obs_clear=float('inf'),
@@ -96,9 +96,9 @@ class ACarAheadStopsTheCreep(unittest.TestCase):
         tick(n, 100.0, s=s)
         self.assertAlmostEqual(tick(n, 101.1, s=s)[0], 0.1)
 
-    def test_a_box_sized_track_does_not_count(self):
+    def test_a_speck_does_not_count(self):
         n = node()
-        s = snap(vehicles=[(1.2, 0.0, 0.22, 1.0)])
+        s = snap(vehicles=[(1.2, 0.0, 0.15, 1.0)])
         tick(n, 100.0, s=s)
         self.assertAlmostEqual(tick(n, 101.1, s=s)[0], 0.1)
 
@@ -128,27 +128,37 @@ class SnapshotCarriesTheVehicles(unittest.TestCase):
         self.assertIn("'vehicles'", self.src)
         self.assertIn('vehicle_snapshot(', self.src)
 
-    def test_a_stopped_car_reports_how_long_it_has_been_stopped(self):
+    def test_only_tracks_that_moved_are_listed(self):
         T = types.SimpleNamespace
-        tracks = [T(confirmed=True, static=True, slow_since=95.0, size=np.array([0.37, 0.31]),
-                    x=np.array([1.0, 2.0, 0.0, 0.0])),
-                  T(confirmed=True, static=False, slow_since=None, size=np.array([0.4, 0.3]),
-                    x=np.array([3.0, 4.0, 0.5, 0.0])),
-                  T(confirmed=True, static=True, slow_since=99.0, size=np.array([0.2, 0.2]),
-                    x=np.array([5.0, 6.0, 0.0, 0.0])),
-                  T(confirmed=False, static=True, slow_since=90.0, size=np.array([0.5, 0.5]),
-                    x=np.array([7.0, 8.0, 0.0, 0.0]))]
-        out = rn.vehicle_snapshot(tracks, 100.0, 0.30)
+        tracks = [
+            # a rival that drove and has been standing for 5 s
+            T(confirmed=True, static=True, slow_since=95.0, displacement=3.0,
+              motion_hint=False, size=np.array([0.37, 0.31]), x=np.array([1., 2., 0., 0.])),
+            # a rival still moving
+            T(confirmed=True, static=False, slow_since=None, displacement=1.0,
+              motion_hint=True, size=np.array([0.4, 0.3]), x=np.array([3., 4., .5, 0.])),
+            # a box: never moved, so it is scenery whatever its size
+            T(confirmed=True, static=True, slow_since=99.0, displacement=0.02,
+              motion_hint=False, size=np.array([0.42, 0.42]), x=np.array([5., 6., 0., 0.])),
+            # a small corner seen once
+            T(confirmed=True, static=True, slow_since=99.0, displacement=1.0,
+              motion_hint=False, size=np.array([0.1, 0.1]), x=np.array([6., 6., 0., 0.])),
+            # not confirmed yet
+            T(confirmed=False, static=False, slow_since=None, displacement=2.0,
+              motion_hint=True, size=np.array([0.5, 0.5]), x=np.array([7., 8., 0., 0.]))]
+        out = rn.vehicle_snapshot(tracks, 100.0, 0.20)
         self.assertEqual(len(out), 2)
         self.assertEqual(out[0], (1.0, 2.0, 0.37, 5.0))
         self.assertEqual(out[1], (3.0, 4.0, 0.4, 0.0))
 
-    def test_a_car_with_no_timestamp_counts_as_just_moved(self):
+    def test_a_partly_seen_rival_still_counts(self):
         T = types.SimpleNamespace
-        out = rn.vehicle_snapshot([T(confirmed=True, static=True, slow_since=None,
-                                     size=np.array([0.4, 0.4]),
-                                     x=np.array([1.0, 1.0, 0.0, 0.0]))], 100.0, 0.30)
-        self.assertEqual(out[0][3], 0.0)
+        out = rn.vehicle_snapshot([T(confirmed=True, static=True, slow_since=99.5,
+                                     displacement=2.0, motion_hint=False,
+                                     size=np.array([0.24, 0.21]),
+                                     x=np.array([1.0, 1.0, 0.0, 0.0]))], 100.0, 0.20)
+        self.assertEqual(len(out), 1)
+        self.assertAlmostEqual(out[0][3], 0.5)
 
 
 class ConfigValues(unittest.TestCase):
@@ -158,7 +168,8 @@ class ConfigValues(unittest.TestCase):
             self.assertEqual(bc['vehicle_skip'], 1, name)
             self.assertEqual(bc['vehicle_moved_s'], 5.0, name)
             self.assertEqual(bc['vehicle_range_m'], 2.0, name)
-            self.assertEqual(bc['vehicle_size_m'], 0.30, name)
+            self.assertEqual(bc['vehicle_size_m'], 0.20, name)
+            self.assertEqual(bc['vehicle_moved_disp_m'], 0.30, name)
 
 
 if __name__ == '__main__':

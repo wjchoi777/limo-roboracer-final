@@ -375,8 +375,13 @@ def cov_gate_ok(cov, cov_xy, heading, across_max, yaw_max, along_max):
     return bool(ok), along, across
 
 
-def vehicle_snapshot(tracks, now, size_m):
-    """Car-sized confirmed tracks with how long each has been standing still."""
+def vehicle_snapshot(tracks, now, size_m, disp_m=0.30):
+    """Tracks that have moved, with how long each has been standing still.
+
+    Size is a poor test for a car: the real lidar sees a corner of a rival and
+    reports 0.2-0.5 m frame to frame, so a size threshold flickers. Having
+    moved is the honest signal - scenery never does.
+    """
     out = []
     for tr in tracks:
         if not getattr(tr, 'confirmed', False):
@@ -386,6 +391,11 @@ def vehicle_snapshot(tracks, now, size_m):
         except (TypeError, IndexError, ValueError):
             continue
         if big < float(size_m):
+            continue
+        moved = (not getattr(tr, 'static', False)
+                 or float(getattr(tr, 'displacement', 0.0)) > float(disp_m)
+                 or bool(getattr(tr, 'motion_hint', False)))
+        if not moved:
             continue
         slow = getattr(tr, 'slow_since', None)
         stopped = 0.0
@@ -740,7 +750,8 @@ class RaceNodeReal(Node):
         self.bcreep_vehicle_skip = bool(int(bc.get('vehicle_skip', 1)))
         self.bcreep_vehicle_moved_s = float(bc.get('vehicle_moved_s', 5.0))
         self.bcreep_vehicle_range = float(bc.get('vehicle_range_m', 2.0))
-        self.bcreep_vehicle_size = float(bc.get('vehicle_size_m', 0.30))
+        self.bcreep_vehicle_size = float(bc.get('vehicle_size_m', 0.20))
+        self.bcreep_vehicle_disp = float(bc.get('vehicle_moved_disp_m', 0.30))
         _tk = o2.get('track', {}) or {}
         self.treset_after_s = float(_tk.get('blocked_reset_after_s', 3.0))
         self.treset_grace_s = float(_tk.get('blocked_reset_grace_s', 2.0))
@@ -1669,7 +1680,8 @@ class RaceNodeReal(Node):
                                                   *t.origin[:2]) for t in motion_tracks],
                               scan_pts=pts,
                               vehicles=vehicle_snapshot(confirmed, scan_t,
-                                                        self.bcreep_vehicle_size))
+                                                        self.bcreep_vehicle_size,
+                                                        self.bcreep_vehicle_disp))
         with self.plan_lock:
             self.plan = snap
             self.offset_full = snap.offset
