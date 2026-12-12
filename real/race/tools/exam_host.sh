@@ -19,6 +19,15 @@ say() {
   printf '== rr [%s] %s\n' "$EXAM_STAGE" "$1"
 }
 
+sudo_warmup() {
+  [ "$(id -u)" = 0 ] && return 0
+  [ -f /.dockerenv ] && return 0
+  command -v sudo >/dev/null 2>&1 || return 0
+  sudo -n true 2>/dev/null && return 0
+  say 'sudo 비밀번호를 지금 받는다 (docker 명령에 필요하다)'
+  sudo -v || die '비밀번호 확인이 안 됐다 — 같은 명령을 다시 실행한다'
+}
+
 dk() {
   if [ "$(id -u)" = 0 ]; then
     timeout 120 docker "$@"
@@ -137,6 +146,8 @@ else
 fi
 say "전송: ROS_LOCALHOST_ONLY=$EXAM_LOCALHOST, RMW=$EXAM_RMW — 셸 환경과 무관하게 고정, 와이파이 상태는 보지 않는다"
 
+EXAM_STAGE=sudo
+sudo_warmup
 EXAM_STAGE=정리
 dk rm -f "$EXAM_CONTAINER" >/dev/null 2>&1 || true
 EXAM_LEFT=""

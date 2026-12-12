@@ -78,6 +78,19 @@ limo_sc_docker() {
   fi
 }
 
+limo_sc_sudo_warmup() {
+  [ "$(id -u)" = "0" ] && return 0
+  limo_sc_in_container && return 0
+  command -v sudo >/dev/null 2>&1 || return 0
+  sudo -n true 2>/dev/null && return 0
+  echo '== sudo 비밀번호를 지금 받는다 (docker 명령에 필요하다)'
+  sudo -v || {
+    echo '실패: [sudo] 비밀번호 확인이 안 됐다 — 같은 명령을 다시 실행한다' >&2
+    return 1
+  }
+  return 0
+}
+
 limo_sc_docker_t() {
   local seconds="$1"
   shift
@@ -131,6 +144,7 @@ sp() {
     image="$(limo_sc_image)"
     file="$(limo_sc_dockerfile)"
     echo "== sp [기종] $model, 이미지 $image"
+    limo_sc_sudo_warmup || return 1
     echo '== sp [git] git pull --ff-only'
     timeout 300 git pull --ff-only || echo '   sp 경고: git pull 이 안 됐다 — 지금 체크아웃 그대로 간다'
     echo '== sp [이미지] docker pull'
@@ -165,6 +179,7 @@ rr() {
 }
 
 bye() {
+  limo_sc_sudo_warmup || return 1
   ( cd "$HOME" || return 1
     local rc=0
     echo '== bye [컨테이너] limo_race 제거'

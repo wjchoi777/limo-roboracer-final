@@ -31,6 +31,52 @@ def body_of(name):
     return match.group(1)
 
 
+class SudoPrompt(unittest.TestCase):
+    def test_setup_and_cleanup_ask_before_their_first_docker_call(self):
+        for name in ('sp', 'bye'):
+            self.assertIn('limo_sc_sudo_warmup || return 1', body_of(name),
+                          '%s runs sudo inside timeout without a visible prompt' % name)
+        self.assertLess(body_of('sp').index('limo_sc_sudo_warmup'),
+                        body_of('sp').index('docker pull'))
+
+    def test_the_drive_command_asks_inside_the_script_after_the_name_checks(self):
+        host = HOST_SH
+        self.assertIn('EXAM_STAGE=sudo\nsudo_warmup', host)
+        self.assertLess(host.index('EXAM_STAGE=sudo'), host.index('EXAM_STAGE=정리'))
+        for earlier in ('EXAM_STAGE=맵이름', 'EXAM_STAGE=전송'):
+            self.assertLess(host.index(earlier), host.index('EXAM_STAGE=sudo'))
+        self.assertIn('sudo -n true 2>/dev/null && return 0', host)
+        self.assertIn("sudo -v || die", host)
+
+    def test_root_and_containers_are_never_asked(self):
+        body = body_of('limo_sc_sudo_warmup')
+        self.assertIn('[ "$(id -u)" = "0" ] && return 0', body)
+        self.assertIn('limo_sc_in_container && return 0', body)
+        self.assertIn('sudo -n true', body)
+        self.assertIn('sudo -v', body)
+
+    def warmup(self, cached=True, accepted=True):
+        stub = ('sudo() { if [ "$1" = "-n" ]; then return %d; fi; '
+                'if [ "$1" = "-v" ]; then return %d; fi; return 1; }; '
+                % (0 if cached else 1, 0 if accepted else 1))
+        return bash('%s source %s && limo_sc_sudo_warmup && echo ok' % (stub, SC))
+
+    def test_a_cached_timestamp_prints_nothing(self):
+        res = self.warmup(cached=True)
+        self.assertIn('ok', res.stdout)
+        self.assertNotIn('비밀번호', res.stdout)
+
+    def test_a_missing_timestamp_asks_once_before_any_docker_call(self):
+        res = self.warmup(cached=False, accepted=True)
+        self.assertIn('ok', res.stdout)
+        self.assertIn('sudo 비밀번호', res.stdout)
+
+    def test_a_refused_password_stops_with_one_line(self):
+        res = self.warmup(cached=False, accepted=False)
+        self.assertNotIn('ok', res.stdout)
+        self.assertIn('실패: [sudo]', res.stderr)
+
+
 class Names(unittest.TestCase):
     def test_sourcing_defines_every_shortcut(self):
         res = bash('source %s && for n in %s; do echo "$n=$(type -t $n)"; done'
@@ -300,7 +346,7 @@ class TwoCommands(unittest.TestCase):
 class HostScriptDryRun(unittest.TestCase):
     STUBS = {
         'docker': '#!/usr/bin/env bash\nprintf "%s\\n" "$@" >> "$CALLS/docker"\nexit 0\n',
-        'sudo': '#!/usr/bin/env bash\nexec "$@"\n',
+        'sudo': '#!/usr/bin/env bash\ncase "$1" in -n|-v) exit 0;; esac\nexec "$@"\n',
         'pgrep': '#!/usr/bin/env bash\nexit 1\n',
         'ros2': ('#!/usr/bin/env bash\nprintf "%s\\n" "$@" >> "$CALLS/ros2"\n'
                  'printf "ROS_LOCALHOST_ONLY=%s RMW_IMPLEMENTATION=%s CYCLONEDDS_URI=%s\\n" '
@@ -503,7 +549,7 @@ class SetupCommandRun(unittest.TestCase):
             '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$CALLS/docker"\n'
             'case "$1" in pull) exit %d;; esac\nexit 0\n' % (0 if pull_ok else 1))
         (stubs / 'git').write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "$CALLS/git"\n')
-        (stubs / 'sudo').write_text('#!/usr/bin/env bash\nexec "$@"\n')
+        (stubs / 'sudo').write_text('#!/usr/bin/env bash\ncase "$1" in -n|-v) exit 0;; esac\nexec "$@"\n')
         for name in ('docker', 'git', 'sudo'):
             (stubs / name).chmod(0o755)
         home = root / 'home'
@@ -543,7 +589,7 @@ class InstallAndCleanup(unittest.TestCase):
         (stubs / 'docker').write_text(
             '#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "$CALLS/docker"\nexit 0\n')
         (stubs / 'git').write_text('#!/usr/bin/env bash\nexit 0\n')
-        (stubs / 'sudo').write_text('#!/usr/bin/env bash\nexec "$@"\n')
+        (stubs / 'sudo').write_text('#!/usr/bin/env bash\ncase "$1" in -n|-v) exit 0;; esac\nexec "$@"\n')
         for name in ('docker', 'git', 'sudo'):
             (stubs / name).chmod(0o755)
         clone = root / 'Documents' / 'limo-roboracer-final'
