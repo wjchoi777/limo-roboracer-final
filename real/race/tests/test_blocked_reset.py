@@ -94,9 +94,15 @@ class TheTimer(unittest.TestCase):
 class TheReset(unittest.TestCase):
     def tracker(self):
         T = types.SimpleNamespace
-        tr = T(tracks=[T(confirmed=True, static=True, id=1),
-                       T(confirmed=True, static=False, id=2),
-                       T(confirmed=False, static=True, id=3)])
+        tr = T(tracks=[
+            # a box that never moved: this is what the reset is for
+            T(confirmed=True, static=True, displacement=0.01, motion_hint=False, id=1),
+            # a moving rival
+            T(confirmed=True, static=False, displacement=0.5, motion_hint=True, id=2),
+            # not confirmed yet
+            T(confirmed=False, static=True, displacement=0.0, motion_hint=False, id=3),
+            # a rival that drove and is standing still: never forget a car
+            T(confirmed=True, static=True, displacement=4.0, motion_hint=False, id=4)])
         return tr
 
     def test_it_drops_confirmed_static_tracks_only(self):
@@ -104,7 +110,7 @@ class TheReset(unittest.TestCase):
         planner = types.SimpleNamespace(sweeps=[{'n': 3}], blocked_since=1.0)
         n = node(tracker=tr, planner=planner, treset_requested=True)
         rn.RaceNodeReal.apply_track_reset(n)
-        self.assertEqual([t.id for t in tr.tracks], [2, 3])
+        self.assertEqual([t.id for t in tr.tracks], [2, 3, 4])
         self.assertEqual(planner.sweeps, [])
         self.assertFalse(n.treset_requested)
 
@@ -112,13 +118,37 @@ class TheReset(unittest.TestCase):
         tr = self.tracker()
         n = node(tracker=tr, planner=types.SimpleNamespace(sweeps=[1], blocked_since=None))
         rn.RaceNodeReal.apply_track_reset(n)
-        self.assertEqual([t.id for t in tr.tracks], [1, 2, 3])
+        self.assertEqual([t.id for t in tr.tracks], [1, 2, 3, 4])
 
     def test_the_mapped_obstacles_are_never_touched(self):
         src = (RACE / 'race_node_real.py').read_text()
         body = src[src.index('def apply_track_reset'):src.index('def blocked_reset_tick')]
         self.assertNotIn('mapped_obstacles', body)
         self.assertNotIn('MappedObstacles', body)
+
+
+class ACarIsNeverForgotten(unittest.TestCase):
+    def test_the_rule_is_the_same_one_the_creep_uses(self):
+        T = types.SimpleNamespace
+        self.assertTrue(rn.track_has_moved(T(static=False, displacement=0.0,
+                                             motion_hint=False)))
+        self.assertTrue(rn.track_has_moved(T(static=True, displacement=0.5,
+                                             motion_hint=False)))
+        self.assertTrue(rn.track_has_moved(T(static=True, displacement=0.0,
+                                             motion_hint=True)))
+        self.assertFalse(rn.track_has_moved(T(static=True, displacement=0.1,
+                                              motion_hint=False)))
+
+    def test_a_rival_that_stopped_in_front_keeps_its_gate(self):
+        # Measured: forgetting it let the car close to the dynamic guard's
+        # 0.18 m instead of the planner's gate, i.e. it crept up behind a car.
+        T = types.SimpleNamespace
+        tr = T(tracks=[T(confirmed=True, static=True, displacement=3.0,
+                         motion_hint=False, id=9)])
+        n = node(tracker=tr, planner=types.SimpleNamespace(sweeps=[], blocked_since=None),
+                 treset_requested=True)
+        rn.RaceNodeReal.apply_track_reset(n)
+        self.assertEqual([t.id for t in tr.tracks], [9])
 
 
 class ClearAlsoResets(unittest.TestCase):

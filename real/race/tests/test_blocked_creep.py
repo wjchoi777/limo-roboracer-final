@@ -154,6 +154,18 @@ class TheScanHasTheVeto(unittest.TestCase):
         self.assertAlmostEqual(n.bcreep_min_scan_clear, 0.6 - 0.161, places=6)
 
 
+class TheCreepGoesWhereItLooked(unittest.TestCase):
+    src = (RACE / 'race_node_real.py').read_text()
+
+    def test_the_creep_drives_straight_not_at_the_path(self):
+        body = self.src[self.src.index('kappa = kappa_pp + self.lat_i'):]
+        body = body[:body.index('self.kappa_prev = kappa')]
+        self.assertIn('if self.bcreep_active:', body)
+        self.assertIn('kappa = 0.', body)
+        self.assertLess(body.index('if self.bcreep_active:'),
+                        body.index('max_step = self.kappa_rate'))
+
+
 class ItGivesUpWithoutProgress(unittest.TestCase):
     def test_ten_seconds_without_moving_stops_for_good(self):
         n = node()
@@ -172,6 +184,20 @@ class ItGivesUpWithoutProgress(unittest.TestCase):
         v, reasons = tick(n, 111.2, pose=(0.5, 0.0, 0.0))
         self.assertAlmostEqual(v, 0.1)
         self.assertEqual(reasons, [])
+
+    def test_a_creep_that_keeps_moving_is_measured_in_windows(self):
+        n = node()
+        tick(n, 100.0)
+        tick(n, 101.1)
+        # moved 0.5 m in the first window: keep going, but from here
+        v, reasons = tick(n, 111.2, pose=(0.5, 0.0, 0.0))
+        self.assertAlmostEqual(v, 0.1)
+        self.assertEqual(n.bcreep_since, 111.2)
+        self.assertEqual(n.bcreep_from, (0.5, 0.0))
+        # then it stops making progress: give up at the end of the next window
+        v, reasons = tick(n, 121.3, pose=(0.55, 0.0, 0.0))
+        self.assertEqual(v, 0.0)
+        self.assertIn('creep_given_up', reasons)
 
     def test_a_clear_plan_lets_it_try_again_later(self):
         n = node()

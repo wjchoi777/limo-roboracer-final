@@ -421,6 +421,13 @@ def cov_gate_ok(cov, cov_xy, heading, across_max, yaw_max, along_max):
     return bool(ok), along, across
 
 
+def track_has_moved(track, disp_m=0.30):
+    """A track that moved is a car, and a car is never forgotten as a ghost."""
+    return bool(not getattr(track, 'static', False)
+                or float(getattr(track, 'displacement', 0.0)) > float(disp_m)
+                or getattr(track, 'motion_hint', False))
+
+
 def vehicle_snapshot(tracks, now, size_m, disp_m=0.30):
     """Tracks that have moved, with how long each has been standing still.
 
@@ -438,10 +445,7 @@ def vehicle_snapshot(tracks, now, size_m, disp_m=0.30):
             continue
         if big < float(size_m):
             continue
-        moved = (not getattr(tr, 'static', False)
-                 or float(getattr(tr, 'displacement', 0.0)) > float(disp_m)
-                 or bool(getattr(tr, 'motion_hint', False)))
-        if not moved:
+        if not track_has_moved(tr, disp_m):
             continue
         slow = getattr(tr, 'slow_since', None)
         stopped = 0.0
@@ -811,6 +815,7 @@ class RaceNodeReal(Node):
         self.treset_max = int(_tk.get('blocked_reset_max', 3))
         self.treset_requested = False
         self.treset_events = 0
+        self.treset_requests = 0
         self.treset_last = 0.0
         self.treset_applied = 0
         self.treset_dropped = 0
@@ -2766,6 +2771,11 @@ class RaceNodeReal(Node):
             self.lat_i = 0.0
 
         kappa = kappa_pp + self.lat_i
+        if self.bcreep_active:
+            # The permission was "the corridor straight ahead is free", measured
+            # from the raw scan. Steering at the path would curve into whatever
+            # the plan could not get around, and the guard would refuse it.
+            kappa = 0.
         kappa = max(-self.kappa_max, min(self.kappa_max, kappa))
         max_step = self.kappa_rate * dt
         kappa = max(self.kappa_prev - max_step, min(self.kappa_prev + max_step, kappa))
@@ -3034,11 +3044,16 @@ class RaceNodeReal(Node):
             self.bcreep_events += 1
         moved = (0.0 if self.bcreep_from is None
                  else math.hypot(pose[0] - self.bcreep_from[0], pose[1] - self.bcreep_from[1]))
-        if now - self.bcreep_since > self.bcreep_max_s and moved < self.bcreep_progress_m:
-            self.bcreep_gave_up = True
-            self.log('앞이 막혀 %.0f s 동안 서서히 전진했지만 %.2f m 밖에 못 갔다: 정지 유지'
-                     % (now - self.bcreep_since, moved))
-            return v_cmd, stop_reasons + ['creep_given_up']
+        if now - self.bcreep_since > self.bcreep_max_s:
+            if moved < self.bcreep_progress_m:
+                self.bcreep_gave_up = True
+                self.log('앞이 막혀 %.0f s 동안 서서히 전진했지만 %.2f m 밖에 못 갔다: 정지 유지'
+                         % (now - self.bcreep_since, moved))
+                return v_cmd, stop_reasons + ['creep_given_up']
+            # It is moving, so measure the next window from here instead of
+            # letting one early metre excuse an hour of standing still.
+            self.bcreep_since = now
+            self.bcreep_from = (float(pose[0]), float(pose[1]))
         self.bcreep_min_scan_clear = min(self.bcreep_min_scan_clear, clear)
         self.bcreep_seconds += max(0.0, min(float(getattr(self, 'tick_dt', 0.0)), 0.2))
         self.bcreep_active = True
@@ -3067,6 +3082,7 @@ class RaceNodeReal(Node):
             return False
         self.treset_last = now
         self.treset_events += 1
+        self.treset_requests = getattr(self, 'treset_requests', 0) + 1
         self.treset_requested = True
         self.log('계획이 %.1f s 막혔다: 런타임 정적 트랙을 비우고 다시 계획한다 '
                  '(%d/%d, 맵에 있는 장애물은 그대로)'
@@ -3080,8 +3096,10 @@ class RaceNodeReal(Node):
         self.treset_requested = False
         tracker = getattr(self, 'tracker', None)
         if tracker is not None:
+            disp = float(getattr(self, 'bcreep_vehicle_disp', 0.30))
             keep = [t for t in tracker.tracks
-                    if not (getattr(t, 'confirmed', False) and getattr(t, 'static', False))]
+                    if not (getattr(t, 'confirmed', False) and getattr(t, 'static', False))
+                    or track_has_moved(t, disp)]
             self.treset_dropped = (getattr(self, 'treset_dropped', 0)
                                    + len(tracker.tracks) - len(keep))
             tracker.tracks = keep
@@ -3678,7 +3696,7 @@ def summarize(session, args, node):
         'degraded_match': getattr(node, 'degraded_match', None),
         'start_match_refusal_m': getattr(node, 'match_hard', None),
         'track_reset': {
-            'requests': getattr(node, 'treset_events', 0),
+            'requests': getattr(node, 'treset_requests', 0),
             'applied': getattr(node, 'treset_applied', 0),
             'tracks_dropped': getattr(node, 'treset_dropped', 0),
         },
