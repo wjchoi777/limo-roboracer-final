@@ -338,6 +338,52 @@ def cov_along_across(xx, yy, xy, heading):
     return max(0.0, along), max(0.0, across)
 
 
+def start_match_hard(config_m, env=None):
+    """The refusal limit, which the operator may raise but never lower."""
+    env = os.environ if env is None else env
+    raw = (env.get('LIMO_START_MATCH_MAX') or '').strip()
+    base = float(config_m)
+    if not raw:
+        return base
+    try:
+        want = float(raw)
+    except ValueError:
+        return base
+    if not math.isfinite(want) or want <= 0.0:
+        return base
+    return max(base, want)
+
+
+def match_gate_ok(node, now, cov_ok=True):
+    """Whether the laser-to-map cost may start the run, grade included."""
+    cost = getattr(node, 'match_cost', None)
+    limit = float(getattr(node, 'match_max', 0.14))
+    if cost is None:
+        # No comparison yet is not a verdict: the self check has its own
+        # "cannot compare the laser scan with the map" failure for that.
+        return True
+    if cost <= limit:
+        node.degraded_since = None
+        return True
+    hard = float(getattr(node, 'match_hard', limit))
+    if not getattr(node, 'degraded_enable', False) or not cov_ok or cost > hard:
+        node.degraded_since = None
+        return False
+    grace = float(getattr(node, 'degraded_grace_s', 10.0))
+    if getattr(node, 'degraded_since', None) is None:
+        node.degraded_since = now
+        return False
+    if now - node.degraded_since < grace:
+        return False
+    node.degraded_match = float(cost)
+    if not getattr(node, 'degraded_logged', False):
+        node.degraded_logged = True
+        node.log('경고: 지도 일치 %.3f m 가 한계 %.3f m 를 넘지만 %.0f s 동안 %.3f m 이내로 '
+                 '유지됐다 — 등급을 낮춰 출발한다 (거부 한계 %.3f m, 자세는 다시 심지 않는다)'
+                 % (cost, limit, grace, hard, hard))
+    return True
+
+
 def cov_heading(node, pose=None):
     """The path direction the covariance is judged in."""
     idx = getattr(node, 'nearest_idx', None)
@@ -703,6 +749,13 @@ class RaceNodeReal(Node):
         self.reloc_inside = None
         self.match_max = float(self.sck.get('match_max_m', 0.14))
         self.match_wait_s = float(self.sck.get('match_wait_s', 180.0))
+        _dg = self.sck.get('degraded_start', {}) or {}
+        self.degraded_enable = bool(int(_dg.get('enable', 1)))
+        self.degraded_grace_s = float(_dg.get('grace_s', 10.0))
+        self.match_hard = start_match_hard(_dg.get('hard_m', 0.35))
+        self.degraded_since = None
+        self.degraded_match = None
+        self.degraded_logged = False
         self.match_cost = None
         self.match_beams = 0
         self._match_log = 0.0
@@ -1202,6 +1255,12 @@ class RaceNodeReal(Node):
                 self.log('출발 거부: 재정합에 쓸 스캔·자세가 아직 없다. 잠시 뒤 go 를 다시 친다')
             return False
         prop, why, cost = self.verified_reseed_pose(pose, prefer_refine=True)
+        if prop is None and getattr(self, 'degraded_match', None) is not None:
+            self.restart_fix = 'passed'
+            self.log('등급을 낮춘 출발: 재정합은 실패했지만 지도 일치 %.3f m 가 거부 한계 '
+                     '%.3f m 안이다 (%s) — 자세를 다시 심지 않고 출발한다'
+                     % (self.degraded_match, self.match_hard, why))
+            return True
         if prop is None:
             if self.restart_fix != 'failed' or force:
                 self.restart_fix_refused += 1
@@ -1310,9 +1369,12 @@ class RaceNodeReal(Node):
         cmd = self.last_cmd or (0.0, 0.0)
         pose = self.pose
         m = String()
-        m.data = ('state=%s started=%d estop=%d halted=%d finished=%d initialized=%d laps=%d '
+        m.data = ('degraded=%s state=%s started=%d estop=%d halted=%d finished=%d '
+                  'initialized=%d laps=%d '
                   'cmd=%.2f,%.2f run_s=%.1f pose=%s'
-                  % (self.state, self.started, self.estop, self.halted, self.finished,
+                  % ('%.3f' % self.degraded_match if self.degraded_match is not None
+                     else 'no',
+                     self.state, self.started, self.estop, self.halted, self.finished,
                      self.initialized, self.lap_count, cmd[0], cmd[1], self.run_time(),
                      'none' if pose is None else '%.3f,%.3f,%.3f' % tuple(pose[:3])))
         self.state_pub.publish(m)
@@ -1931,11 +1993,17 @@ class RaceNodeReal(Node):
             cost = self.update_match(pose)
             if cost is None:
                 fails.append('cannot compare the laser scan with the map: no usable scan yet')
+            elif cost > self.match_max and self.degraded_match is not None \
+                    and cost <= self.match_hard:
+                notes.append('WARNING the laser scan matches the map only at %.3f m '
+                             '(limit %.3f m, refusal %.3f m over %d beams): starting at a '
+                             'lower grade, the pose is not re-seeded'
+                             % (cost, self.match_max, self.match_hard, self.match_beams))
             elif cost > self.match_max:
                 fails.append('the laser scan does not match the map at this pose '
-                             '(%.3f m, limit %.3f m over %d beams): the car is not where '
-                             'localization thinks it is'
-                             % (cost, self.match_max, self.match_beams))
+                             '(%.3f m, limit %.3f m, refusal %.3f m over %d beams): the car '
+                             'is not where localization thinks it is'
+                             % (cost, self.match_max, self.match_hard, self.match_beams))
             else:
                 notes.append('laser scan matches the map at this pose (%.3f m over %d beams, '
                              'limit %.3f m)' % (cost, self.match_beams, self.match_max))
@@ -2022,8 +2090,7 @@ class RaceNodeReal(Node):
         ok = (cov is not None and all(math.isfinite(v) for v in cov)
               and self.amcl_count >= need
               and max(cov) > 0.0 and bool(gate))
-        mc = getattr(self, 'match_cost', None)
-        if ok and mc is not None and mc > getattr(self, 'match_max', 0.14):
+        if ok and not match_gate_ok(self, now, cov_ok=True):
             ok = False
         if not ok:
             self._converge_since = None
@@ -3608,6 +3675,8 @@ def summarize(session, args, node):
         'rejoin_giveups': getattr(node, 'rejoin_giveups', 0),
         'viz_skipped': getattr(node, 'viz_skipped', 0),
         'rejoin_cursor_resumes': getattr(node, 'rejoin_cursor_resumes', 0),
+        'degraded_match': getattr(node, 'degraded_match', None),
+        'start_match_refusal_m': getattr(node, 'match_hard', None),
         'track_reset': {
             'requests': getattr(node, 'treset_events', 0),
             'applied': getattr(node, 'treset_applied', 0),

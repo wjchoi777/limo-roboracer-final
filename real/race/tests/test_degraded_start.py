@@ -52,7 +52,7 @@ def node(**kw):
 
 def gate(n, now, cost, cov_ok=True):
     n.match_cost = cost
-    return rn.RaceNodeReal.match_gate_ok(n, now, cov_ok)
+    return rn.match_gate_ok(n, now, cov_ok)
 
 
 class TheGrade(unittest.TestCase):
@@ -94,9 +94,11 @@ class TheGrade(unittest.TestCase):
         self.assertFalse(gate(n, 100.0, 0.42))
         self.assertTrue(gate(n, 110.1, 0.42))
 
-    def test_no_cost_yet_is_not_a_pass(self):
+    def test_no_cost_yet_is_not_a_verdict(self):
+        # The self check refuses a missing comparison on its own; this gate
+        # must not turn "no scan yet" into "not converged".
         n = node()
-        self.assertFalse(gate(n, 100.0, None))
+        self.assertTrue(gate(n, 100.0, None))
 
     def test_the_switch_keeps_the_old_hard_refusal(self):
         n = node(degraded_enable=False)
@@ -118,7 +120,7 @@ class Wiring(unittest.TestCase):
     def test_the_convergence_gate_uses_it(self):
         body = self.src[self.src.index('def localization_converged'):
                         self.src.index('def wait_for_localization')]
-        self.assertIn('self.match_gate_ok(', body)
+        self.assertIn('match_gate_ok(self, now', body)
         self.assertNotIn('mc > getattr(self, \'match_max\', 0.14)', body)
 
     def test_the_self_check_warns_instead_of_failing_when_degraded(self):
@@ -131,10 +133,13 @@ class Wiring(unittest.TestCase):
         self.assertIn('self.degraded_match', body)
         self.assertIn('등급', body)
 
-    def test_a_degraded_start_never_reseeds_the_pose(self):
+    def test_the_degraded_branch_itself_never_reseeds_the_pose(self):
         body = self.src[self.src.index('def restart_pose_fix'):self.src.index('def request_go')]
-        after = body[body.index('self.degraded_match'):]
-        self.assertNotIn('self.reseed_pose(', after)
+        branch = body[body.index("prop is None and getattr(self, 'degraded_match'"):]
+        branch = branch[:branch.index('return True')]
+        self.assertNotIn('reseed_pose', branch)
+        # the normal path still re-seeds on a verified fix
+        self.assertIn('self.reseed_pose(prop)', body)
 
     def test_the_state_and_the_report_carry_it(self):
         self.assertIn("'degraded_match'", self.src)

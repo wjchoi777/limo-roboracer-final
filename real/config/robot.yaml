@@ -358,6 +358,11 @@ race:
     scan_min_hz: 5.0
     odom_min_hz: 10.0
     match_max_m: 0.14
+    degraded_start:
+      enable: 1
+      warn_m: 0.14
+      hard_m: 0.35
+      grace_s: 10.0
     match_wait_s: 180.0
     tf_max_age_s: 0.3
     cov_xy_max: 0.25
