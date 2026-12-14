@@ -116,7 +116,7 @@ class Keyboard(threading.Thread):
 class PlanSnapshot(object):
     __slots__ = ('offset', 'cap', 'dyn', 'scan_t', 'pose_t', 'done_t', 'info',
                  'obs_pts', 'mapped_pts', 'scan_pts', 'dynamic_obstacles', 'vehicles',
-                 'avoiding')
+                 'avoiding', 'smooth_rejoin')
 
     def __init__(self, offset, cap, dyn, scan_t, pose_t, done_t, info,
                  obs_pts=None, dynamic_obstacles=(), mapped_pts=None, scan_pts=None,
@@ -142,6 +142,7 @@ class PlanSnapshot(object):
         self.info = info
         self.dynamic_obstacles = tuple(tuple(o) for o in dynamic_obstacles)
         self.avoiding = bool(np.any(np.abs(offset) > 0.02))
+        self.smooth_rejoin = any(item.get('smooth_rejoin', False) for item in info)
 
 
 def build_snapshot(n_path, idxs, off, cap, speed_max, dyn, scan_t, pose_t,
@@ -834,6 +835,9 @@ class RaceNodeReal(Node):
         self.bcreep_scan_clear_now = None
         self.bcreep_last_log = 0.0
         rj = o2.get('rejoin', {})
+        self.rejoin_cfg = rj
+        self.smooth_rejoin_enabled = (self.avoid_enable and self.rollout_enable
+                                      and cfg.get('model', 'PRO') == 'PRO')
         self.proj_back = int(rj.get('project_back_idx', 6))
         self.proj_fwd = int(rj.get('project_forward_idx', 46))
         self.rejoin_trigger = float(rj.get('trigger_lat_err_m', 0.35))
@@ -1641,13 +1645,20 @@ class RaceNodeReal(Node):
                 dict(id=t.id, x=float(t.x[0]), y=float(t.x[1]), vx=float(t.x[2]), vy=float(t.x[3]),
                      r=max(t.radius(), .1), static=bool(t.static),
                      disp=float(getattr(t, 'displacement', 0.0))) for t in confirmed]
-        idxs, off, cap, info = self.planner.plan(
-            _plan_idx, n_ahead, 5, plan_obs, _prev_offset, self.speed_max,
-            pose=pose, v=_plan_v, kappa0=_plan_kappa, prev_cap=_prev_cap,
-            static_obs=obs, obstacle_age=max(0.,time.time()-scan_t),
-            dynamic_obstacles=[(*t.pos(),*t.vel(),max(t.radius(),.1),*t.origin[:2])
-                               for t in motion_tracks],
-            initial_lat_i=_plan_lat_i, **_plan_extra)
+        smooth = None
+        if self.smooth_rejoin_enabled:
+            smooth = self.planner.smooth_rejoin(
+                _plan_idx, n_ahead, 5, obs, _prev_offset, pose, _plan_kappa, self.speed_max,
+                self.rejoin_cfg, self.plan is not None and self.plan.smooth_rejoin)
+        if smooth is None:
+            smooth = self.planner.plan(
+                _plan_idx, n_ahead, 5, plan_obs, _prev_offset, self.speed_max,
+                pose=pose, v=_plan_v, kappa0=_plan_kappa, prev_cap=_prev_cap,
+                static_obs=obs, obstacle_age=max(0.,time.time()-scan_t),
+                dynamic_obstacles=[(*t.pos(),*t.vel(),max(t.radius(),.1),*t.origin[:2])
+                                   for t in motion_tracks],
+                initial_lat_i=_plan_lat_i, **_plan_extra)
+        idxs, off, cap, info = smooth
         self.plan_ms = 1000.0 * (time.time() - _t_plan0)
         self.plan_ms_max = max(self.plan_ms_max, self.plan_ms)
         if getattr(self.args, 'debug_plans', False) and any(not i['feasible'] for i in info):
@@ -2652,8 +2663,19 @@ class RaceNodeReal(Node):
         route_heading = math.atan2(float(tangent[1]), float(tangent[0]))
         rejoin_heading_error = (rl.wrap(pose[2] - route_heading)
                                  if math.hypot(*tangent) > 1e-6 else float('inf'))
-        rejoin = self.rejoin_tick(now, pose, tracking_err, nominal_blocked,
-                                  rejoin_heading_error)
+        smooth_rejoin = snap is not None and snap.smooth_rejoin
+        pending_smooth_rejoin = (self.smooth_rejoin_enabled and not smooth_rejoin
+                                 and abs(tracking_err) >= self.rejoin_trigger)
+        if smooth_rejoin or pending_smooth_rejoin:
+            if self.rejoin_state != 'off':
+                self.lat_i = 0.0
+            self.rejoin_state = 'off'
+            self.rejoin_target = self.rejoin_blocked_since = self._rejoin_hi_since = None
+            self.rejoin_rejects = 0
+            rejoin = None
+        else:
+            rejoin = self.rejoin_tick(now, pose, tracking_err, nominal_blocked,
+                                      rejoin_heading_error)
         self.rejoin_rejects_total += self.rejoin_rejects
         self.lat_abs.append(abs(lat_err))
         self.lap_lat_abs.append(abs(lat_err))
@@ -2665,7 +2687,8 @@ class RaceNodeReal(Node):
         snap_cap = self.speed_cap_full if snap is None else snap.cap
         dyn = self.dyn if snap is None else snap.dyn
         rejoining = self.rejoin_state != 'off'
-        avoid_now = bool(snap is not None and snap.avoiding) or dyn.get('action', 'none') != 'none'
+        avoid_now = (smooth_rejoin or (snap is not None and snap.avoiding)
+                     or dyn.get('action', 'none') != 'none')
         ld_base = self.av_ld_base if avoid_now else self.ld_base
         ld_gain = self.av_ld_gain if avoid_now else self.ld_gain
         ld_min = self.av_ld_min if avoid_now else self.ld_min
@@ -2688,7 +2711,8 @@ class RaceNodeReal(Node):
         off_tgt = float(snap_off[tgt])
         tx = self.path_xy[tgt, 0] + self.path_normals[tgt, 0] * off_tgt
         ty = self.path_xy[tgt, 1] + self.path_normals[tgt, 1] * off_tgt
-        if self.field.clearance_at(tx, ty) < 0.5 * self.body_half:
+        target_near_wall = self.field.clearance_at(tx, ty) < 0.5 * self.body_half
+        if target_near_wall and not (smooth_rejoin or pending_smooth_rejoin):
             tx = float(self.path_xy[tgt, 0])
             ty = float(self.path_xy[tgt, 1])
             if now - getattr(self, '_tgt_log', 0.0) > 1.0:
@@ -2748,6 +2772,11 @@ class RaceNodeReal(Node):
             st['dyn_action']='none'
             st['dyn_cap']=None
         v_cmd, stop_reasons = decide_speed(st)
+        if pending_smooth_rejoin or (smooth_rejoin and (target_near_wall or not snap.info[0]['feasible'])):
+            v_cmd = 0.0
+            stop_reasons.append('smooth_rejoin_blocked')
+        if smooth_rejoin:
+            v_cmd = min(v_cmd, self.rejoin_speed)
         v_cmd, stop_reasons = self.blocked_creep_tick(now, pose, snap, v_cmd, stop_reasons)
         self.blocked_reset_tick(now, stop_reasons)
         self.stop_reasons = stop_reasons
@@ -2790,7 +2819,7 @@ class RaceNodeReal(Node):
             distance = np.linalg.norm(snap.mapped_pts - pose[:2], axis=1)
             mapped_near = snap.mapped_pts[distance <= reach]
         if v_cmd > 1e-6 and snap is not None and (rejoining or self.bcreep_active
-                or snap.dynamic_obstacles or len(mapped_near)):
+                or smooth_rejoin or snap.dynamic_obstacles or len(mapped_near)):
             deadline=time.monotonic()+.012
             horizon=self.dynguard.horizon_s
             accel=float(self.cfg['limits']['a_long_max'])
@@ -2808,7 +2837,13 @@ class RaceNodeReal(Node):
                         self.body_wid,self.dynguard.clear_min,motion_age,
                         predict=self.dynguard.predictor)[0] for t in trajectories)
             static_safe=True
-            if rejoining:
+            if smooth_rejoin:
+                for trajectory in trajectories:
+                    oc, wc = trajectory_clearances(self.checker, trajectory, snap.obs_pts)
+                    if oc < self.rejoin_obs_margin or wc < self.rejoin_margin:
+                        static_safe = False
+                        break
+            elif rejoining:
                 # A car wedged against a wall is already inside the wall margin, so
                 # demanding it here only refuses the creep the search just approved.
                 # The obstacle margin stays: creeping may touch a wall, never a box.
@@ -2837,7 +2872,7 @@ class RaceNodeReal(Node):
                         break
             timed_out=any(t is None for t in trajectories) or time.monotonic()>=deadline
             if timed_out or not moving_safe or not static_safe:
-                prefix = ('rejoin' if rejoining else
+                prefix = ('rejoin' if rejoining or smooth_rejoin else
                           'blocked_creep' if self.bcreep_active else
                           'mapped_obstacle' if len(mapped_near)
                           and (not static_safe or not snap.dynamic_obstacles) else 'dynamic')
@@ -2853,7 +2888,7 @@ class RaceNodeReal(Node):
         v_cmd = self.publish_cmd(float(v_cmd), float(kappa))
         if abs(v_cmd) < 1e-6:
             self.kappa_prev = 0.
-        if rejoining:
+        if rejoining or smooth_rejoin:
             self.state = 'rejoin'
         elif self.bcreep_active:
             self.state = 'blocked_creep'

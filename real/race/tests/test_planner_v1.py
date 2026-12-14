@@ -162,6 +162,78 @@ class CleanTrack(unittest.TestCase):
                                             pose=pose, v=0.5)
         self.assertEqual(float(np.abs(off).max()), 0.0)
 
+    def test_small_return_keeps_the_offset_through_the_lookahead(self):
+        path, planner, _ = circle_planner()
+        start = 100
+        s = np.arange(90) * planner.mean_ds
+        end = round(1.2 / planner.mean_ds)
+        prev = np.zeros(planner.n)
+        prev[start - 5:start] = 0.045
+        prev[start:start + len(s)] = planner._segment(s, 0, end, 0.045, 0.0, 0.0, len(s) - 1, 1.0)
+        pose = pose_at(path, start, lat=0.045)
+        _, off, cap, _ = planner.plan(start, len(s), 5, np.empty((0, 2)), prev, 1.0,
+                                      pose=pose, v=0.3)
+        lookahead = 5 + math.ceil(0.258 / planner.mean_ds)
+        self.assertAlmostEqual(float(off[5]), 0.045)
+        self.assertGreater(float(off[lookahead]), 0.03)
+        self.assertAlmostEqual(float(off[-1]), 0.0)
+        self.assertGreater(float(cap[5]), 0.0)
+
+
+class SmoothRejoin(unittest.TestCase):
+    def setUp(self):
+        self.path, self.planner, _ = circle_planner()
+        self.cfg = frenet_cfg()[0]['race']['obs2']['rejoin']
+        self.start = 100
+        self.pose = pose_at(self.path, self.start, lat=-0.956)
+        self.prev = np.zeros(self.planner.n)
+
+    def recover(self, obs, cfg=None):
+        return self.planner.smooth_rejoin(self.start, 90, 5, obs, self.prev, self.pose, 0.0,
+                                          1.0, self.cfg if cfg is None else cfg, False)
+
+    def test_short_rejoin_stops_and_longer_rejoin_matches_the_global_tangent(self):
+        short = dict(self.cfg, search_ahead_m=1.2)
+        _, _, cap, info = self.recover(np.empty((0, 2)), short)
+        self.assertEqual(float(cap.max()), 0.0)
+        self.assertFalse(info[0]['feasible'])
+        idxs, off, cap, info = self.recover(np.empty((0, 2)))
+        self.assertTrue(info[0]['rollout'])
+        self.assertAlmostEqual(off[5], -0.956)
+        self.assertLessEqual(float(cap.max()), self.cfg['speed_mps'])
+        merge = int(np.flatnonzero(idxs == info[0]['idx_b'])[0])
+        self.assertGreater((merge - 5) * self.planner.mean_ds, 1.2)
+        xy = self.planner._offset_xy(idxs[4:], off[4:])
+        headings = self.planner._headings(xy, idxs[4:])
+        curvature = self.planner._curvature(xy, headings)
+        self.assertLessEqual(float(np.abs(curvature).max()), self.planner.kappa_phys)
+        self.assertAlmostEqual(float(off[merge]), 0.0)
+        self.assertLess(abs(headings[merge - 4] - self.planner.heading[idxs[merge]]), 0.02)
+
+    def test_island_edge_delays_the_merge_and_blocked_route_keeps_zero_speed(self):
+        _, _, _, clear = self.recover(np.empty((0, 2)))
+        edge = box_at(self.path, 118, -0.15, size=0.16)
+        _, _, cap, around = self.recover(edge)
+        self.assertGreater(around[0]['idx_b'], clear[0]['idx_b'])
+        self.assertGreaterEqual(around[0]['obs_clear'], self.cfg['obstacle_clear_m'])
+        self.assertGreater(float(cap[5]), 0.0)
+        across = np.vstack([edge, np.asarray(self.pose[:2])])
+        _, _, cap, blocked = self.recover(across)
+        self.assertEqual(float(cap.max()), 0.0)
+        self.assertFalse(blocked[0]['feasible'])
+
+    def test_following_an_accepted_rejoin_keeps_the_same_merge(self):
+        idxs, off, _, info = self.recover(np.empty((0, 2)))
+        self.prev[idxs] = off
+        xy = self.planner._offset_xy(idxs, off)
+        headings = self.planner._headings(xy, idxs)
+        step = 13
+        pose = (*xy[step], headings[step])
+        _, _, _, continued = self.planner.smooth_rejoin(int(idxs[step]), 90, 5, np.empty((0, 2)),
+                                                        self.prev, pose, 0.0, 1.0, self.cfg, True)
+        self.assertTrue(continued[0]['rollout'])
+        self.assertEqual(continued[0]['idx_b'], info[0]['idx_b'])
+
 
 class NoSolution(unittest.TestCase):
     def wall_scene(self, gap_m):
@@ -515,7 +587,7 @@ class WallAwareSide(unittest.TestCase):
 
 
 class NodeBuildsTheFrenetPlanner(unittest.TestCase):
-    def test_the_node_always_builds_frenet_with_the_checker_attached(self):
+    def setUp(self):
         import rclpy
         cfg = yaml.safe_load((RACE.parent / 'config/robot.yaml').read_text())
         cfg['topics']['cmd_vel'] = '/planner_v1_test/cmd_vel'
@@ -530,17 +602,42 @@ class NodeBuildsTheFrenetPlanner(unittest.TestCase):
         rclpy.init()
         n = rn.RaceNodeReal(S(sim=False, cfg=cfg), args, bundle)
         n.cmd_pub = FakePub()
-        try:
-            self.assertIsInstance(n.planner, fp.FrenetPlanner)
-            self.assertEqual(n.planner_kind, 'frenet')
-            self.assertIs(n.planner.checker, n.checker)
-            self.assertAlmostEqual(n.planner.ramp_in_m, 2.0)
-            self.assertAlmostEqual(n.planner.a_lat, 1.4)
-        finally:
-            n.kb.stop()
-            n.kb.join(1.)
-            n.destroy_node()
-            rclpy.shutdown()
+        self.n, self.path = n, bundle
+        self.addCleanup(rclpy.shutdown)
+        self.addCleanup(n.destroy_node)
+        self.addCleanup(n.kb.join, 1.)
+        self.addCleanup(n.kb.stop)
+
+    def test_the_node_always_builds_frenet_with_the_checker_attached(self):
+        n = self.n
+        self.assertIsInstance(n.planner, fp.FrenetPlanner)
+        self.assertEqual(n.planner_kind, 'frenet')
+        self.assertIs(n.planner.checker, n.checker)
+        self.assertAlmostEqual(n.planner.ramp_in_m, 2.0)
+        self.assertAlmostEqual(n.planner.a_lat, 1.4)
+
+    def test_smooth_rejoin_drives_only_while_the_final_sweep_is_clear(self):
+        n = self.n
+        pose = pose_at(self.path, 100, lat=-0.956)
+        now = rn.time.time()
+        n.map_pose = lambda: (pose, 0.)
+        n.started = n.initialized = True
+        n.start_time = n.lap_start = n.last_odom_t = n.last_scan_t = now
+        n.start_idx = n.nearest_idx = 100
+        result = n.planner.smooth_rejoin(100, 90, 5, np.empty((0, 2)), n.offset_full, pose, 0.,
+                                          n.speed_max, n.rejoin_cfg, False)
+        idxs, off, cap, info = result
+        self.assertTrue(info[0]['feasible'])
+        n.plan = rn.build_snapshot(n.n_path, idxs, off, cap, n.speed_max, {'action': 'none'},
+                                   now, now, now, info)
+        n.control_step()
+        self.assertGreater(n.last_cmd[0], 0.)
+        self.assertLessEqual(n.last_cmd[0], n.rejoin_speed)
+        n.plan = rn.build_snapshot(n.n_path, idxs, off, cap, n.speed_max, {'action': 'none'},
+                                   now, now, now, info, obs_pts=np.array([pose[:2]]))
+        n.control_step()
+        self.assertEqual(n.last_cmd, (0., 0.))
+        self.assertIn('rejoin_actual_blocked', n.stop_reasons)
 
 
 if __name__ == '__main__':

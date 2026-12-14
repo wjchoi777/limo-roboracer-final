@@ -588,6 +588,91 @@ class FrenetPlanner:
         prof[k_from:] = vals
         return prof
 
+    def smooth_rejoin(self, start_idx, n_ahead, n_back, obs, prev_offset, pose, kappa,
+                      speed_max, cfg, was_active):
+        index = int(start_idx) % self.n
+        normal = self.normals[index]
+        lat = float(np.dot(np.asarray(pose[:2]) - self.path_xy[index], normal))
+        prev_here = float(prev_offset[index])
+        if not was_active and abs(lat - prev_here) < float(cfg.get('trigger_lat_err_m', 0.35)):
+            return None
+        heading = float(self.heading[index])
+        yaw_error = math.atan2(math.sin(pose[2] - heading), math.cos(pose[2] - heading))
+        heading_limit = float(cfg.get('clear_heading_err_rad', 0.25))
+        if was_active and abs(lat) < 0.05 and abs(prev_here) <= 0.02 and abs(yaw_error) <= heading_limit:
+            return None
+
+        deadline = time.monotonic() + self.budget_s
+        idxs = (index + np.arange(-n_back, n_ahead)) % self.n
+        k0 = n_back
+        prev = np.asarray(prev_offset)[idxs]
+        speed = min(speed_max, float(cfg.get('speed_mps', 0.3)))
+        obs_margin = float(cfg.get('obstacle_clear_m', 0.10))
+        wall_margin = float(cfg.get('footprint_clear_m', 0.03))
+        lat_limit = float(cfg.get('clear_lat_err_m', 0.15))
+        span = np.r_[0., np.cumsum(self.ds[idxs[:-1]])]
+        span -= span[k0]
+        k_end = min(len(idxs) - 2, int(np.searchsorted(span, float(cfg.get('search_ahead_m', 3.0)),
+                                                       side='right')) - 1)
+        before, after = (index - 1) % self.n, (index + 1) % self.n
+        pair = self.path_xy[[before, after]] + lat * self.normals[[before, after]]
+        derivative = (pair[1] - pair[0]) / (self.ds[before] + self.ds[index])
+        forward = np.array([math.cos(heading), math.sin(heading)])
+        slope = float(np.dot(derivative, forward) * math.tan(yaw_error) - np.dot(derivative, normal))
+        if self.checker is not None and speed > 0.0 and abs(yaw_error) < math.pi / 2.0:
+            ends = [min(k_end, int(np.searchsorted(span, scale * self.return_m)))
+                    for scale in (1., 1.5, 2., 2.5)]
+            prev_end = np.flatnonzero(np.abs(prev[k0:]) > 1e-6)
+            candidates = []
+            if (was_active and len(prev_end) and abs(lat - prev[k0]) <= self.anchor_tol
+                    and k0 + prev_end[-1] + 1 <= k_end):
+                candidates.append((int(k0 + prev_end[-1] + 1), prev))
+            for end in dict.fromkeys(ends):
+                if end > k0 + 1:
+                    off = self._segment(span, k0, end, lat, slope, 0.0, len(idxs) - 1, 1.0)
+                    off[:k0] = lat + slope * span[:k0]
+                    candidates.append((end, off))
+            for end, off in candidates:
+                if time.monotonic() >= deadline:
+                    break
+                check_end = min(len(idxs) - 1, int(np.searchsorted(span, span[end] + 0.4)))
+                lo = max(0, k0 - 1)
+                xy = self._offset_xy(idxs[lo:check_end + 1], off[lo:check_end + 1])
+                hd = self._headings(xy, idxs[lo:check_end + 1])
+                if np.abs(self._curvature(xy, hd)).max() > self.kappa_phys * self.kappa_frac:
+                    continue
+                oc, wc = self._clearance(idxs, off, obs, k0, check_end)
+                if oc < obs_margin or wc < wall_margin:
+                    continue
+                full = np.zeros(self.n)
+                full[idxs] = off
+                travel = float(np.linalg.norm(np.diff(xy, axis=0), axis=1).sum())
+                horizon = min(float(cfg.get('rollout_horizon_s', 5.0)), (travel + 0.3) / speed)
+                traj = self.checker.rollout_fast(pose, speed, kappa, full, horizon=horizon,
+                                                 start_idx=index, deadline=deadline, avoiding=True)
+                if traj is None:
+                    break
+                states = np.asarray(traj)
+                delta = states[:, 1:3] - self.path_xy[idxs[end]]
+                err = states[:, 3] - self.heading[idxs[end]]
+                if not np.any((np.linalg.norm(delta, axis=1) <= lat_limit)
+                              & (np.abs(np.arctan2(np.sin(err), np.cos(err))) <= heading_limit)):
+                    continue
+                roc, rwc = self.checker.clearances(traj, obs, stride=1)
+                if roc < obs_margin or rwc < wall_margin or time.monotonic() >= deadline:
+                    continue
+                self._count('smooth_rejoin')
+                item = dict(idx_a=index, idx_b=int(idxs[end]), side='rejoin', offset=lat,
+                            obs_clear=min(oc, roc), wall_clear=min(wc, rwc), feasible=True,
+                            rollout=True, plan_obs_clear=oc, speed_cap=speed, smooth_rejoin=True)
+                return idxs, off, np.full(len(idxs), speed), [item]
+
+        info = []
+        result = self._hold(idxs, info, 'smooth_rejoin_budget' if time.monotonic() >= deadline
+                            else 'smooth_rejoin_geometry', prev)
+        info[0]['smooth_rejoin'] = True
+        return result
+
     def plan(self, *args, **kwargs):
         self.lead_backoff_cap = None
         self.lead_gate_active = False
@@ -665,7 +750,7 @@ class FrenetPlanner:
             d0 = float(prev[k0])
             dd0 = float((prev[k0 + 1] - prev[k0 - 1]) / max(s_local[k0 + 1] - s_local[k0 - 1], 1e-6))
             anchored = True
-        if not gates and abs(d0) < 0.05 and abs(dd0) < 0.1:
+        if not gates and abs(prev[k0]) <= 0.02 and abs(d0) < 0.05 and abs(dd0) < 0.1:
             self.blocked_since = None
             self.last_side = 0.0
             return idxs, np.zeros(n_win), np.full(n_win, float(speed_max)), info
