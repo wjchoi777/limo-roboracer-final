@@ -2831,7 +2831,10 @@ class RaceNodeReal(Node):
                 return self.checker.rollout_fast(pose,initial_speed,kappa,snap_off,horizon=horizon,
                     start_idx=idx,deadline=deadline,v_target=v_cmd if acceleration_limited else None,
                     accel=accel,initial_lat_i=self.lat_i,lookahead_speed=v_ref,avoiding=avoid_now)
-            trajectories=[actual_rollout(v_cmd,False),actual_rollout(abs(self.v_meas),True)]
+            measured_speed = abs(self.v_meas)
+            trajectories = [actual_rollout(v_cmd, False)]
+            if measured_speed != v_cmd:
+                trajectories.append(actual_rollout(measured_speed, True))
             motion_age=max(0.,time.time()-snap.scan_t)
             moving_safe=all(ob.moving_trajectory_safety(t,snap.dynamic_obstacles,self.body_len,
                         self.body_wid,self.dynguard.clear_min,motion_age,

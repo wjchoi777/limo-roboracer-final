@@ -627,14 +627,13 @@ class FrenetPlanner:
             if (was_active and len(prev_end) and abs(lat - prev[k0]) <= self.anchor_tol
                     and k0 + prev_end[-1] + 1 <= k_end):
                 candidates.append((int(k0 + prev_end[-1] + 1), prev))
-            for end in dict.fromkeys(ends):
-                if end > k0 + 1:
-                    off = self._segment(span, k0, end, lat, slope, 0.0, len(idxs) - 1, 1.0)
-                    off[:k0] = lat + slope * span[:k0]
-                    candidates.append((end, off))
+            candidates.extend((end, None) for end in dict.fromkeys(ends) if end > k0 + 1)
             for end, off in candidates:
                 if time.monotonic() >= deadline:
                     break
+                if off is None:
+                    off = self._segment(span, k0, end, lat, slope, 0.0, len(idxs) - 1, 1.0)
+                    off[:k0] = lat + slope * span[:k0]
                 check_end = min(len(idxs) - 1, int(np.searchsorted(span, span[end] + 0.4)))
                 lo = max(0, k0 - 1)
                 xy = self._offset_xy(idxs[lo:check_end + 1], off[lo:check_end + 1])

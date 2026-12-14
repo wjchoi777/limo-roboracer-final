@@ -156,6 +156,20 @@ def t_7_rollout_starts_from_the_tracked_index():
     check('the rollout stays on the circle it was seeded on', drift < 0.25, True)
 
 
+def t_7_fast_rollout_matches_the_exhaustive_window_across_the_lap_seam():
+    path = circle_path(n=36, r=4.0)
+    ch = make_checker(path)
+    off = 0.25 * path['path_normals'][:, 0]
+    for start in (0, 1, 17, 34, 35):
+        xy = path['path_xy'][start] - 0.5 * path['path_normals'][start]
+        pose = (*xy, path['path_heading'][start] + 0.15)
+        cfg = dict(horizon=2.0, start_idx=start, v_target=0.55, initial_lat_i=0.02)
+        expected = ch.rollout(pose, 0.3, 0.25, off, **cfg)
+        actual = ch.rollout_fast(pose, 0.3, 0.25, off, **cfg)
+        check('fast rollout agrees across the seam at start %d' % start,
+              np.allclose(actual, expected, rtol=0.0, atol=1e-12), True)
+
+
 def t_6_rejoin_rejects_a_target_whose_approach_is_blocked():
     path = circle_path()
     ch = make_checker(path)
@@ -412,6 +426,7 @@ def main():
                t_3_estop_blocks_output_and_needs_a_restart,
                t_9_the_publisher_blocks_nonfinite_output,
                t_7_rollout_starts_from_the_tracked_index,
+               t_7_fast_rollout_matches_the_exhaustive_window_across_the_lap_seam,
                t_4_5_the_plan_is_an_immutable_snapshot,
                t_6_rejoin_rejects_a_target_whose_approach_is_blocked,
                t_8_the_lidar_mounting_rotation_is_applied,

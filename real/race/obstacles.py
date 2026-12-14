@@ -788,6 +788,16 @@ class TrajectoryChecker:
         self._xy_tuples=tuple(map(tuple,self.path_xy.tolist()))
         self._normal_tuples=tuple(map(tuple,self.normals.tolist()))
         self._s_tuple=tuple(self.path_s.tolist())
+        look_back, look_forward, block_size = 10, 40, 5
+        samples = tuple((j % self.n, *self._xy_tuples[j % self.n])
+                        for j in range(-look_back, self.n + look_forward - 1))
+        blocks = []
+        for start in range(len(samples) - block_size + 1):
+            points = samples[start:start + block_size]
+            _, xs, ys = zip(*points)
+            blocks.append((points, min(xs), max(xs), min(ys), max(ys)))
+        window_size = look_back + look_forward
+        self._nearest_windows = tuple(tuple(blocks[i:i + window_size:block_size]) for i in range(self.n))
 
     def lookahead(self, v):
         return max(self.ld_min, self.ld_base + self.ld_gain * max(v, 0.0))
@@ -863,14 +873,27 @@ class TrajectoryChecker:
         # Keep the same PP/acceleration recurrence, but avoid releasing the
         # GIL to NumPy for every tiny nearest-point query. A concurrent planner
         # otherwise repeatedly preempts the 12 ms control-guard budget.
-        xy=self._xy_tuples;normal=self._normal_tuples;s_path=self._s_tuple
-        n=self.n
-        def near_scalar(px,py,hint):
-            best=None;distance=float('inf')
-            for j in range(hint-10,hint+40):
-                i=j%n
-                d=math.hypot(xy[i][0]-px,xy[i][1]-py)
-                if d<distance:best=i;distance=d
+        xy = self._xy_tuples
+        normal = self._normal_tuples
+        s_path = self._s_tuple
+        windows = self._nearest_windows
+        n = self.n
+
+        def near_scalar(px, py, hint):
+            best = None
+            best_distance = float('inf')
+            hx, hy = xy[hint]
+            upper_bound = math.hypot(hx - px, hy - py)
+            for points, left, right, bottom, top in windows[hint]:
+                if (left - px > upper_bound or px - right > upper_bound
+                        or bottom - py > upper_bound or py - top > upper_bound):
+                    continue
+                for index, tx, ty in points:
+                    distance = math.hypot(tx - px, ty - py)
+                    if distance < best_distance:
+                        best, best_distance = index, distance
+                        if distance < upper_bound:
+                            upper_bound = distance
             return best
         x, y, yaw = float(pose[0]), float(pose[1]), float(pose[2])
         kappa = float(kappa0)
@@ -886,9 +909,13 @@ class TrajectoryChecker:
         if start_idx is None:
             idx = min(range(n),key=lambda i:math.hypot(xy[i][0]-x,xy[i][1]-y))
         else:
-            idx = near_scalar(x,y,int(start_idx))
+            idx = near_scalar(x, y, int(start_idx) % n)
+        dt = self.dt
+        step_lim = self.kappa_rate * dt
+        accel_step = accel * dt
+        leak = dt / max(self.lat_i_leak, 1e-3)
         out = [(0.0, x, y, yaw)]
-        steps = max(1, int(round(horizon / self.dt)))
+        steps = max(1, int(round(horizon / dt)))
         for k in range(steps):
             if deadline is not None and k % 8 == 0 and time.monotonic() >= deadline:
                 return None
@@ -900,25 +927,25 @@ class TrajectoryChecker:
             tx = xy[t_idx][0] + normal[t_idx][0] * o
             ty = xy[t_idx][1] + normal[t_idx][1] * o
             dx, dy = tx - x, ty - y
-            lx = math.cos(-yaw) * dx - math.sin(-yaw) * dy
-            ly = math.sin(-yaw) * dx + math.cos(-yaw) * dy
+            cos_yaw, sin_neg_yaw = math.cos(-yaw), math.sin(-yaw)
+            lx = cos_yaw * dx - sin_neg_yaw * dy
+            ly = sin_neg_yaw * dx + cos_yaw * dy
             ld2 = lx * lx + ly * ly
             k_pp = 0.0 if ld2 < 1e-6 else 2.0 * ly / ld2
             nrm = normal[idx]
             lat = ((x - xy[idx][0]) * nrm[0] + (y - xy[idx][1]) * nrm[1])
-            lat_i += -i_gain * (lat - float(offset_full[idx])) * self.dt
-            lat_i -= lat_i * (self.dt / max(self.lat_i_leak,1e-3))
+            lat_i += -i_gain * (lat - float(offset_full[idx])) * dt
+            lat_i -= lat_i * leak
             lat_i = max(-i_clamp, min(i_clamp, lat_i))
             k_cmd = max(-self.kappa_max, min(self.kappa_max, k_pp + lat_i))
-            step_lim = self.kappa_rate * self.dt
             k_cmd = max(kappa - step_lim, min(kappa + step_lim, k_cmd))
             kappa = k_cmd
             if v_target is not None:
-                v = max(v-accel*self.dt,min(v+accel*self.dt,v_target))
-            x += v * math.cos(yaw) * self.dt
-            y += v * math.sin(yaw) * self.dt
-            yaw = wrap_angle(yaw + v * kappa * self.dt)
-            out.append(((k + 1) * self.dt, x, y, yaw))
+                v = max(v - accel_step, min(v + accel_step, v_target))
+            x += v * cos_yaw * dt
+            y += v * (-sin_neg_yaw) * dt
+            yaw = wrap_angle(yaw + v * kappa * dt)
+            out.append(((k + 1) * dt, x, y, yaw))
         return out
 
     def clearances(self, traj, obs_pts, stride=2, dynamic_obstacles=(), age=0.0, predict=None):

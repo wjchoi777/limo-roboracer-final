@@ -628,16 +628,28 @@ class NodeBuildsTheFrenetPlanner(unittest.TestCase):
                                           n.speed_max, n.rejoin_cfg, False)
         idxs, off, cap, info = result
         self.assertTrue(info[0]['feasible'])
+        rollout_calls = []
+        rollout = n.checker.rollout_fast
+
+        def track_rollout(*args, **kwargs):
+            rollout_calls.append((args[1], kwargs['v_target']))
+            return rollout(*args, **kwargs)
+
+        n.checker.rollout_fast = track_rollout
         n.plan = rn.build_snapshot(n.n_path, idxs, off, cap, n.speed_max, {'action': 'none'},
                                    now, now, now, info)
+        n.v_meas = n.rejoin_speed
         n.control_step()
         self.assertGreater(n.last_cmd[0], 0.)
         self.assertLessEqual(n.last_cmd[0], n.rejoin_speed)
+        self.assertEqual(rollout_calls, [(n.rejoin_speed, None)])
         n.plan = rn.build_snapshot(n.n_path, idxs, off, cap, n.speed_max, {'action': 'none'},
                                    now, now, now, info, obs_pts=np.array([pose[:2]]))
+        n.v_meas = 0.0
         n.control_step()
         self.assertEqual(n.last_cmd, (0., 0.))
         self.assertIn('rejoin_actual_blocked', n.stop_reasons)
+        self.assertEqual(rollout_calls[1:], [(n.rejoin_speed, None), (0.0, n.rejoin_speed)])
 
 
 if __name__ == '__main__':
