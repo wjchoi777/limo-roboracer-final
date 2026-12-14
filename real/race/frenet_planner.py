@@ -692,7 +692,8 @@ class FrenetPlanner:
 
     def _plan_once(self, start_idx, n_ahead, n_back, obs_pts, prev_offset, speed_max,
              pose=None, v=0.0, kappa0=0.0, prev_cap=None, static_obs=None,
-             dynamic_obstacles=(), obstacle_age=0., initial_lat_i=0., dynamic_tracks=(), now=None):
+             dynamic_obstacles=(), obstacle_age=0., initial_lat_i=0., dynamic_tracks=(), now=None,
+             wall_obs=()):
         started = time.monotonic()
         now = started if now is None else float(now)
         self._now = now
@@ -717,7 +718,9 @@ class FrenetPlanner:
                 else:
                     self._count('dynamic_treated_static')
             dyn = keep
-        finite = (np.isfinite(statics).all() and all(all(math.isfinite(x) for x in o) for o in dyn)
+        walls = np.asarray(wall_obs, dtype=float).reshape(-1, 2)
+        finite = (np.isfinite(statics).all() and np.isfinite(walls).all()
+                  and all(all(math.isfinite(x) for x in o) for o in dyn)
                   and math.isfinite(float(v)) and math.isfinite(float(kappa0))
                   and (pose is None or all(math.isfinite(float(x)) for x in pose)))
         if not finite:
@@ -728,7 +731,14 @@ class FrenetPlanner:
         prev = np.asarray(prev_offset, dtype=float)[idxs]
         prev_active = bool(np.any(np.abs(prev) > 0.02))
 
-        gates = self._gates(idxs, k0, statics, dyn, obstacle_age, s_local, dynamic_tracks, speed_max)
+        gate_statics = statics
+        if len(walls):
+            statics = np.vstack((statics, walls))
+            centered_clear = self._clearance(idxs, np.zeros(n_win), walls, k0, n_win - 1)[0]
+            previous_clear = self._clearance(idxs, prev, walls, k0, n_win - 1)[0] if prev_active else centered_clear
+            if min(centered_clear, previous_clear) < self.obs_clear[0]:
+                gate_statics = statics
+        gates = self._gates(idxs, k0, gate_statics, dyn, obstacle_age, s_local, dynamic_tracks, speed_max)
         if not gates and not prev_active:
             self.blocked_since = None
             self.last_side = 0.0

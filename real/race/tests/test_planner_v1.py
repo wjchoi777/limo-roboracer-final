@@ -131,6 +131,24 @@ class ChicaneFixture(unittest.TestCase):
 
 
 class CleanTrack(unittest.TestCase):
+    def test_live_wall_only_forms_a_gate_when_the_route_loses_clearance(self):
+        path, planner, _ = circle_planner()
+        wall_indices = np.arange(125, 141)
+        wall = path['path_xy'][wall_indices] + 0.7 * path['path_normals'][wall_indices]
+        start = pose_at(path, 100)
+        empty = np.empty((0, 2))
+        prev = np.zeros(planner.n)
+        _, off, cap, info = planner.plan(100, 90, 5, empty, prev, 0.8,
+                                       pose=start, v=0.6, wall_obs=wall)
+        self.assertEqual(info, [])
+        self.assertTrue(np.all(cap == 0.8))
+        self.assertFalse(np.any(off))
+        wall = path['path_xy'][wall_indices] + 0.22 * path['path_normals'][wall_indices]
+        _, off, cap, info = planner.plan(100, 90, 5, empty, prev, 0.8,
+                                       pose=start, v=0.6, wall_obs=wall)
+        self.assertTrue(info)
+        self.assertTrue(np.any(np.abs(off) > 0.02) or cap[5] == 0.0)
+
     def test_no_obstacles_costs_nothing_and_returns_the_global_path(self):
         path, planner, _ = circle_planner()
         prev = np.zeros(800)

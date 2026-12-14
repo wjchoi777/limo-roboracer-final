@@ -753,6 +753,9 @@ class RaceNodeReal(Node):
         self.reloc_cfg = rz.config((rc.get('localization', {}) or {}).get('search', {}))
         self.reloc_inside = None
         self.match_max = float(self.sck.get('match_max_m', 0.14))
+        self.supported_match_enabled = cfg.get('model', 'PRO') == 'PRO'
+        self.supported_match_checks = 0
+        self.observed_wall_scans = 0
         self.match_wait_s = float(self.sck.get('match_wait_s', 180.0))
         _dg = self.sck.get('degraded_start', {}) or {}
         self.degraded_enable = bool(int(_dg.get('enable', 1)))
@@ -1531,6 +1534,7 @@ class RaceNodeReal(Node):
         clusters = []
         pts = np.empty((0, 2))
         cand = pts
+        live_wall_pts = pts
         corrected_laser_pose = lp
         if np.any(ok):
             lx, ly, lyaw = lp
@@ -1550,8 +1554,20 @@ class RaceNodeReal(Node):
             sel = clr > thr
             cand = pts[sel]
             if len(cand):
-                clusters = ob.cluster_points(cand, self.obs_cell, self.cluster_link,
+                if self.cfg.get('model', 'PRO') == 'PRO':
+                    wall = ob.observed_wall_returns(pts, self.localization_field)
+                    live_wall_pts = pts[sel & wall]
+                    det_pts = pts[sel & ~wall]
+                else:
+                    det_pts = cand
+                clusters = ob.cluster_points(det_pts, self.obs_cell, self.cluster_link,
                                              self.cluster_min)
+                if self.cfg.get('model', 'PRO') == 'PRO':
+                    fragments = [c for c in clusters if ob.observed_wall_fragment(c, self.localization_field)]
+                    if fragments:
+                        live_wall_pts = np.vstack([live_wall_pts, *(c['points'] for c in fragments)])
+                        wall_ids = {id(c) for c in fragments}
+                        clusters = [c for c in clusters if id(c) not in wall_ids]
         self.yaw_sigma = yaw_sigma
         if len(self.align_log) < 20000:
             self.align_log.append({'t': self.run_time(), 'dx': self.last_align.get('dx', 0.0),
@@ -1571,6 +1587,10 @@ class RaceNodeReal(Node):
             corrected_laser_pose, ang, r, msg.range_min, msg.range_max, pts,
             padding=free_padding, max_distance=self.cur_detect_range + self.planner.ramp_in_m,
             obstacle_returns=cand, gap_max=self.free_gap_beams)
+        guard_pts = mapped_pts
+        if len(live_wall_pts):
+            guard_pts = np.vstack((mapped_pts, live_wall_pts))
+            self.observed_wall_scans += 1
         tracks = self.tracker.tracks
         if pose is not None:
             for tr in tracks:
@@ -1602,7 +1622,8 @@ class RaceNodeReal(Node):
             obs_pts.append(ob.box_outline(t.x[0], t.x[1],
                                           max(t.size[0], self.obs_cell),
                                           max(t.size[1], self.obs_cell), n=6))
-        obs = np.vstack(obs_pts) if obs_pts else np.zeros((0, 2))
+        tracked_obs = np.vstack(obs_pts) if obs_pts else np.empty((0, 2))
+        obs = np.vstack((tracked_obs, live_wall_pts)) if len(live_wall_pts) else tracked_obs
         self.obs_count = len(statics) - deferred
         if deferred:
             self.vehicle_hold_events += 1
@@ -1654,7 +1675,7 @@ class RaceNodeReal(Node):
             smooth = self.planner.plan(
                 _plan_idx, n_ahead, 5, plan_obs, _prev_offset, self.speed_max,
                 pose=pose, v=_plan_v, kappa0=_plan_kappa, prev_cap=_prev_cap,
-                static_obs=obs, obstacle_age=max(0.,time.time()-scan_t),
+                static_obs=tracked_obs, wall_obs=live_wall_pts, obstacle_age=max(0.,time.time()-scan_t),
                 dynamic_obstacles=[(*t.pos(),*t.vel(),max(t.radius(),.1),*t.origin[:2])
                                    for t in motion_tracks],
                 initial_lat_i=_plan_lat_i, **_plan_extra)
@@ -1676,6 +1697,7 @@ class RaceNodeReal(Node):
                     n_ahead=n_ahead, v=_plan_v, kappa0=_plan_kappa, initial_lat_i=_plan_lat_i,
                     prev_offset=_prev_offset, prev_cap=_prev_cap, speed_max=self.speed_max,
                     obs=obs, plan_obs=plan_obs, tracks=json.dumps([t.as_dict() for t in tracks]),
+                    scan_points=pts, candidate_points=cand, observed_wall_points=live_wall_pts,
                     info=json.dumps(info), cfg=json.dumps(self.cfg))
         if self.plan_slowdown > 1:
             time.sleep(0.001 * self.plan_ms * (self.plan_slowdown - 1))
@@ -1719,7 +1741,7 @@ class RaceNodeReal(Node):
                 if i.get('relax_stage', 0) > 0:
                     self.log('  margins relaxed to stage %d: obstacle %.3f m, wall %.3f m'
                              % (i['relax_stage'], i['need_obs'], i['need_wall']))
-            if not statics and not len(mapped_pts):
+            if not statics and not len(guard_pts):
                 self.ghost_avoid_events += 1
         if not active and self.avoiding:
             self.log('obstacle passed, back to the global path')
@@ -1753,7 +1775,7 @@ class RaceNodeReal(Node):
             self.dyn = new_dyn
         snap = build_snapshot(self.n_path, idxs, off, cap, self.speed_max, new_dyn,
                               scan_t=scan_t, pose_t=pose_t, done_t=time.time(),
-                              info=info, obs_pts=obs, mapped_pts=mapped_pts,
+                              info=info, obs_pts=obs, mapped_pts=guard_pts,
                               dynamic_obstacles=[(*t.pos(), *t.vel(), max(t.radius(),.1),
                                                   *t.origin[:2]) for t in motion_tracks],
                               scan_pts=pts,
@@ -2083,6 +2105,12 @@ class RaceNodeReal(Node):
             lidar = (self.lidar_x, self.lidar_y, self.lidar_yaw)
             cost = rz.pose_cost(self.localization_field, self.reloc_inside, pose, rr, aa, lidar,
                                 cfg['cap_m'], cfg['trim'])
+            if getattr(self, 'supported_match_enabled', False) and cost > self.match_max:
+                supported = rz.supported_pose_cost(self.localization_field, self.reloc_inside,
+                                                   pose, rr, aa, lidar, self.match_max)
+                if supported is not None:
+                    self.supported_match_checks += 1
+                    return supported
             return float(cost), int(len(rr))
         except (ValueError, TypeError, AttributeError, IndexError):
             return None, 0
@@ -2231,7 +2259,9 @@ class RaceNodeReal(Node):
             if self.reloc_inside is None:
                 self.reloc_inside = rz.inside_field(self.localization_field, cfg['cap_m'])
             out, _ = rz.refine(self.localization_field, self.reloc_inside, tuple(pose), rr, aa,
-                               (self.lidar_x, self.lidar_y, self.lidar_yaw), cfg)
+                               (self.lidar_x, self.lidar_y, self.lidar_yaw), cfg,
+                               max_shift=float(self.reseed_cfg.get('max_fix_m', 0.25)),
+                               max_turn=float(self.reseed_cfg.get('max_fix_rad', 0.20)))
         except (ValueError, TypeError, AttributeError, IndexError) as exc:
             return None, 'refine raised %s' % type(exc).__name__
         return ((float(out[0]), float(out[1]), float(out[2])),
@@ -2239,33 +2269,37 @@ class RaceNodeReal(Node):
                 % (out[0] - pose[0], out[1] - pose[1], rl.wrap(out[2] - pose[2])))
 
     def verified_reseed_pose(self, pose, prefer_refine=False):
+        methods = (self.align_corrected_pose, self.refine_corrected_pose)
         if prefer_refine:
-            prop, why = self.refine_corrected_pose(pose)
+            methods = methods[::-1]
+        lim_m = float(self.reseed_cfg.get('max_fix_m', 0.25))
+        lim_r = float(self.reseed_cfg.get('max_fix_rad', 0.20))
+        reasons = []
+        rejected_cost = None
+        for method in methods:
+            prop, why = method(pose)
             if prop is None:
-                alt, why2 = self.align_corrected_pose(pose)
-                why = '%s, then %s' % (why, why2) if alt is None else why2
-                prop = alt
-        else:
-            prop, why = self.align_corrected_pose(pose)
-            if prop is None:
-                alt, why2 = self.refine_corrected_pose(pose)
-                why = '%s, then %s' % (why, why2) if alt is None else why2
-                prop = alt
-        if prop is not None:
+                reasons.append(why)
+                continue
             fix = math.hypot(prop[0] - pose[0], prop[1] - pose[1])
             fyaw = abs(rl.wrap(prop[2] - pose[2]))
-            lim_m = float(self.reseed_cfg.get('max_fix_m', 0.25))
-            lim_r = float(self.reseed_cfg.get('max_fix_rad', 0.20))
+            if not math.isfinite(fix) or not math.isfinite(fyaw):
+                reasons.append('nonfinite correction')
+                continue
             if fix > lim_m or fyaw > lim_r:
-                return None, ('fix %.3f m / %.4f rad is past the %.2f m / %.2f rad bound'
-                              % (fix, fyaw, lim_m, lim_r)), None
-        cost = None if prop is None else self.scan_match_cost(prop)[0]
-        if prop is None or cost is None or cost > self.match_max:
-            if prop is not None:
-                why = ('scan matches the map at %.3f m, over the %.3f m limit'
-                       % (cost if cost is not None else float('nan'), self.match_max))
-            return None, why, cost
-        return prop, why, cost
+                reasons.append('fix %.3f m / %.4f rad is past the %.2f m / %.2f rad bound'
+                               % (fix, fyaw, lim_m, lim_r))
+                continue
+            cost = self.scan_match_cost(prop)[0]
+            if cost is not None and math.isfinite(cost) and cost <= self.match_max:
+                return prop, why, cost
+            if cost is None or not math.isfinite(cost):
+                reasons.append('no usable map match')
+            else:
+                reasons.append('scan matches the map at %.3f m, over the %.3f m limit'
+                               % (cost, self.match_max))
+                rejected_cost = cost if rejected_cost is None else min(rejected_cost, cost)
+        return None, ', then '.join(reasons), rejected_cost
 
     def narrow_corner_ahead(self):
         if self.left_b is None or self.right_b is None:
@@ -3696,6 +3730,8 @@ def summarize(session, args, node):
         'detect_pairs': node.detect_pairs,
         'scan_map_match_m': node.match_cost,
         'scan_map_match_max_m': node.match_max,
+        'supported_map_match_checks': node.supported_match_checks,
+        'observed_wall_scans': node.observed_wall_scans,
         'kappa_gate_rejects': getattr(node.planner, 'kappa_reject', 0),
         'kappa_gate_enabled': bool(getattr(node.planner, 'kappa_gate', False)),
         'lookahead_gain': node.ld_gain,

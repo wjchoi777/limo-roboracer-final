@@ -188,6 +188,56 @@ def cluster_points(pts, cell_m, link_cells=1, min_points=2):
     return out
 
 
+def observed_wall_returns(points, field):
+    marked = np.zeros(len(points), dtype=bool)
+    if len(points) < 12:
+        return marked
+    x, y = points.T
+    res = field.resolution
+    distance = field.clearance(x, y)
+    gx = field.clearance(x + res, y) - field.clearance(x - res, y)
+    gy = field.clearance(x, y + res) - field.clearance(x, y - res)
+    magnitude = np.hypot(gx, gy)
+    steps = np.hypot(np.diff(x), np.diff(y))
+    near_map = distance <= 0.50
+    breaks = np.r_[0, np.flatnonzero((steps > 0.18) | ~near_map[:-1] | ~near_map[1:]) + 1,
+                   len(points)]
+    for start, stop in zip(breaks[:-1], breaks[1:]):
+        if stop - start < 12 or float(steps[start:stop - 1].sum()) < 0.95:
+            continue
+        indices = np.arange(start, stop)
+        tangent = points[np.minimum(indices + 2, stop - 1)] - points[np.maximum(indices - 2, start)]
+        length = np.hypot(tangent[:, 0], tangent[:, 1])
+        gradient = magnitude[indices]
+        along_normal = np.abs(gx[indices] * tangent[:, 0] + gy[indices] * tangent[:, 1])
+        aligned = ((gradient > 0.5 * res) & (length > 1e-6)
+                   & (along_normal <= 0.5 * length * gradient))
+        if float(aligned.mean()) >= 0.80:
+            adjacent = np.r_[False, aligned[:-1]] & np.r_[aligned[1:], False]
+            marked[indices] = aligned | adjacent
+    return marked
+
+
+def observed_wall_fragment(cluster, field):
+    pts = cluster['points']
+    if len(pts) < 9 or np.linalg.norm(cluster['hi'] - cluster['lo']) < 0.85:
+        return False
+    centered = pts - cluster['centre']
+    _, basis = np.linalg.eigh(centered.T @ centered)
+    normal, tangent = basis.T
+    if np.ptp(centered @ tangent) < 0.85 or np.ptp(centered @ normal) > 0.075:
+        return False
+    x, y = pts.T
+    if float(field.clearance(x, y).max()) > 0.55:
+        return False
+    res = field.resolution
+    gx = field.clearance(x + res, y) - field.clearance(x - res, y)
+    gy = field.clearance(x, y + res) - field.clearance(x, y - res)
+    magnitude = np.hypot(gx, gy)
+    aligned = ((magnitude > 0.5 * res) & (np.abs(gx * normal[0] + gy * normal[1]) >= 0.87 * magnitude))
+    return float(aligned.mean()) >= 0.80
+
+
 class Track:
     _next_id = 1
 

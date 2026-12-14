@@ -39,11 +39,15 @@ def inside_field(field, cap):
     return rl.edt_m(~field.free, field.resolution, max(2.0 * float(cap), 0.4))
 
 
-def boundary_distance(field, inside, x, y):
+def signed_boundary_distance(field, inside, x, y):
     h = field.shape[0]
     px, py = rl.world_to_pixel(np.asarray(x), np.asarray(y), h,
                                field.resolution, field.origin)
-    return np.abs(field.clearance(x, y) - rl.sample_field(inside, px, py))
+    return field.clearance(x, y) - rl.sample_field(inside, px, py)
+
+
+def boundary_distance(field, inside, x, y):
+    return np.abs(signed_boundary_distance(field, inside, x, y))
 
 
 def match_cost(field, inside, pts, cap, trim=0.8):
@@ -79,6 +83,39 @@ def pose_cost(field, inside, pose, r, a, lidar, cap, trim=0.8):
     return match_cost(field, inside, points_at(pose, r, a, lidar), cap, trim)
 
 
+def supported_pose_cost(field, inside, pose, ranges, angles, lidar, limit):
+    pts = points_at(pose, ranges, angles, lidar)
+    x, y = pts.T
+    res = field.resolution
+    px, py = rl.world_to_pixel(x, y, field.shape[0], res, field.origin)
+    in_map = ((px >= 1) & (px < field.shape[1] - 1)
+              & (py >= 1) & (py < field.shape[0] - 1))
+    error = boundary_distance(field, inside, x, y)
+    keep = in_map & (error <= min(0.6 * limit, 2.0 * res))
+    minimum = max(36, (len(pts) + 1) // 2)
+    if int(keep.sum()) < minimum:
+        return None
+
+    x, y = x[keep], y[keep]
+    gx = (signed_boundary_distance(field, inside, x + res, y)
+          - signed_boundary_distance(field, inside, x - res, y))
+    gy = (signed_boundary_distance(field, inside, x, y + res)
+          - signed_boundary_distance(field, inside, x, y - res))
+    length = np.hypot(gx, gy)
+    normal_ok = length > res * 0.5
+    count = int(normal_ok.sum())
+    if count < minimum:
+        return None
+
+    nx, ny = gx[normal_ok] / length[normal_ok], gy[normal_ok] / length[normal_ok]
+    dx, dy = x[normal_ok] - pose[0], y[normal_ok] - pose[1]
+    jacobian = np.column_stack((nx, ny, (dx * ny - dy * nx) / 3.0))
+    spectrum = np.linalg.eigvalsh(jacobian.T @ jacobian)
+    if spectrum[0] < 0.02 * spectrum.sum():
+        return None
+    return float(error[keep][normal_ok].mean()), count
+
+
 def candidate_poses(path_xy, path_heading, cfg):
     ds = float(np.mean(np.hypot(np.diff(path_xy[:, 0]), np.diff(path_xy[:, 1]))))
     stride = max(1, int(round(float(cfg['step_m']) / max(ds, 1e-6))))
@@ -95,7 +132,8 @@ def candidate_poses(path_xy, path_heading, cfg):
     return out
 
 
-def refine(field, inside, pose, r, a, lidar, cfg):
+def refine(field, inside, pose, r, a, lidar, cfg, *, max_shift=float('inf'),
+           max_turn=float('inf')):
     best = (pose_cost(field, inside, pose, r, a, lidar, cfg['cap_m'], cfg['trim']), pose)
     lat = float(cfg['refine_lat_m'])
     yaw = float(cfg['refine_yaw_rad'])
@@ -108,6 +146,9 @@ def refine(field, inside, pose, r, a, lidar, cfg):
                     if dx == 0.0 and dy == 0.0 and da == 0.0:
                         continue
                     cand = (base[0] + dx, base[1] + dy, rl.wrap(base[2] + da))
+                    if (math.hypot(cand[0] - pose[0], cand[1] - pose[1]) > max_shift
+                            or abs(rl.wrap(cand[2] - pose[2])) > max_turn):
+                        continue
                     c = pose_cost(field, inside, cand, r, a, lidar, cfg['cap_m'], cfg['trim'])
                     if c < best[0]:
                         best = (c, cand)
