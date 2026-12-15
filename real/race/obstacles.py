@@ -214,6 +214,7 @@ class Track:
         self.free_hits = 0
         self.fast_hits = 0
         self.motion_hint = False
+        self.rest_xy = self.origin.copy()
 
     def predict(self, dt, cfg):
         F = np.array([[1.0, 0.0, dt, 0.0],
@@ -252,6 +253,10 @@ class Track:
                                              self.x[1] - self.origin[1]))
         moving = (self.speed >= float(cfg.get('dynamic_speed', 0.1))
                   and self.displacement > float(cfg.get('static_disp_max_m', 0.30)))
+        rest_m = cfg.get('rest_disp_m')
+        if rest_m is not None:
+            moving = moving and float(math.hypot(self.x[0] - self.rest_xy[0],
+                                                 self.x[1] - self.rest_xy[1])) > float(rest_m)
         self.fast_hits = self.fast_hits+1 if self.speed>=float(cfg.get('dynamic_speed',.1)) else 0
         # A confirmed crossing can hit the car before travelling the 0.30 m
         # classification threshold. Keep its static occupancy, but also include
@@ -260,11 +265,13 @@ class Track:
                                 and self.fast_hits>=2)
         if moving:
             self.slow_since = None
+            self.rest_xy = np.array([self.x[0], self.x[1]])
             if self.hits >= int(cfg.get('dynamic_hits', 4)):
                 self.static = False
         else:
             if self.slow_since is None:
                 self.slow_since = t
+                self.rest_xy = np.array([self.x[0], self.x[1]])
             if t - self.slow_since >= float(cfg.get('static_hold_s', 0.6)):
                 self.static = True
         big = max(self.size[0], self.size[1])

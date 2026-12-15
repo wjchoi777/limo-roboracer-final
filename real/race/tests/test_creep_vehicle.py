@@ -166,7 +166,7 @@ class ConfigValues(unittest.TestCase):
         for name, cfg in (('PRO', CFG), ('LIMO1', CFG1)):
             bc = cfg['race']['obs2']['blocked_creep']
             self.assertEqual(bc['vehicle_skip'], 1, name)
-            self.assertEqual(bc['vehicle_moved_s'], 5.0, name)
+            self.assertEqual(bc['vehicle_moved_s'], 3.0 if name == 'PRO' else 5.0, name)
             self.assertEqual(bc['vehicle_range_m'], 2.0, name)
             self.assertEqual(bc['vehicle_size_m'], 0.20, name)
             self.assertEqual(bc['vehicle_moved_disp_m'], 0.30, name)

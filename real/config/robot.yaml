@@ -268,6 +268,7 @@ race:
       dynamic_hits: 4
       static_disp_max_m: 0.3
       static_hold_s: 0.6
+      rest_disp_m: 0.15
       meas_sigma: 0.06
       accel_sigma: 0.8
       init_pos_var: 0.02
@@ -327,7 +328,7 @@ race:
       max_s: 10.0
       progress_m: 0.15
       vehicle_skip: 1
-      vehicle_moved_s: 5.0
+      vehicle_moved_s: 3.0
       vehicle_range_m: 2.0
       vehicle_size_m: 0.20
       vehicle_moved_disp_m: 0.30
