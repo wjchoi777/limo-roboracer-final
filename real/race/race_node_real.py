@@ -1021,6 +1021,7 @@ class RaceNodeReal(Node):
         self.dyn_steer = bool(o2.get('dynamic', {}).get('steer_around', True))
         self.dyn_same_cos = float(o2.get('dynamic', {}).get('same_dir_cos', 0.6))
         self.wall_base = float(o2.get('wall_base_m', 0.12))
+        self.guard_budget_s = float(o2.get('final_guard_budget_s', 0.012))
         self.wall_cap = float(o2.get('wall_cap_m', 0.60))
         self.yaw_sigma_floor = float(o2.get('yaw_sigma_floor_rad', 0.0175))
         self.yaw_sigma_max = float(o2.get('yaw_sigma_max_rad', 0.0698))
@@ -2905,7 +2906,7 @@ class RaceNodeReal(Node):
             mapped_near = snap.mapped_pts[distance <= reach]
         if v_cmd > 1e-6 and snap is not None and (rejoining or self.bcreep_active
                 or snap.dynamic_obstacles or len(mapped_near)):
-            deadline=time.monotonic()+.012
+            deadline=time.monotonic()+getattr(self,'guard_budget_s',.012)
             horizon=self.dynguard.horizon_s
             accel=float(self.cfg['limits']['a_long_max'])
             def actual_rollout(initial_speed, acceleration_limited):
