@@ -331,6 +331,17 @@ race:
       max_s: 10.0
       progress_m: 0.15
       retry_after_s: 5.0
+      reverse_enable: 1
+      reverse_after_s: 2.0
+      reverse_speed_mps: 0.15
+      reverse_dist_m: 0.5
+      reverse_timeout_s: 5.0
+      reverse_front_m: 0.45
+      reverse_track_m: 1.5
+      reverse_obs_clear_m: 0.08
+      reverse_wall_floor_m: 0.05
+      reverse_max: 2
+      reverse_window_s: 30.0
       vehicle_skip: 1
       vehicle_moved_s: 3.0
       vehicle_range_m: 2.0

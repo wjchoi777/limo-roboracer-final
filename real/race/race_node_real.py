@@ -483,6 +483,40 @@ def forward_scan_clear(pose, pts, half_width, front_m, reach=3.0):
     return float(max(0.0, x[ahead].min() - front_m))
 
 
+REVERSE_REASONS = frozenset({'blocked', 'no_plan', 'creep_scan_blocked', 'creep_given_up',
+                             'creep_no_scan', 'blocked_creep_actual_blocked',
+                             'blocked_creep_guard_timeout'})
+
+
+def reverse_path(pose, dist, n=8):
+    c, sn = math.cos(pose[2]), math.sin(pose[2])
+    return [(0.0, pose[0] - c * s, pose[1] - sn * s, pose[2])
+            for s in np.linspace(0.0, max(float(dist), 0.0), n)]
+
+
+def rear_is_clear(checker, pose, dist, pts, objects, track_m, obs_need, wall_floor):
+    """Straight back over dist: map, visible scan and every tracked object behind."""
+    c, sn = math.cos(pose[2]), math.sin(pose[2])
+    for ox, oy in objects or ():
+        dx, dy = float(ox) - pose[0], float(oy) - pose[1]
+        if dx * c + dy * sn < 0.0 and math.hypot(dx, dy) <= float(track_m):
+            return False, 'object_behind'
+    path = reverse_path(pose, dist)
+    _, wall_now = trajectory_clearances(checker, path[:1], np.zeros((0, 2)))
+    pts = np.zeros((0, 2)) if pts is None or not len(pts) else np.asarray(pts, dtype=float)
+    oc, wc = trajectory_clearances(checker, path, pts)
+    if wc < min(float(wall_floor), wall_now - 0.01):
+        return False, 'wall_behind'
+    if len(pts) and oc < float(obs_need):
+        rel = pts - np.asarray(pose[:2], dtype=float)
+        behind = (rel[:, 0] * c + rel[:, 1] * sn) < 0.5 * checker.length
+        if behind.any():
+            ob_b, _ = trajectory_clearances(checker, path, pts[behind])
+            if ob_b < float(obs_need):
+                return False, 'scan_behind'
+    return True, 'clear'
+
+
 def plan_age_of(snap, now):
     if snap is None or snap.scan_t is None:
         return None
@@ -809,6 +843,23 @@ class RaceNodeReal(Node):
         self.bcreep_max_s = float(bc.get('max_s', 10.0))
         self.bcreep_progress_m = float(bc.get('progress_m', 0.15))
         self.bcreep_retry_s = float(bc.get('retry_after_s', float('inf')))
+        self.rev_enable = bool(int(bc.get('reverse_enable', 0)))
+        self.rev_after_s = float(bc.get('reverse_after_s', 2.0))
+        self.rev_speed = float(bc.get('reverse_speed_mps', 0.15))
+        self.rev_dist = float(bc.get('reverse_dist_m', 0.5))
+        self.rev_timeout = float(bc.get('reverse_timeout_s', 5.0))
+        self.rev_front_m = float(bc.get('reverse_front_m', 0.45))
+        self.rev_track_m = float(bc.get('reverse_track_m', 1.5))
+        self.rev_obs_need = float(bc.get('reverse_obs_clear_m', 0.08))
+        self.rev_wall_floor = float(bc.get('reverse_wall_floor_m', 0.05))
+        self.rev_max = int(bc.get('reverse_max', 2))
+        self.rev_window_s = float(bc.get('reverse_window_s', 30.0))
+        self.rev_since = None
+        self.rev_t0 = None
+        self.rev_from = None
+        self.rev_times = []
+        self.rev_events = 0
+        self.rev_refused = {}
         self.bcreep_vehicle_skip = bool(int(bc.get('vehicle_skip', 1)))
         self.bcreep_vehicle_moved_s = float(bc.get('vehicle_moved_s', 5.0))
         self.bcreep_vehicle_range = float(bc.get('vehicle_range_m', 2.0))
@@ -2908,6 +2959,8 @@ class RaceNodeReal(Node):
                     self.log('holding: final command trajectory %s (%s)'
                              % ('timed out' if timed_out else 'is unsafe', prefix))
 
+        v_cmd, kappa, stop_reasons = self.reverse_tick(now, pose, snap, v_cmd, kappa, stop_reasons)
+        self.stop_reasons = stop_reasons
         v_cmd = self.publish_cmd(float(v_cmd), float(kappa))
         if abs(v_cmd) < 1e-6:
             self.kappa_prev = 0.
@@ -3058,6 +3111,70 @@ class RaceNodeReal(Node):
                          % (self.body_wall_clr, blocked_s, self.wall_creep_speed))
             return creep
         return best
+
+    def reverse_objects(self, snap):
+        if snap is None:
+            return ()
+        out = [(v[0], v[1]) for v in getattr(snap, 'vehicles', ()) or ()]
+        out += [(d[0], d[1]) for d in getattr(snap, 'dynamic_obstacles', ()) or ()]
+        return out
+
+    def reverse_tick(self, now, pose, snap, v_cmd, kappa, stop_reasons):
+        """Last resort: a car wedged nose-first backs straight out a short way."""
+        if not getattr(self, 'rev_enable', False):
+            return v_cmd, kappa, stop_reasons
+        if self.estop or self.halted or self.finished or not self.started or pose is None:
+            self.rev_since = self.rev_t0 = self.rev_from = None
+            return v_cmd, kappa, stop_reasons
+        pts = None if snap is None else snap.scan_pts
+        if self.rev_t0 is not None:
+            moved = math.hypot(pose[0] - self.rev_from[0], pose[1] - self.rev_from[1])
+            other = set(stop_reasons) - REVERSE_REASONS
+            if other:
+                self.log('후진 중단(%s): %.2f m 물러남' % (','.join(sorted(other)), moved))
+                self.rev_since = self.rev_t0 = self.rev_from = None
+                return 0.0, 0.0, stop_reasons + ['reverse_aborted']
+            left = self.rev_dist - moved
+            if left <= 0.0 or now - self.rev_t0 > self.rev_timeout:
+                self.log('후진 종료: %.2f m, %.1f s' % (moved, now - self.rev_t0))
+                self.rev_since = self.rev_t0 = self.rev_from = None
+                return 0.0, 0.0, stop_reasons + ['reverse_done']
+            ok, why = rear_is_clear(self.checker, pose, left, pts, self.reverse_objects(snap),
+                                    self.rev_track_m, self.rev_obs_need, self.rev_wall_floor)
+            if not ok:
+                self.log('후진 중단(%s): %.2f m 물러남' % (why, moved))
+                self.rev_refused[why] = self.rev_refused.get(why, 0) + 1
+                self.rev_since = self.rev_t0 = self.rev_from = None
+                return 0.0, 0.0, stop_reasons + ['reverse_' + why]
+            return -self.rev_speed, 0.0, ['reversing']
+        reasons = set(stop_reasons)
+        front = forward_scan_clear(pose, pts, self.body_half + 0.05, 0.5 * self.body_len)
+        wedged = ('blocked' in reasons and reasons <= REVERSE_REASONS
+                  and abs(float(getattr(self, 'v_meas', 0.0))) < 0.05
+                  and front is not None and front < self.rev_front_m)
+        if not wedged:
+            self.rev_since = None
+            return v_cmd, kappa, stop_reasons
+        if self.rev_since is None:
+            self.rev_since = now
+        if now - self.rev_since < self.rev_after_s:
+            return v_cmd, kappa, stop_reasons
+        self.rev_times = [t for t in self.rev_times if now - t < self.rev_window_s]
+        if len(self.rev_times) >= self.rev_max:
+            self.rev_refused['budget'] = self.rev_refused.get('budget', 0) + 1
+            return v_cmd, kappa, stop_reasons + ['reverse_budget']
+        ok, why = rear_is_clear(self.checker, pose, self.rev_dist, pts, self.reverse_objects(snap),
+                                self.rev_track_m, self.rev_obs_need, self.rev_wall_floor)
+        if not ok:
+            self.rev_refused[why] = self.rev_refused.get(why, 0) + 1
+            return v_cmd, kappa, stop_reasons + ['reverse_' + why]
+        self.rev_t0 = now
+        self.rev_from = (float(pose[0]), float(pose[1]))
+        self.rev_times.append(now)
+        self.rev_events += 1
+        self.log('앞이 %.2f m 로 막혀 %.1f s 정지: %.2f m 후진 시작 (%d회째)'
+                 % (front, now - self.rev_since, self.rev_dist, self.rev_events))
+        return -self.rev_speed, 0.0, ['reversing']
 
     def blocked_creep_tick(self, now, pose, snap, v_cmd, stop_reasons):
         """Only a plan that found nothing may be overridden, and only forward."""
@@ -3777,6 +3894,10 @@ def summarize(session, args, node):
             'min_scan_clear': (None if not math.isfinite(getattr(node, 'bcreep_min_scan_clear',
                                                                  float('inf')))
                                else round(float(node.bcreep_min_scan_clear), 4)),
+        },
+        'reverse': {
+            'events': getattr(node, 'rev_events', 0),
+            'refused': dict(getattr(node, 'rev_refused', {})),
         },
         'rejoin': {
             'state': getattr(node, 'rejoin_state', 'off'),
