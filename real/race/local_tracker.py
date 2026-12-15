@@ -35,6 +35,12 @@ def inverse(a):
     return (-c * a[0] - s * a[1], s * a[0] - c * a[1], wrap(-a[2]))
 
 
+def fit_cost(dist, cap, keep=0.7):
+    d = np.sort(np.minimum(np.asarray(dist, dtype=float), cap))
+    n = max(1, int(len(d) * keep))
+    return float(np.mean(d[:n]))
+
+
 def scan_points(laser, ranges, angle_min, angle_inc, range_min, range_max):
     r = np.asarray(ranges, dtype=np.float64)
     ang = angle_min + np.arange(len(r)) * angle_inc
@@ -47,8 +53,13 @@ class LocalTracker:
     """map->odom kept by small scan-match corrections around odometry."""
 
     def __init__(self, field, align_cfg, lidar=(0.0, 0.0, 0.0), gain=0.5,
-                 sxy0=0.02, syaw0=0.01, sxy_per_m=0.05, syaw_per_m=0.03):
+                 sxy0=0.02, syaw0=0.01, sxy_per_m=0.05, syaw_per_m=0.03,
+                 confirm_m=0.05, reseed_jump_m=0.5):
         self.aligner = ob.ScanAligner(field, align_cfg)
+        self.confirm_m = float(confirm_m)
+        self.reseed_jump_m = float(reseed_jump_m)
+        self.last_cost = None
+        self.refused_seeds = 0
         self.lidar = tuple(float(v) for v in lidar)
         self.gain = float(gain)
         self.sxy0, self.syaw0 = float(sxy0), float(syaw0)
@@ -64,6 +75,27 @@ class LocalTracker:
         self.T_mo = compose(tuple(map_pose), inverse(tuple(odom_pose)))
         self.last_odom = tuple(odom_pose)
         self.blind_m = 0.0
+
+    def match_cost(self, base, ranges, angle_min, angle_inc, range_min, range_max):
+        laser = compose(base, self.lidar)
+        pts = scan_points(laser, ranges, angle_min, angle_inc, range_min, range_max)
+        if len(pts) < self.aligner.min_points:
+            return None
+        b = self.aligner._boundary_abs(pts[:, 0], pts[:, 1])
+        return fit_cost(b, self.aligner.wall_band)
+
+    def offer_seed(self, map_pose, odom_pose, driving=False):
+        """Take a seed, except one far from the current pose while the car is racing."""
+        if self.T_mo is None:
+            self.seed(map_pose, odom_pose)
+            return True, 'first seed'
+        cur = compose(self.T_mo, tuple(odom_pose))
+        jump = math.hypot(map_pose[0] - cur[0], map_pose[1] - cur[1])
+        if driving and jump > self.reseed_jump_m:
+            self.refused_seeds += 1
+            return False, 'seed %.2f m away refused while racing' % jump
+        self.seed(map_pose, odom_pose)
+        return True, 'seed %.2f m away taken' % jump
 
     def pose(self, odom_pose):
         return None if self.T_mo is None else compose(self.T_mo, tuple(odom_pose))
@@ -97,10 +129,29 @@ class LocalTracker:
             self.T_mo = compose(base, inverse(odom_pose))
             self.blind_m = 0.0
             self.applied += 1
+        b = self.aligner._boundary_abs(pts[:, 0], pts[:, 1]) if len(pts) else np.zeros(0)
+        if applied:
+            c_, s_ = math.cos(gr), math.sin(gr)
+            rx = laser[0] + c_ * (pts[:, 0] - laser[0]) - s_ * (pts[:, 1] - laser[1]) + gx
+            ry = laser[1] + s_ * (pts[:, 0] - laser[0]) + c_ * (pts[:, 1] - laser[1]) + gy
+            b = self.aligner._boundary_abs(rx, ry) if len(pts) else b
+        self.last_cost = (fit_cost(b, self.aligner.wall_band)
+                          if len(b) >= self.aligner.min_points else None)
+        if self.last_cost is not None and self.last_cost <= self.confirm_m:
+            self.blind_m = 0.0
         cxy, cyaw = self.covariance()
         self.last = {'dx': dx, 'dy': dy, 'dyaw': dyaw, 'quality': q, 'applied': applied,
-                     'points': int(self.aligner.last.get('points', 0))}
+                     'points': int(self.aligner.last.get('points', 0)), 'cost': self.last_cost}
         return {'pose': base, 'cov_xy': cxy, 'cov_yaw': cyaw, 'quality': q, 'applied': applied}
+
+
+def race_driving(state_text):
+    kv = dict(part.split('=', 1) for part in str(state_text).split() if '=' in part)
+    try:
+        return (int(kv.get('started', 0)) == 1 and int(kv.get('estop', 0)) == 0
+                and int(kv.get('halted', 0)) == 0)
+    except ValueError:
+        return False
 
 
 def load_field(map_yaml, cfg, start_xy=None):
@@ -134,6 +185,7 @@ def main(argv=None):
                            QoSReliabilityPolicy, qos_profile_sensor_data)
     from geometry_msgs.msg import PoseWithCovarianceStamped, TransformStamped
     from sensor_msgs.msg import LaserScan
+    from std_msgs.msg import String
     from tf2_ros import Buffer, TransformListener, TransformBroadcaster
     from tf2_ros import LookupException, ConnectivityException, ExtrapolationException
 
@@ -159,7 +211,7 @@ def main(argv=None):
     TransformListener(buf, node)
     bc = TransformBroadcaster(node)
     pub = node.create_publisher(PoseWithCovarianceStamped, '/amcl_pose', latched)
-    st = {'tracker': None, 'pending': None, 'lidar': None, 'scan_frame': None}
+    st = {'tracker': None, 'pending': None, 'lidar': None, 'scan_frame': None, 'driving': False}
 
     def yaw_of(q):
         return math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
@@ -182,7 +234,9 @@ def main(argv=None):
         lid = lookup('base_link', frame, rclpy.time.Time())
         if lid is None:
             return False
-        st['tracker'] = LocalTracker(field, align, lidar=lid, gain=float(lt.get('gain', 0.5)))
+        st['tracker'] = LocalTracker(field, align, lidar=lid, gain=float(lt.get('gain', 0.5)),
+                                     confirm_m=float(lt.get('confirm_m', 0.05)),
+                                     reseed_jump_m=float(lt.get('reseed_jump_m', 0.5)))
         if args.initial_pose and st['pending'] is None:
             st['pending'] = tuple(float(v) for v in args.initial_pose.split(','))
         return True
@@ -205,6 +259,9 @@ def main(argv=None):
         st['pending'] = (float(p.position.x), float(p.position.y), yaw_of(p.orientation))
         node.get_logger().info('initial pose %.3f %.3f %.3f' % st['pending'])
 
+    def on_state(msg):
+        st['driving'] = race_driving(msg.data)
+
     def on_scan(msg):
         if not ensure_tracker(msg.header.frame_id.lstrip('/')):
             return
@@ -213,7 +270,8 @@ def main(argv=None):
         if odom is None:
             return
         if st['pending'] is not None:
-            tk.seed(st['pending'], odom)
+            ok, why = tk.offer_seed(st['pending'], odom, driving=st['driving'])
+            node.get_logger().info(why)
             st['pending'] = None
         out = tk.update(odom, msg.ranges, msg.angle_min, msg.angle_increment,
                         msg.range_min, msg.range_max)
@@ -236,6 +294,7 @@ def main(argv=None):
 
     node.create_subscription(LaserScan, scan_topic, on_scan, qos_profile_sensor_data)
     node.create_subscription(PoseWithCovarianceStamped, '/initialpose', on_initial, 10)
+    node.create_subscription(String, '/race/state', on_state, 10)
     node.create_timer(1.0 / max(args.rate, 1.0), on_timer)
     try:
         rclpy.spin(node)
@@ -244,7 +303,8 @@ def main(argv=None):
     finally:
         tk = st['tracker']
         if tk is not None:
-            print('local_tracker: %d updates, %d applied' % (tk.updates, tk.applied), flush=True)
+            print('local_tracker: %d updates, %d applied, %d seeds refused'
+                  % (tk.updates, tk.applied, tk.refused_seeds), flush=True)
         node.destroy_node()
         rclpy.try_shutdown()
 

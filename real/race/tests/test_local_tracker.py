@@ -129,5 +129,54 @@ class NarrowRing(unittest.TestCase):
         self.assertGreater(c1[1], c0[1])
 
 
+class StaysTrustedAndRefusesWildSeeds(unittest.TestCase):
+    def test_perfect_odometry_keeps_the_covariance_small_for_a_whole_lap(self):
+        errs, tk = drive(True, 150, init_err=(0.0, 0.0, 0.0), scale=1.0, yaw_drift=0.0)
+        cxy, cyaw = tk.covariance()
+        self.assertLess(cyaw, 0.2)
+        self.assertLess(cxy, 0.05)
+        self.assertLess(tk.blind_m, 1.0)
+
+    def scan_at(self, pose, seed=3):
+        rng = np.random.default_rng(seed)
+        r = raycast(lt.compose(pose, LIDAR)) + rng.normal(0, 0.01, NB)
+        return r
+
+    def tracker_at(self, i):
+        align, _ = lt.tracker_cfg(CFG)
+        align['cpp'] = 0
+        tk = lt.LocalTracker(FIELD, align, lidar=LIDAR, gain=0.5)
+        truth = (CL[i, 0], CL[i, 1], HD[i])
+        tk.seed(truth, (0., 0., 0.))
+        return tk, truth
+
+    def test_a_far_seed_is_refused_while_racing(self):
+        tk, truth = self.tracker_at(0)
+        j = len(CL) // 2
+        ok, why = tk.offer_seed((CL[j, 0], CL[j, 1], HD[j]), (0., 0., 0.), driving=True)
+        self.assertFalse(ok, why)
+        np.testing.assert_allclose(tk.pose((0., 0., 0.)), truth, atol=1e-9)
+        self.assertEqual(tk.refused_seeds, 1)
+
+    def test_a_near_seed_is_taken_while_racing(self):
+        tk, truth = self.tracker_at(0)
+        ok, _ = tk.offer_seed((truth[0] + 0.2, truth[1], truth[2]), (0., 0., 0.), driving=True)
+        self.assertTrue(ok)
+
+    def test_a_car_carried_elsewhere_takes_the_click_when_stopped(self):
+        tk, truth = self.tracker_at(0)
+        j = len(CL) // 2
+        there = (CL[j, 0], CL[j, 1], HD[j])
+        ok, why = tk.offer_seed(there, (0., 0., 0.), driving=False)
+        self.assertTrue(ok, why)
+        np.testing.assert_allclose(tk.pose((0., 0., 0.)), there, atol=1e-9)
+
+    def test_race_state_parsing(self):
+        self.assertTrue(lt.race_driving('degraded=no state=run started=1 estop=0 halted=0 finished=0'))
+        self.assertFalse(lt.race_driving('state=estop started=1 estop=1 halted=0'))
+        self.assertFalse(lt.race_driving('state=wait started=0 estop=0 halted=0'))
+        self.assertFalse(lt.race_driving('garbage'))
+
+
 if __name__ == '__main__':
     unittest.main()
