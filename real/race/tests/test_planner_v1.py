@@ -545,3 +545,66 @@ class NodeBuildsTheFrenetPlanner(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class FarOffPathRejoin(unittest.TestCase):
+    def plan_far(self, lat, heading_err=0.0, **kw):
+        path, planner, checker = circle_planner(**kw)
+        pose = pose_at(path, 100, lat=lat, heading_err=heading_err)
+        out = planner.plan(100, 90, 5, np.zeros((0, 2)), np.zeros(800), 0.8, pose=pose, v=0.5)
+        return path, planner, checker, pose, out
+
+    def test_a_far_car_gets_a_return_curve_inside_the_steering_limit(self):
+        for lat in (0.4, 0.6, 0.7):
+            path, planner, _, _, (idxs, off, cap, info) = self.plan_far(lat)
+            self.assertAlmostEqual(float(off[5]), lat, delta=0.03)
+            self.assertAlmostEqual(float(off[-1]), 0.0, places=3)
+            xy = planner._offset_xy(idxs[4:], off[4:])
+            kap = planner._curvature(xy, planner._headings(xy, idxs[4:]))
+            self.assertLessEqual(float(np.abs(kap[1:]).max()), planner.kappa_max + 1e-9)
+            self.assertTrue(np.all(cap > 0.0))
+            self.assertEqual(planner.relax_stats.get('rejoin_plan_tried', 0) >= 1, True)
+
+    def test_the_controller_no_longer_saturates_on_a_level_return(self):
+        for lat in (0.6, 0.7):
+            path, planner, checker, pose, (idxs, off, cap, info) = self.plan_far(lat)
+            full = np.zeros(800)
+            full[idxs] = off
+            st = np.asarray(checker.rollout_fast(pose, 0.5, 0.0, full, horizon=8.0, start_idx=100))
+            d = np.hypot(np.diff(st[:, 1]), np.diff(st[:, 2]))
+            k = np.abs(np.diff(np.unwrap(st[:, 3])) / np.maximum(d, 1e-6))
+            self.assertLess(float(k.max()), planner.kappa_max)
+
+    def test_a_near_car_still_gets_the_global_path_untouched(self):
+        _, planner, _, _, (idxs, off, cap, info) = self.plan_far(0.2, heading_err=0.2)
+        self.assertEqual(float(np.abs(off).max()), 0.0)
+        self.assertEqual(info, [])
+
+    def test_switched_off_it_is_the_old_global_path(self):
+        _, planner, _, _, (idxs, off, cap, info) = self.plan_far(
+            0.6, return_trigger_m=float('inf'), return_heading_trigger_rad=float('inf'),
+            return_scales_extra=[])
+        self.assertEqual(float(np.abs(off).max()), 0.0)
+        self.assertEqual(planner.relax_stats.get('rejoin_plan_tried', 0), 0)
+
+    def test_no_feasible_return_falls_back_to_the_old_global_path_not_a_stop(self):
+        path, planner, checker = circle_planner()
+        planner._search = lambda *a, **k: None
+        pose = pose_at(path, 100, lat=0.6)
+        idxs, off, cap, info = planner.plan(100, 90, 5, np.zeros((0, 2)), np.zeros(800), 0.8,
+                                            pose=pose, v=0.5)
+        self.assertEqual(float(np.abs(off).max()), 0.0)
+        self.assertTrue(np.all(cap == 0.8))
+        self.assertEqual(info, [])
+        self.assertIsNone(planner.blocked_since)
+        self.assertGreaterEqual(planner.relax_stats.get('rejoin_plan_fallback', 0), 1)
+
+    def test_longer_returns_are_tried_only_after_the_old_lengths_fail(self):
+        path, p_old, _ = circle_planner(return_scales_extra=[])
+        _, p_new, _ = circle_planner()
+        prev = np.zeros(800)
+        prev[95:130] = 0.4
+        pose = pose_at(path, 100, lat=0.4)
+        a = p_old.plan(100, 90, 5, np.zeros((0, 2)), prev, 0.8, pose=pose, v=0.5)
+        b = p_new.plan(100, 90, 5, np.zeros((0, 2)), prev, 0.8, pose=pose, v=0.5)
+        np.testing.assert_allclose(a[1], b[1])

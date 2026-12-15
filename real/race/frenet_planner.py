@@ -56,6 +56,9 @@ class FrenetPlanner:
         self.d_step = float(c.get('d_step_m', 0.05))
         self.transition_min = float(c.get('transition_min_m', 0.6))
         self.return_m = float(c.get('return_m', 1.2))
+        self.return_trigger = float(c.get('return_trigger_m', float('inf')))
+        self.return_heading_trigger = float(c.get('return_heading_trigger_rad', float('inf')))
+        self.return_scales_extra = tuple(float(v) for v in c.get('return_scales_extra', ()))
         self.gate_join = float(c.get('gate_join_m', 0.6))
         self.kappa_phys = float(c.get('kappa_max', 2.0))
         self.kappa_frac = float(c.get('kappa_frac', 0.92))
@@ -645,11 +648,24 @@ class FrenetPlanner:
         prev_active = bool(np.any(np.abs(prev) > 0.02))
 
         gates = self._gates(idxs, k0, statics, dyn, obstacle_age, s_local, dynamic_tracks, speed_max)
+        rejoin_only = False
         if not gates and not prev_active:
-            self.blocked_since = None
-            self.last_side = 0.0
-            self.last_plan_ms = 1000.0 * (time.monotonic() - started)
-            return idxs, np.zeros(n_win), np.full(n_win, float(speed_max)), info
+            far = False
+            if pose is not None:
+                i0 = idxs[k0]
+                lat_now = float((pose[0] - self.path_xy[i0, 0]) * self.normals[i0, 0]
+                                + (pose[1] - self.path_xy[i0, 1]) * self.normals[i0, 1])
+                he_now = math.atan2(math.sin(pose[2] - self.heading[i0]),
+                                    math.cos(pose[2] - self.heading[i0]))
+                far = (abs(lat_now) >= self.return_trigger
+                       or abs(he_now) >= self.return_heading_trigger)
+            if not far:
+                self.blocked_since = None
+                self.last_side = 0.0
+                self.last_plan_ms = 1000.0 * (time.monotonic() - started)
+                return idxs, np.zeros(n_win), np.full(n_win, float(speed_max)), info
+            rejoin_only = True
+            self._count('rejoin_plan_tried')
 
         if pose is not None:
             i0 = idxs[k0]
@@ -730,6 +746,11 @@ class FrenetPlanner:
             if best is not None:
                 break
         self.last_plan_ms = 1000.0 * (time.monotonic() - started)
+        if best is None and rejoin_only:
+            self._count('rejoin_plan_fallback')
+            self.blocked_since = None
+            self.last_side = 0.0
+            return idxs, np.zeros(n_win), np.full(n_win, float(speed_max)), info
         if best is None:
             if self.blocked_since is None:
                 self.blocked_since = time.monotonic()
@@ -958,39 +979,40 @@ class FrenetPlanner:
                 k_end = n_win - 1
                 pad_k = max(1, int(math.ceil(self.hl / self.mean_ds)))
                 ok = False
-                for delay in (0, pad_k, 2 * pad_k, 4 * pad_k):
-                    for scale in (1.0, 1.5):
-                        if time.monotonic() >= deadline:
-                            return None
-                        k_start = k_from + delay
-                        want = int(round(scale * self.return_m / self.mean_ds))
-                        k_to = min(k_start + max(want, 2), k_end)
-                        if yield_k is not None:
-                            k_to = min(k_to, max(yield_k - 1, k_start + 1))
-                        if k_to <= k_start + 1 or k_start >= k_end:
-                            continue
-                        seg = self._segment(s_local, k_start, k_to, b['d'], 0.0 if delay else b['dd'],
-                                            0.0, k_end, 1.0)
-                        if seg is None:
-                            self._note('stage', stage, 'return segment none delay', delay, 'scale', scale)
-                            continue
-                        trial = prof.copy()
-                        trial[k_from:k_start] = b['d']
-                        trial[k_start:] = seg[k_start:]
-                        lo = max(k_from - 1, 0)
-                        xy = self._offset_xy(idxs[lo:], trial[lo:])
-                        kap = self._curvature(xy, self._headings(xy, idxs[lo:]))
-                        if np.abs(kap[1:]).max() > self.kappa_max:
-                            self._note('stage', stage, 'return kappa', float(np.abs(kap[1:]).max()), 'delay', delay, 'scale', scale)
-                            continue
-                        oc, wc = self._clearance(idxs, trial, check_pts, k_from, k_end)
-                        if oc >= need_obs and wc >= need_wall:
-                            prof = trial
-                            ok = True
-                            break
-                        self._note('stage', stage, 'return clear obs', oc, 'wall', wc, 'delay', delay, 'scale', scale)
-                    if ok:
+                scale_sets = [(1.0, 1.5)]
+                if self.return_scales_extra:
+                    scale_sets.append(self.return_scales_extra)
+                for delay, scale in [(dl, sc) for scales in scale_sets
+                                     for dl in (0, pad_k, 2 * pad_k, 4 * pad_k) for sc in scales]:
+                    if time.monotonic() >= deadline:
+                        return None
+                    k_start = k_from + delay
+                    want = int(round(scale * self.return_m / self.mean_ds))
+                    k_to = min(k_start + max(want, 2), k_end)
+                    if yield_k is not None:
+                        k_to = min(k_to, max(yield_k - 1, k_start + 1))
+                    if k_to <= k_start + 1 or k_start >= k_end:
+                        continue
+                    seg = self._segment(s_local, k_start, k_to, b['d'], 0.0 if delay else b['dd'],
+                                        0.0, k_end, 1.0)
+                    if seg is None:
+                        self._note('stage', stage, 'return segment none delay', delay, 'scale', scale)
+                        continue
+                    trial = prof.copy()
+                    trial[k_from:k_start] = b['d']
+                    trial[k_start:] = seg[k_start:]
+                    lo = max(k_from - 1, 0)
+                    xy = self._offset_xy(idxs[lo:], trial[lo:])
+                    kap = self._curvature(xy, self._headings(xy, idxs[lo:]))
+                    if np.abs(kap[1:]).max() > self.kappa_max:
+                        self._note('stage', stage, 'return kappa', float(np.abs(kap[1:]).max()), 'delay', delay, 'scale', scale)
+                        continue
+                    oc, wc = self._clearance(idxs, trial, check_pts, k_from, k_end)
+                    if oc >= need_obs and wc >= need_wall:
+                        prof = trial
+                        ok = True
                         break
+                    self._note('stage', stage, 'return clear obs', oc, 'wall', wc, 'delay', delay, 'scale', scale)
                 if not ok:
                     prof[k_from:] = b['d']
                     oc, wc = self._clearance(idxs, prof, check_pts, k_from, n_win - 1)
