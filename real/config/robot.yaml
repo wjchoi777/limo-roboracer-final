@@ -331,6 +331,7 @@ race:
       max_s: 10.0
       progress_m: 0.15
       retry_after_s: 5.0
+      diverge_m: 0.12
       reverse_enable: 1
       reverse_after_s: 2.0
       reverse_speed_mps: 0.15

@@ -181,5 +181,61 @@ class WedgedNoseFirst(unittest.TestCase):
         self.assertNotIn('reverse_enable', limo1['race']['obs2']['blocked_creep'])
 
 
+class CreepThatDrivesOffThePath(unittest.TestCase):
+    def creeper(self, **kw):
+        import test_blocked_creep as tbc
+        path = circle_path()
+        n = tbc.node(bcreep_diverge_m=0.12, path_xy=path['path_xy'],
+                     path_normals=path['path_normals'], nearest_idx=100, **kw)
+        return n, path, tbc
+
+    def at(self, path, lat):
+        x, y = path['path_xy'][100] + path['path_normals'][100] * lat
+        return (float(x), float(y), float(path['path_heading'][100]))
+
+    def test_it_stops_once_it_has_drifted_twelve_centimetres_further_off(self):
+        n, path, tbc = self.creeper()
+        tbc.tick(n, 100.0, pose=self.at(path, 0.37))
+        v, reasons = tbc.tick(n, 101.1, pose=self.at(path, 0.37))
+        self.assertAlmostEqual(v, 0.1)
+        v, reasons = tbc.tick(n, 102.0, pose=self.at(path, 0.45))
+        self.assertAlmostEqual(v, 0.1)
+        v, reasons = tbc.tick(n, 103.0, pose=self.at(path, 0.50))
+        self.assertEqual(v, 0.0)
+        self.assertIn('creep_diverging', reasons)
+        v, reasons = tbc.tick(n, 104.0, pose=self.at(path, 0.50))
+        self.assertIn('creep_diverging', reasons)
+
+    def test_a_creep_coming_back_towards_the_path_is_fine(self):
+        n, path, tbc = self.creeper()
+        tbc.tick(n, 100.0, pose=self.at(path, 0.40))
+        tbc.tick(n, 101.1, pose=self.at(path, 0.40))
+        v, reasons = tbc.tick(n, 103.0, pose=self.at(path, 0.20))
+        self.assertAlmostEqual(v, 0.1)
+        self.assertEqual(reasons, [])
+
+    def test_a_clear_plan_resets_it(self):
+        n, path, tbc = self.creeper()
+        tbc.tick(n, 100.0, pose=self.at(path, 0.37))
+        tbc.tick(n, 101.1, pose=self.at(path, 0.37))
+        tbc.tick(n, 103.0, pose=self.at(path, 0.55))
+        self.assertTrue(n.bcreep_diverged)
+        tbc.tick(n, 103.5, pose=self.at(path, 0.55), reasons=())
+        self.assertFalse(n.bcreep_diverged)
+
+    def test_a_diverged_creep_hands_over_to_the_reverse_even_with_room_ahead(self):
+        n, path = node()
+        p = pose_on(path, 100)
+        s = snap(wall_ahead(p, gap=0.9))
+        r = ('blocked', 'creep_diverging')
+        tick(n, 100.0, p, s, reasons=r)
+        v, _, reasons = tick(n, 102.1, p, s, reasons=r)
+        self.assertAlmostEqual(v, -0.15)
+        self.assertEqual(reasons, ['reversing'])
+
+    def test_pro_config(self):
+        self.assertEqual(BC['diverge_m'], 0.12)
+
+
 if __name__ == '__main__':
     unittest.main()
