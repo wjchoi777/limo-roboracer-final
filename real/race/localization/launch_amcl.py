@@ -256,19 +256,34 @@ def main():
     amcl_params += p('initial_pose.x', pose[0]) + p('initial_pose.y', pose[1])
     amcl_params += p('initial_pose.z', 0.0) + p('initial_pose.yaw', pose[2])
 
+    mode = str(lcfg.get('mode', 'amcl')).strip().lower()
+    print('localization mode: %s' % mode)
     procs = []
     try:
         procs.append(spawn(['ros2', 'run', 'nav2_map_server', 'map_server',
                             '--ros-args', '-r', '__node:=map_server',
                             '-p', 'yaml_filename:=%s' % map_yaml,
                             '-p', 'topic_name:=map', '-p', 'frame_id:=map'] + sim, log))
-        procs.append(spawn(['ros2', 'run', 'nav2_amcl', 'amcl',
-                            '--ros-args', '-r', '__node:=amcl'] + amcl_params + sim, log))
+        if mode == 'tracker':
+            tracker = [sys.executable, '-u', os.path.join(RACE, 'local_tracker.py'),
+                       '--map-yaml', map_yaml, '--config', session.cfg_path,
+                       '--initial-pose=%s' % ','.join('%.6f' % v for v in pose)]
+            path_npz = os.path.join(map_dir, 'global_path.npz')
+            if os.path.isfile(path_npz):
+                tracker += ['--path-npz', path_npz]
+            if session.sim:
+                tracker += ['--use-sim-time']
+            procs.append(spawn(tracker, log))
+            managed = "node_names:=['map_server']"
+        else:
+            procs.append(spawn(['ros2', 'run', 'nav2_amcl', 'amcl',
+                                '--ros-args', '-r', '__node:=amcl'] + amcl_params + sim, log))
+            managed = "node_names:=['map_server','amcl']"
         time.sleep(2.0)
         procs.append(spawn(['ros2', 'run', 'nav2_lifecycle_manager', 'lifecycle_manager',
                             '--ros-args', '-r', '__node:=lifecycle_manager_localization',
                             '-p', 'autostart:=true',
-                            '-p', "node_names:=['map_server','amcl']",
+                            '-p', managed,
                             '-p', 'bond_timeout:=0.0'] + sim, log))
 
         cov = [float(acfg.get('initial_cov_xx', 0.05)), float(acfg.get('initial_cov_yy', 0.05)),
@@ -290,7 +305,7 @@ def main():
         report = {
             'model': session.model, 'hostname': session.host, 'config': session.cfg_path,
             'date': time.strftime('%Y-%m-%dT%H:%M:%S'), 'sim': session.sim,
-            'loc': 'amcl', 'map_yaml': map_yaml, 'map_name': args.map_name,
+            'loc': mode, 'map_yaml': map_yaml, 'map_name': args.map_name,
             'initial_pose': pose, 'initial_pose_source': pose_src,
             'search': search,
             'scan_topic': scan_topic, 'params': {k: acfg[k] for k in sorted(acfg)},

@@ -403,6 +403,7 @@ race:
       speed_mps: 0.3
       min_interval_s: 1.0
       max_tries: 2
+    mode: amcl
     local_tracker:
       gain: 0.5
     reseed:
