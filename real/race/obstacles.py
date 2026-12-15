@@ -254,10 +254,12 @@ class Track:
         moving = (self.speed >= float(cfg.get('dynamic_speed', 0.1))
                   and self.displacement > float(cfg.get('static_disp_max_m', 0.30)))
         rest_m = cfg.get('rest_disp_m')
-        if rest_m is not None:
-            moving = moving and float(math.hypot(self.x[0] - self.rest_xy[0],
-                                                 self.x[1] - self.rest_xy[1])) > float(rest_m)
-        self.fast_hits = self.fast_hits+1 if self.speed>=float(cfg.get('dynamic_speed',.1)) else 0
+        away = (rest_m is None or self.slow_since is None
+                or float(math.hypot(self.x[0] - self.rest_xy[0],
+                                    self.x[1] - self.rest_xy[1])) > float(rest_m))
+        moving = moving and away
+        self.fast_hits = (self.fast_hits + 1
+                          if self.speed >= float(cfg.get('dynamic_speed', .1)) and away else 0)
         # A confirmed crossing can hit the car before travelling the 0.30 m
         # classification threshold. Keep its static occupancy, but also include
         # sustained velocity in the safety prediction during classification.
@@ -265,7 +267,6 @@ class Track:
                                 and self.fast_hits>=2)
         if moving:
             self.slow_since = None
-            self.rest_xy = np.array([self.x[0], self.x[1]])
             if self.hits >= int(cfg.get('dynamic_hits', 4)):
                 self.static = False
         else:
