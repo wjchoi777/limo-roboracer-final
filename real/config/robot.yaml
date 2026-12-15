@@ -35,6 +35,10 @@ diag:
 limo_status:
   ackermann_motion_mode: 1
   command_control_mode: 1
+  rc_auto_resume: 1
+  rc_resume_delay_s: 1.0
+  rc_resume_still_mps: 0.05
+  rc_status_max_age_s: 0.5
   motion_mode_names:
     0: four_wheel_diff
     1: ackermann

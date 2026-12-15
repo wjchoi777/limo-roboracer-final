@@ -600,6 +600,10 @@ def rejoin_why_add(node, key):
     why[key] = why.get(key, 0) + 1
 
 
+def rc_auto_resume_enabled(cfg):
+    return bool(int(cfg.get('limo_status', {}).get('rc_auto_resume', 0)))
+
+
 def vehicle_status_issues(status, received_t, now, cfg, manual_mode=False):
     check=cfg.get('race',{}).get('selfcheck',{})
     if status is None:
@@ -1067,6 +1071,8 @@ class RaceNodeReal(Node):
         self.estop = False
         self.started = False
         self.rc_estop_events = 0
+        self.rc_resume_armed = False
+        self.rc_release_t = None
         self.restart_fix = 'passed'
         self.restart_fix_t = 0.0
         self.restart_fix_ok = 0
@@ -1222,8 +1228,14 @@ class RaceNodeReal(Node):
             self.restart_fix = 'pending'
             self.treset_requested = True
             self.treset_events = 0
-        self.log('estop %s from %s; clear 로 해제한 뒤 go 를 다시 친다'
-                 % ('ENGAGED' if want else 'released', source))
+        if source not in ('리모컨', '리모컨 해제'):
+            self.rc_resume_armed = False
+        if getattr(self, 'rc_resume_armed', False):
+            self.log('estop %s from %s; 리모컨을 끄면 재정합 뒤 스스로 다시 출발한다'
+                     % ('ENGAGED' if want else 'released', source))
+        else:
+            self.log('estop %s from %s; clear 로 해제한 뒤 go 를 다시 친다'
+                     % ('ENGAGED' if want else 'released', source))
 
     def on_estop(self, msg):
         self.set_estop(msg.data, '/race/estop')
@@ -1232,10 +1244,53 @@ class RaceNodeReal(Node):
         if 'remote_control_on' not in quality or self.estop:
             return False
         self.rc_estop_events += 1
+        self.rc_resume_armed = rc_auto_resume_enabled(self.cfg)
+        self.rc_release_t = None
         self.set_estop(True, source='리모컨')
-        self.log('리모컨 비상정지 %d회: control_mode=%s. 리모컨을 끄고 clear 다음 go'
-                 % (self.rc_estop_events, getattr(self.status, 'control_mode', None)))
+        self.log('리모컨 비상정지 %d회: control_mode=%s. %s'
+                 % (self.rc_estop_events, getattr(self.status, 'control_mode', None),
+                    '리모컨을 끄면 스스로 다시 출발한다' if self.rc_resume_armed
+                    else '리모컨을 끄고 clear 다음 go'))
         return True
+
+    def rc_auto_resume(self, now):
+        if not getattr(self, 'rc_resume_armed', False):
+            return False
+        lc = self.cfg.get('limo_status', {})
+        if self.halted or self.finished or not self.initialized:
+            self.rc_resume_armed = False
+            return False
+        if self.started and not self.estop:
+            self.rc_resume_armed = False
+            return True
+        st_t = getattr(self, 'last_status_t', None)
+        fresh = st_t is not None and now - st_t <= float(lc.get('rc_status_max_age_s', 0.5))
+        remote_on = self.remote_blocked() is not None
+        if self.estop:
+            if remote_on or not fresh:
+                return False
+            self.rc_release_t = now
+            self.set_estop(False, source='리모컨 해제')
+            return False
+        if remote_on or not fresh:
+            if remote_on:
+                self.rc_release_t = None
+                self.set_estop(True, source='리모컨')
+            return False
+        if self.rc_release_t is None:
+            self.rc_release_t = now
+        if now - self.rc_release_t < float(lc.get('rc_resume_delay_s', 1.0)):
+            return False
+        v = getattr(self, 'v_meas', 0.0)
+        if not math.isfinite(v) or abs(v) > float(lc.get('rc_resume_still_mps', 0.05)):
+            self.rc_release_t = now
+            return False
+        if not self.restart_pose_fix():
+            return False
+        if self.request_go('리모컨 해제'):
+            self.rc_resume_armed = False
+            return True
+        return False
 
     def remote_blocked(self):
         if self.session.sim or self.manual_mode or self.status is None:
@@ -2502,7 +2557,8 @@ class RaceNodeReal(Node):
 
         if not self.started or self.estop:
             self.state = 'estop' if self.estop else 'wait'
-            if not self.estop and self.initialized and not self.halted:
+            self.rc_auto_resume(now)
+            if not self.estop and self.initialized and not self.halted and not self.started:
                 self.restart_pose_fix()
             self.halt()
             self.record(pose, age, 0.0, 0.0, 0.0, 0.0)

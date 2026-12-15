@@ -44,6 +44,7 @@ class Fake:
     request_go = rn.RaceNodeReal.request_go
     set_estop = rn.RaceNodeReal.set_estop
     handle_keys = rn.RaceNodeReal.handle_keys
+    rc_auto_resume = rn.RaceNodeReal.rc_auto_resume
 
     def __init__(self, fix=((1., 2., 0.1), 'refine', 0.05), control_mode=1,
                  initialized=True, sim=False, cfg=None):
@@ -71,6 +72,10 @@ class Fake:
         self.repose_why = ''
         self._search = None
         self.rc_estop_events = 0
+        self.rc_resume_armed = False
+        self.rc_release_t = None
+        self.last_status_t = 100.0
+        self.v_meas = 0.0
         self.kappa_prev = 0.0
         self.lat_i = 0.0
         self.last_ctl = None
@@ -344,3 +349,145 @@ class ExamDayRules(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class RemoteEstopAutoResume(unittest.TestCase):
+    def running(self, **kw):
+        n = Fake(**kw)
+        n.started = True
+        return n
+
+    def remote(self, n, mode, t):
+        n.status = status(control_mode=mode)
+        n.last_status_t = t
+
+    def test_both_configs_turn_it_on(self):
+        for name, cfg in CONFIGS.items():
+            self.assertTrue(rn.rc_auto_resume_enabled(cfg), name)
+
+    def test_remote_off_restarts_by_itself_after_the_delay(self):
+        n = self.running()
+        self.remote(n, 3, 100.0)
+        self.assertTrue(n.remote_estop_if_needed(['remote_control_on']))
+        self.assertTrue(n.estop)
+        self.assertFalse(n.started)
+        self.assertTrue(n.rc_resume_armed)
+        self.assertFalse(n.rc_auto_resume(100.1))
+        self.assertTrue(n.estop)
+        self.remote(n, 1, 101.0)
+        self.assertFalse(n.rc_auto_resume(101.0))
+        self.assertFalse(n.estop)
+        self.assertEqual(n.restart_fix, 'pending')
+        self.assertFalse(n.rc_auto_resume(101.5))
+        self.assertFalse(n.started)
+        n.last_status_t = 102.1
+        self.assertTrue(n.rc_auto_resume(102.1))
+        self.assertTrue(n.started)
+        self.assertFalse(n.rc_resume_armed)
+        self.assertEqual(n.seeded, [(1., 2., 0.1)])
+        self.assertTrue(any('GO from 리모컨 해제' in m for m in n.logs))
+
+    def test_no_keyboard_input_is_needed(self):
+        n = self.running()
+        self.remote(n, 3, 100.0)
+        n.remote_estop_if_needed(['remote_control_on'])
+        self.remote(n, 1, 101.0)
+        for t in (101.0, 101.3, 101.6, 102.0, 102.3):
+            n.last_status_t = t
+            n.rc_auto_resume(t)
+        self.assertTrue(n.started)
+        self.assertEqual(n.keys, [])
+
+    def test_a_failed_fix_holds_and_retries(self):
+        n = self.running(fix=(None, 'scan matches the map at 0.330 m', 0.33))
+        self.remote(n, 3, 100.0)
+        n.remote_estop_if_needed(['remote_control_on'])
+        self.remote(n, 1, 101.0)
+        n.rc_auto_resume(101.0)
+        n.last_status_t = 102.5
+        self.assertFalse(n.rc_auto_resume(102.5))
+        self.assertFalse(n.started)
+        self.assertTrue(n.rc_resume_armed)
+        n._fix = ((1., 2., 0.1), 'refine', 0.05)
+        n.restart_fix_t = 0.0
+        n.last_status_t = 103.6
+        self.assertTrue(n.rc_auto_resume(103.6))
+        self.assertTrue(n.started)
+
+    def test_remote_back_on_before_the_go_engages_again(self):
+        n = self.running()
+        self.remote(n, 3, 100.0)
+        n.remote_estop_if_needed(['remote_control_on'])
+        self.remote(n, 1, 101.0)
+        n.rc_auto_resume(101.0)
+        self.remote(n, 3, 101.5)
+        n.rc_auto_resume(101.5)
+        self.assertTrue(n.estop)
+        self.assertTrue(n.rc_resume_armed)
+        self.remote(n, 1, 102.0)
+        n.rc_auto_resume(102.0)
+        n.last_status_t = 102.5
+        self.assertFalse(n.rc_auto_resume(102.5))
+        self.assertFalse(n.started)
+        n.last_status_t = 103.1
+        self.assertTrue(n.rc_auto_resume(103.1))
+
+    def test_a_moving_car_does_not_restart(self):
+        n = self.running()
+        self.remote(n, 3, 100.0)
+        n.remote_estop_if_needed(['remote_control_on'])
+        self.remote(n, 1, 101.0)
+        n.rc_auto_resume(101.0)
+        n.v_meas = 0.3
+        n.last_status_t = 102.5
+        self.assertFalse(n.rc_auto_resume(102.5))
+        n.v_meas = 0.0
+        n.last_status_t = 103.0
+        self.assertFalse(n.rc_auto_resume(103.0))
+        n.last_status_t = 103.6
+        self.assertTrue(n.rc_auto_resume(103.6))
+
+    def test_a_stale_status_does_not_release(self):
+        n = self.running()
+        self.remote(n, 3, 100.0)
+        n.remote_estop_if_needed(['remote_control_on'])
+        self.remote(n, 1, 100.0)
+        self.assertFalse(n.rc_auto_resume(101.0))
+        self.assertTrue(n.estop)
+
+    def test_keyboard_stop_cancels_the_auto_restart(self):
+        n = self.running()
+        self.remote(n, 3, 100.0)
+        n.remote_estop_if_needed(['remote_control_on'])
+        n.set_estop(False, source='keyboard')
+        n.set_estop(True, source='keyboard')
+        self.assertFalse(n.rc_resume_armed)
+        self.remote(n, 1, 101.0)
+        for t in (101.0, 102.0, 103.0):
+            n.last_status_t = t
+            self.assertFalse(n.rc_auto_resume(t))
+        self.assertTrue(n.estop)
+        self.assertFalse(n.started)
+
+    def test_a_halted_or_finished_run_never_restarts(self):
+        n = self.running()
+        self.remote(n, 3, 100.0)
+        n.remote_estop_if_needed(['remote_control_on'])
+        n.finished = True
+        self.remote(n, 1, 101.0)
+        self.assertFalse(n.rc_auto_resume(101.0))
+        self.assertTrue(n.estop)
+        self.assertFalse(n.rc_resume_armed)
+
+    def test_switch_off_keeps_the_old_keyboard_flow(self):
+        cfg = {**CFG, 'limo_status': {**CFG['limo_status'], 'rc_auto_resume': 0}}
+        n = self.running(cfg=cfg)
+        self.remote(n, 3, 100.0)
+        n.remote_estop_if_needed(['remote_control_on'])
+        self.assertFalse(n.rc_resume_armed)
+        self.assertIn('clear 다음 go', n.logs[-1])
+        self.remote(n, 1, 101.0)
+        for t in (101.0, 102.5):
+            n.last_status_t = t
+            self.assertFalse(n.rc_auto_resume(t))
+        self.assertTrue(n.estop)
