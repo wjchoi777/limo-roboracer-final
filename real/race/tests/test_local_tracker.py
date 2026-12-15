@@ -178,5 +178,27 @@ class StaysTrustedAndRefusesWildSeeds(unittest.TestCase):
         self.assertFalse(lt.race_driving('garbage'))
 
 
+class WideTrackSettings(unittest.TestCase):
+    def test_pro_settings(self):
+        lt_cfg = CFG['race']['localization']['local_tracker']
+        self.assertEqual(lt_cfg['confirm_m'], 0.08)
+        self.assertEqual(lt_cfg['sxy_per_m'], 0.03)
+        self.assertEqual(lt_cfg['syaw_per_m'], 0.02)
+
+    def test_ten_blind_metres_stay_inside_every_gate(self):
+        tk = lt.LocalTracker(FIELD, {'cpp': 0}, lidar=LIDAR, sxy_per_m=0.03, syaw_per_m=0.02)
+        tk.blind_m = 10.0
+        cxy, cyaw = tk.covariance()
+        self.assertLess(cxy, 0.25 * 0.5)
+        self.assertLess(cyaw, 0.20 * 0.5)
+
+    def test_summary_reports_confirms_and_fit(self):
+        errs, tk = drive(True, 40, init_err=(0.0, 0.0, 0.0), scale=1.0, yaw_drift=0.0)
+        text = tk.summary()
+        self.assertIn('confirmed', text)
+        self.assertIn('fit p50', text)
+        self.assertGreater(tk.confirms, 0)
+
+
 if __name__ == '__main__':
     unittest.main()

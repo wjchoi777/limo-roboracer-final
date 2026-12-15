@@ -407,6 +407,9 @@ race:
     mode: tracker
     local_tracker:
       gain: 0.5
+      confirm_m: 0.08
+      sxy_per_m: 0.03
+      syaw_per_m: 0.02
     reseed:
       enable: true
       after_s: 2.0

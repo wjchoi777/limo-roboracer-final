@@ -60,6 +60,8 @@ class LocalTracker:
         self.reseed_jump_m = float(reseed_jump_m)
         self.last_cost = None
         self.refused_seeds = 0
+        self.confirms = 0
+        self.costs = []
         self.lidar = tuple(float(v) for v in lidar)
         self.gain = float(gain)
         self.sxy0, self.syaw0 = float(sxy0), float(syaw0)
@@ -96,6 +98,13 @@ class LocalTracker:
             return False, 'seed %.2f m away refused while racing' % jump
         self.seed(map_pose, odom_pose)
         return True, 'seed %.2f m away taken' % jump
+
+    def summary(self):
+        c = np.asarray(self.costs, dtype=float)
+        pct = (', fit p50 %.3f p90 %.3f p99 %.3f m' % tuple(np.percentile(c, [50, 90, 99]))
+               if len(c) else '')
+        return ('%d updates, %d applied, %d confirmed, %d seeds refused%s'
+                % (self.updates, self.applied, self.confirms, self.refused_seeds, pct))
 
     def pose(self, odom_pose):
         return None if self.T_mo is None else compose(self.T_mo, tuple(odom_pose))
@@ -137,8 +146,12 @@ class LocalTracker:
             b = self.aligner._boundary_abs(rx, ry) if len(pts) else b
         self.last_cost = (fit_cost(b, self.aligner.wall_band)
                           if len(b) >= self.aligner.min_points else None)
-        if self.last_cost is not None and self.last_cost <= self.confirm_m:
-            self.blind_m = 0.0
+        if self.last_cost is not None:
+            if len(self.costs) < 20000:
+                self.costs.append(self.last_cost)
+            if self.last_cost <= self.confirm_m:
+                self.blind_m = 0.0
+                self.confirms += 1
         cxy, cyaw = self.covariance()
         self.last = {'dx': dx, 'dy': dy, 'dyaw': dyaw, 'quality': q, 'applied': applied,
                      'points': int(self.aligner.last.get('points', 0)), 'cost': self.last_cost}
@@ -237,7 +250,9 @@ def main(argv=None):
             return False
         st['tracker'] = LocalTracker(field, align, lidar=lid, gain=float(lt.get('gain', 0.5)),
                                      confirm_m=float(lt.get('confirm_m', 0.05)),
-                                     reseed_jump_m=float(lt.get('reseed_jump_m', 0.5)))
+                                     reseed_jump_m=float(lt.get('reseed_jump_m', 0.5)),
+                                     sxy_per_m=float(lt.get('sxy_per_m', 0.05)),
+                                     syaw_per_m=float(lt.get('syaw_per_m', 0.03)))
         if args.initial_pose and st['pending'] is None:
             st['pending'] = tuple(float(v) for v in args.initial_pose.split(','))
         return True
@@ -304,8 +319,7 @@ def main(argv=None):
     finally:
         tk = st['tracker']
         if tk is not None:
-            print('local_tracker: %d updates, %d applied, %d seeds refused'
-                  % (tk.updates, tk.applied, tk.refused_seeds), flush=True)
+            print('local_tracker: %s' % tk.summary(), flush=True)
         node.destroy_node()
         rclpy.try_shutdown()
 
