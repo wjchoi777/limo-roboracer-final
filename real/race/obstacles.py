@@ -648,6 +648,9 @@ class DynamicGuard:
         self.clear_min = float(c.get('clear_min_m', 0.18))
         self.brake_clear_m = float(c.get('brake_clear_m', 0.35))
         self.follow_gap_s = float(c.get('follow_gap_s', 0.8))
+        self.follow_gap_min = float(c.get('follow_gap_min_m', 0.0))
+        self.follow_gap_range = float(c.get('follow_gap_range_m', 3.0))
+        self.follow_gap_pass = float(c.get('follow_gap_pass_clear_m', 0.25))
         self.stop_hold_s = float(c.get('stop_hold_s', 4.0))
         self.creep_speed = float(c.get('creep_speed_mps', 0.1))
         self.slow_speed = float(c.get('slow_speed_mps', 0.35))
@@ -675,6 +678,58 @@ class DynamicGuard:
 
     def assess_motion(self, ego_factory, requested_speed, tracks, age=0.0):
         """Choose a speed on actual-pose rollouts against time-matched tracks."""
+        if self.follow_gap_min <= 0.0:
+            return self._assess_motion(ego_factory, requested_speed, tracks, age)
+        seen = {}
+
+        def remembered(speed):
+            if speed not in seen:
+                seen[speed] = ego_factory(speed)
+            return seen[speed]
+
+        res = self._assess_motion(remembered, requested_speed, tracks, age)
+        return self._gap_floor(res, remembered(requested_speed), requested_speed, tracks)
+
+    def _gap_floor(self, res, trajectories, requested_speed, tracks):
+        """Stay far enough behind a slow car that steering round it stays possible."""
+        traj = next((t for t in trajectories if t is not None and len(t)), None)
+        if traj is None:
+            return res
+        states = np.asarray(traj, dtype=float)
+        x0, y0, yaw0 = states[0, 1], states[0, 2], states[0, 3]
+        c, sn = math.cos(yaw0), math.sin(yaw0)
+        best = None
+        for tr in tracks:
+            if not tr.confirmed or (tr.static and not getattr(tr, 'motion_hint', False)):
+                continue
+            px, py = float(tr.pos()[0]), float(tr.pos()[1])
+            rad = max(tr.radius(), 0.10)
+            ahead = (px - x0) * c + (py - y0) * sn
+            if ahead <= 0.0 or ahead > self.follow_gap_range:
+                continue
+            passing = float(np.hypot(states[:, 1] - px, states[:, 2] - py).min()) - rad - 0.5 * self.width
+            if passing >= self.follow_gap_pass:
+                continue
+            v_along = float(np.dot(tr.vel(), (c, sn)))
+            room = ahead - rad - 0.5 * self.length - self.follow_gap_min
+            if room <= 0.0:
+                cap = v_along if v_along >= self.creep_speed else 0.0
+            else:
+                cap = max(room / max(self.follow_gap_s, 1e-3), v_along, 0.0)
+            if best is None or cap < best[0]:
+                best = (cap, tr)
+        if best is None:
+            return res
+        cap, tr = best
+        current = requested_speed if res.get('speed_cap') is None else float(res['speed_cap'])
+        if cap >= current - 1e-6:
+            return res
+        out = dict(res)
+        out.update(speed_cap=float(cap), conflict=True, follow=True, gap_floor=True,
+                   track_id=tr.id, kind=tr.kind, action='stop' if cap <= 1e-6 else 'slow')
+        return out
+
+    def _assess_motion(self, ego_factory, requested_speed, tracks, age=0.0):
         dyn = [t for t in tracks if t.confirmed and (not t.static or getattr(t,'motion_hint',False))]
         res = dict(action='none', min_clear=float('inf'), speed_cap=None,
                    track_id=None, kind=None, conflict=False, follow=False,

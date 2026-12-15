@@ -808,6 +808,7 @@ class RaceNodeReal(Node):
         self.bcreep_scan_clear = float(bc.get('scan_clear_m', 0.30))
         self.bcreep_max_s = float(bc.get('max_s', 10.0))
         self.bcreep_progress_m = float(bc.get('progress_m', 0.15))
+        self.bcreep_retry_s = float(bc.get('retry_after_s', float('inf')))
         self.bcreep_vehicle_skip = bool(int(bc.get('vehicle_skip', 1)))
         self.bcreep_vehicle_moved_s = float(bc.get('vehicle_moved_s', 5.0))
         self.bcreep_vehicle_range = float(bc.get('vehicle_range_m', 2.0))
@@ -829,6 +830,7 @@ class RaceNodeReal(Node):
         self.bcreep_since = None
         self.bcreep_from = None
         self.bcreep_gave_up = False
+        self.bcreep_gave_up_t = None
         self.bcreep_active = False
         self.bcreep_events = 0
         self.bcreep_seconds = 0.0
@@ -3072,6 +3074,13 @@ class RaceNodeReal(Node):
             self.bcreep_blocked_since = now
         if now - self.bcreep_blocked_since < self.bcreep_after_s:
             return v_cmd, stop_reasons
+        gave_up_t = getattr(self, 'bcreep_gave_up_t', None)
+        if self.bcreep_gave_up and gave_up_t is not None \
+                and now - gave_up_t >= getattr(self, 'bcreep_retry_s', float('inf')):
+            self.bcreep_gave_up = False
+            self.bcreep_since = None
+            self.bcreep_from = None
+            self.log('서서히 전진 포기 후 %.0f s: 다시 시도한다' % self.bcreep_retry_s)
         if self.bcreep_gave_up:
             return v_cmd, stop_reasons + ['creep_given_up']
         if self.bcreep_vehicle_skip and vehicle_ahead(
@@ -3103,6 +3112,7 @@ class RaceNodeReal(Node):
         if now - self.bcreep_since > self.bcreep_max_s:
             if moved < self.bcreep_progress_m:
                 self.bcreep_gave_up = True
+                self.bcreep_gave_up_t = now
                 self.log('앞이 막혀 %.0f s 동안 서서히 전진했지만 %.2f m 밖에 못 갔다: 정지 유지'
                          % (now - self.bcreep_since, moved))
                 return v_cmd, stop_reasons + ['creep_given_up']

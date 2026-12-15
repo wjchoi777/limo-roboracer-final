@@ -312,6 +312,9 @@ race:
       clear_min_m: 0.18
       brake_clear_m: 0.35
       follow_gap_s: 0.8
+      follow_gap_min_m: 1.3
+      follow_gap_range_m: 3.0
+      follow_gap_pass_clear_m: 0.25
       stop_hold_s: 4.0
       creep_speed_mps: 0.1
       slow_speed_mps: 0.35
@@ -327,6 +330,7 @@ race:
       scan_clear_m: 0.30
       max_s: 10.0
       progress_m: 0.15
+      retry_after_s: 5.0
       vehicle_skip: 1
       vehicle_moved_s: 3.0
       vehicle_range_m: 2.0
