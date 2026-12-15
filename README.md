@@ -1,6 +1,6 @@
 # limo-roboracer-final
 
-AgileX LIMO 실차 자율주행 스택 (ROS 2 Humble). 배포 브랜치는 `main`, 최신 태그는 `real-final-16`다.
+AgileX LIMO 실차 자율주행 스택 (ROS 2 Humble). 배포 브랜치는 `main`, 최신 태그는 `real-final-17`다.
 실제 라이다 수신·매핑 품질·실차 주행 검증은 현장에서 남아 있다.
 
 시험 당일은 로봇 화면과 무선 키보드만 쓰고 네 단어로 끝낸다 — `i` → `rr` → `go` → `bye`.
@@ -21,6 +21,14 @@ git clone --depth 1 https://github.com/wjchoi777/limo-roboracer-final ~/Document
 새 매핑이나 경로 생성이 실패하면 이전 파일로 출발하지 않는다.
 
 구조·측정값·한계·결정 기록은 [NOTES.md](NOTES.md)에 있다.
+
+### 위치추정 (real-final-17)
+
+PRO 설정은 `race.localization.mode: tracker` 다. `rr` 이 AMCL 대신 `real/race/local_tracker.py` 를 띄운다:
+출발 자세(레이저 탐색 또는 RViz 2D Pose Estimate)에서 시작해 odom 예측 주변 ±0.20 m·±0.18 rad 안에서만
+스캔을 지도에 맞추므로, 폭 1 m 고리 트랙에서 AMCL 처럼 닮은 구간으로 점프하지 않는다.
+주행 중에는 0.5 m 넘게 떨어진 `/initialpose` 를 받지 않는다(정지·비상정지 중에는 받는다).
+현장에서 이상하면 `real/config/robot.yaml` 의 `mode: tracker` 를 `mode: amcl` 로 바꾸면 이전 방식이다.
 
 ## 폴더 구조
 
