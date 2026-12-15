@@ -181,61 +181,82 @@ class WedgedNoseFirst(unittest.TestCase):
         self.assertNotIn('reverse_enable', limo1['race']['obs2']['blocked_creep'])
 
 
-class CreepThatDrivesOffThePath(unittest.TestCase):
-    def creeper(self, **kw):
-        import test_blocked_creep as tbc
-        path = circle_path()
-        n = tbc.node(bcreep_diverge_m=0.12, path_xy=path['path_xy'],
-                     path_normals=path['path_normals'], nearest_idx=100, **kw)
-        return n, path, tbc
+class RecoveryThatDrivesOffThePath(unittest.TestCase):
+    def guard(self, **kw):
+        n = types.SimpleNamespace(recov_diverge_m=0.12, recov_lat0=None, recov_diverged=False,
+                                  recov_clear_since=None, recov_events=0, bcreep_active=False,
+                                  logs=[])
+        n.log = n.logs.append
+        for k, v in kw.items():
+            setattr(n, k, v)
+        return n
 
-    def at(self, path, lat):
-        x, y = path['path_xy'][100] + path['path_normals'][100] * lat
-        return (float(x), float(y), float(path['path_heading'][100]))
+    def g(self, n, now, lat, rejoining=False, v=0.3, reasons=()):
+        return rn.RaceNodeReal.recovery_guard(n, now, lat, rejoining, v, 0.5, list(reasons))
 
-    def test_it_stops_once_it_has_drifted_twelve_centimetres_further_off(self):
-        n, path, tbc = self.creeper()
-        tbc.tick(n, 100.0, pose=self.at(path, 0.37))
-        v, reasons = tbc.tick(n, 101.1, pose=self.at(path, 0.37))
-        self.assertAlmostEqual(v, 0.1)
-        v, reasons = tbc.tick(n, 102.0, pose=self.at(path, 0.45))
-        self.assertAlmostEqual(v, 0.1)
-        v, reasons = tbc.tick(n, 103.0, pose=self.at(path, 0.50))
+    def test_rejoin_and_creep_alternating_share_one_baseline(self):
+        n = self.guard()
+        self.assertAlmostEqual(self.g(n, 100.0, 0.37, rejoining=True)[0], 0.3)
+        self.assertAlmostEqual(self.g(n, 101.0, 0.42, v=0.1, reasons=('blocked',))[0], 0.1)
+        self.assertAlmostEqual(self.g(n, 102.0, 0.46, rejoining=True)[0], 0.3)
+        v, k, reasons = self.g(n, 103.0, 0.50, v=0.1, reasons=('blocked',))
+        self.assertEqual((v, k), (0.0, 0.0))
+        self.assertIn('recovery_diverging', reasons)
+        self.assertEqual(n.recov_events, 1)
+        v, _, reasons = self.g(n, 103.5, 0.48, rejoining=True)
         self.assertEqual(v, 0.0)
-        self.assertIn('creep_diverging', reasons)
-        v, reasons = tbc.tick(n, 104.0, pose=self.at(path, 0.50))
-        self.assertIn('creep_diverging', reasons)
+        self.assertIn('recovery_diverging', reasons)
 
-    def test_a_creep_coming_back_towards_the_path_is_fine(self):
-        n, path, tbc = self.creeper()
-        tbc.tick(n, 100.0, pose=self.at(path, 0.40))
-        tbc.tick(n, 101.1, pose=self.at(path, 0.40))
-        v, reasons = tbc.tick(n, 103.0, pose=self.at(path, 0.20))
-        self.assertAlmostEqual(v, 0.1)
-        self.assertEqual(reasons, [])
+    def test_recovery_that_closes_on_the_path_is_left_alone(self):
+        n = self.guard()
+        self.g(n, 100.0, 0.50, rejoining=True)
+        for t, lat in ((101.0, 0.40), (102.0, 0.30), (103.0, 0.20)):
+            self.assertAlmostEqual(self.g(n, t, lat, rejoining=True)[0], 0.3)
 
-    def test_a_clear_plan_resets_it(self):
-        n, path, tbc = self.creeper()
-        tbc.tick(n, 100.0, pose=self.at(path, 0.37))
-        tbc.tick(n, 101.1, pose=self.at(path, 0.37))
-        tbc.tick(n, 103.0, pose=self.at(path, 0.55))
-        self.assertTrue(n.bcreep_diverged)
-        tbc.tick(n, 103.5, pose=self.at(path, 0.55), reasons=())
-        self.assertFalse(n.bcreep_diverged)
+    def test_a_second_of_normal_driving_ends_the_episode(self):
+        n = self.guard()
+        self.g(n, 100.0, 0.37, rejoining=True)
+        self.g(n, 101.0, 0.55, rejoining=True)
+        self.assertTrue(n.recov_diverged)
+        self.assertAlmostEqual(self.g(n, 101.2, 0.55, v=0.8)[0], 0.8)
+        self.g(n, 102.3, 0.40, v=0.8)
+        self.assertIsNone(n.recov_lat0)
+        self.assertFalse(n.recov_diverged)
 
-    def test_a_diverged_creep_hands_over_to_the_reverse_even_with_room_ahead(self):
+    def test_normal_driving_is_never_touched(self):
+        n = self.guard()
+        for t, lat in ((100.0, 0.0), (101.0, 0.3), (102.0, 0.6)):
+            self.assertEqual(self.g(n, t, lat, v=0.8), (0.8, 0.5, []))
+
+    def test_without_the_setting_it_does_nothing(self):
+        n = self.guard(recov_diverge_m=float('inf'))
+        self.g(n, 100.0, 0.37, rejoining=True)
+        self.assertAlmostEqual(self.g(n, 101.0, 0.9, rejoining=True)[0], 0.3)
+
+    def test_a_diverged_recovery_hands_over_to_the_reverse_even_with_room_ahead(self):
         n, path = node()
         p = pose_on(path, 100)
         s = snap(wall_ahead(p, gap=0.9))
-        r = ('blocked', 'creep_diverging')
+        r = ('recovery_diverging',)
         tick(n, 100.0, p, s, reasons=r)
         v, _, reasons = tick(n, 102.1, p, s, reasons=r)
         self.assertAlmostEqual(v, -0.15)
         self.assertEqual(reasons, ['reversing'])
 
+    def test_a_finished_reverse_starts_a_fresh_baseline(self):
+        n, path = node(recov_lat0=0.37, recov_diverged=True)
+        p = pose_on(path, 100)
+        s = snap(wall_ahead(p, gap=0.9))
+        r = ('blocked', 'recovery_diverging')
+        tick(n, 100.0, p, s, reasons=r)
+        tick(n, 102.1, p, s, reasons=r)
+        c, sn_ = math.cos(p[2]), math.sin(p[2])
+        tick(n, 106.0, (p[0] - c * 0.52, p[1] - sn_ * 0.52, p[2]), s, reasons=r)
+        self.assertIsNone(n.recov_lat0)
+        self.assertFalse(n.recov_diverged)
+
     def test_pro_config(self):
         self.assertEqual(BC['diverge_m'], 0.12)
-
 
 if __name__ == '__main__':
     unittest.main()

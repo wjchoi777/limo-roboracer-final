@@ -484,7 +484,7 @@ def forward_scan_clear(pose, pts, half_width, front_m, reach=3.0):
 
 
 REVERSE_REASONS = frozenset({'blocked', 'no_plan', 'creep_scan_blocked', 'creep_given_up',
-                             'creep_no_scan', 'creep_diverging', 'blocked_creep_actual_blocked',
+                             'creep_no_scan', 'recovery_diverging', 'blocked_creep_actual_blocked',
                              'blocked_creep_guard_timeout'})
 
 
@@ -843,7 +843,7 @@ class RaceNodeReal(Node):
         self.bcreep_max_s = float(bc.get('max_s', 10.0))
         self.bcreep_progress_m = float(bc.get('progress_m', 0.15))
         self.bcreep_retry_s = float(bc.get('retry_after_s', float('inf')))
-        self.bcreep_diverge_m = float(bc.get('diverge_m', float('inf')))
+        self.recov_diverge_m = float(bc.get('diverge_m', float('inf')))
         self.rev_enable = bool(int(bc.get('reverse_enable', 0)))
         self.rev_after_s = float(bc.get('reverse_after_s', 2.0))
         self.rev_speed = float(bc.get('reverse_speed_mps', 0.15))
@@ -883,8 +883,10 @@ class RaceNodeReal(Node):
         self.bcreep_from = None
         self.bcreep_gave_up = False
         self.bcreep_gave_up_t = None
-        self.bcreep_lat0 = None
-        self.bcreep_diverged = False
+        self.recov_lat0 = None
+        self.recov_diverged = False
+        self.recov_clear_since = None
+        self.recov_events = 0
         self.bcreep_active = False
         self.bcreep_events = 0
         self.bcreep_seconds = 0.0
@@ -2962,6 +2964,8 @@ class RaceNodeReal(Node):
                     self.log('holding: final command trajectory %s (%s)'
                              % ('timed out' if timed_out else 'is unsafe', prefix))
 
+        v_cmd, kappa, stop_reasons = self.recovery_guard(now, lat_err, rejoining, v_cmd, kappa,
+                                                         stop_reasons)
         v_cmd, kappa, stop_reasons = self.reverse_tick(now, pose, snap, v_cmd, kappa, stop_reasons)
         self.stop_reasons = stop_reasons
         v_cmd = self.publish_cmd(float(v_cmd), float(kappa))
@@ -3141,6 +3145,8 @@ class RaceNodeReal(Node):
             if left <= 0.0 or now - self.rev_t0 > self.rev_timeout:
                 self.log('후진 종료: %.2f m, %.1f s' % (moved, now - self.rev_t0))
                 self.rev_since = self.rev_t0 = self.rev_from = None
+                self.recov_lat0 = None
+                self.recov_diverged = False
                 return 0.0, 0.0, stop_reasons + ['reverse_done']
             ok, why = rear_is_clear(self.checker, pose, left, pts, self.reverse_objects(snap),
                                     self.rev_track_m, self.rev_obs_need, self.rev_wall_floor)
@@ -3152,10 +3158,11 @@ class RaceNodeReal(Node):
             return -self.rev_speed, 0.0, ['reversing']
         reasons = set(stop_reasons)
         front = forward_scan_clear(pose, pts, self.body_half + 0.05, 0.5 * self.body_len)
-        wedged = ('blocked' in reasons and reasons <= REVERSE_REASONS
+        diverged = 'recovery_diverging' in reasons
+        wedged = (('blocked' in reasons or diverged) and reasons <= REVERSE_REASONS
                   and abs(float(getattr(self, 'v_meas', 0.0))) < 0.05
                   and front is not None
-                  and (front < self.rev_front_m or 'creep_diverging' in reasons))
+                  and (front < self.rev_front_m or diverged))
         if not wedged:
             self.rev_since = None
             return v_cmd, kappa, stop_reasons
@@ -3180,13 +3187,36 @@ class RaceNodeReal(Node):
                  % (front, now - self.rev_since, self.rev_dist, self.rev_events))
         return -self.rev_speed, 0.0, ['reversing']
 
-    def bcreep_lateral(self, pose):
-        path = getattr(self, 'path_xy', None)
-        if path is None or pose is None:
-            return None
-        i = int(getattr(self, 'nearest_idx', 0)) % len(path)
-        return float((pose[0] - path[i, 0]) * self.path_normals[i, 0]
-                     + (pose[1] - path[i, 1]) * self.path_normals[i, 1])
+    def recovery_guard(self, now, lat_err, rejoining, v_cmd, kappa, stop_reasons):
+        """Recovery may not carry the car further off the path than where it began."""
+        lim = getattr(self, 'recov_diverge_m', float('inf'))
+        if not math.isfinite(lim) or lat_err is None or not math.isfinite(lat_err):
+            return v_cmd, kappa, stop_reasons
+        in_recovery = (bool(rejoining) or 'blocked' in stop_reasons
+                       or bool(getattr(self, 'bcreep_active', False)))
+        if not in_recovery:
+            if self.recov_lat0 is not None:
+                if self.recov_clear_since is None:
+                    self.recov_clear_since = now
+                if now - self.recov_clear_since >= 1.0:
+                    self.recov_lat0 = None
+                    self.recov_diverged = False
+                    self.recov_clear_since = None
+            return v_cmd, kappa, stop_reasons
+        self.recov_clear_since = None
+        if self.recov_lat0 is None:
+            self.recov_lat0 = float(lat_err)
+        lat0 = self.recov_lat0
+        if not self.recov_diverged and abs(lat_err) - abs(lat0) > lim and lat_err * lat0 >= 0.0:
+            self.recov_diverged = True
+            self.recov_events += 1
+            self.log('복구 중 경로에서 %.2f m 더 벗어났다(%.2f -> %.2f m): 전진을 멈춘다'
+                     % (abs(lat_err) - abs(lat0), lat0, lat_err))
+        if not self.recov_diverged:
+            return v_cmd, kappa, stop_reasons
+        if v_cmd > 0.0:
+            v_cmd, kappa = 0.0, 0.0
+        return v_cmd, kappa, stop_reasons + ['recovery_diverging']
 
     def blocked_creep_tick(self, now, pose, snap, v_cmd, stop_reasons):
         """Only a plan that found nothing may be overridden, and only forward."""
@@ -3198,8 +3228,6 @@ class RaceNodeReal(Node):
             self.bcreep_since = None
             self.bcreep_from = None
             self.bcreep_gave_up = False
-            self.bcreep_lat0 = None
-            self.bcreep_diverged = False
             return v_cmd, stop_reasons
         if self.bcreep_blocked_since is None:
             self.bcreep_blocked_since = now
@@ -3234,23 +3262,10 @@ class RaceNodeReal(Node):
         if clear < self.bcreep_scan_clear - 1e-9:
             self.bcreep_refuse('scan_clear')
             return v_cmd, stop_reasons + ['creep_scan_blocked']
-        lat = RaceNodeReal.bcreep_lateral(self, pose)
-        if getattr(self, 'bcreep_diverged', False):
-            return v_cmd, stop_reasons + ['creep_diverging']
         if self.bcreep_since is None:
             self.bcreep_since = now
             self.bcreep_from = (float(pose[0]), float(pose[1]))
             self.bcreep_events += 1
-            self.bcreep_lat0 = lat
-        lat0 = getattr(self, 'bcreep_lat0', None)
-        if lat is not None and lat0 is not None and \
-                abs(lat) - abs(lat0) > getattr(self, 'bcreep_diverge_m', float('inf')) and \
-                lat * lat0 >= 0.0:
-            self.bcreep_diverged = True
-            self.bcreep_refuse('diverging')
-            self.log('서서히 전진이 경로에서 %.2f m 더 벗어났다(%.2f -> %.2f m): 멈춘다'
-                     % (abs(lat) - abs(lat0), lat0, lat))
-            return v_cmd, stop_reasons + ['creep_diverging']
         moved = (0.0 if self.bcreep_from is None
                  else math.hypot(pose[0] - self.bcreep_from[0], pose[1] - self.bcreep_from[1]))
         if now - self.bcreep_since > self.bcreep_max_s:
@@ -3922,6 +3937,7 @@ def summarize(session, args, node):
                                                                  float('inf')))
                                else round(float(node.bcreep_min_scan_clear), 4)),
         },
+        'recovery_diverging_events': getattr(node, 'recov_events', 0),
         'reverse': {
             'events': getattr(node, 'rev_events', 0),
             'refused': dict(getattr(node, 'rev_refused', {})),
