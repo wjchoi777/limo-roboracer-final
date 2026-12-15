@@ -267,7 +267,8 @@ def main():
         if mode == 'tracker':
             tracker = [sys.executable, '-u', os.path.join(RACE, 'local_tracker.py'),
                        '--map-yaml', map_yaml, '--config', session.cfg_path,
-                       '--initial-pose=%s' % ','.join('%.6f' % v for v in pose)]
+                       '--initial-pose=%s' % ','.join('%.6f' % v for v in pose),
+                       '--odom-frame', args.odom_frame]
             path_npz = os.path.join(map_dir, 'global_path.npz')
             if os.path.isfile(path_npz):
                 tracker += ['--path-npz', path_npz]

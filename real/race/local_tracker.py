@@ -177,6 +177,7 @@ def main(argv=None):
     ap.add_argument('--initial-pose', default=None, help='x,y,yaw in the map frame')
     ap.add_argument('--rate', type=float, default=30.0)
     ap.add_argument('--use-sim-time', action='store_true')
+    ap.add_argument('--odom-frame', default='odom', help='odometry frame to correct, as AMCL odom_frame_id')
     args, _ = ap.parse_known_args(argv)
 
     import rclpy
@@ -225,8 +226,8 @@ def main(argv=None):
         return (float(t.x), float(t.y), yaw_of(tr.transform.rotation))
 
     def odom_at(stamp):
-        p = lookup('odom', 'base_link', stamp)
-        return p if p is not None else lookup('odom', 'base_link', rclpy.time.Time())
+        p = lookup(args.odom_frame, 'base_link', stamp)
+        return p if p is not None else lookup(args.odom_frame, 'base_link', rclpy.time.Time())
 
     def ensure_tracker(frame):
         if st['tracker'] is not None:
@@ -286,7 +287,7 @@ def main(argv=None):
         now = node.get_clock().now()
         t.header.stamp = (now + rclpy.duration.Duration(seconds=0.1)).to_msg()
         t.header.frame_id = 'map'
-        t.child_frame_id = 'odom'
+        t.child_frame_id = args.odom_frame
         t.transform.translation.x, t.transform.translation.y = tk.T_mo[0], tk.T_mo[1]
         t.transform.rotation.z = math.sin(tk.T_mo[2] / 2.0)
         t.transform.rotation.w = math.cos(tk.T_mo[2] / 2.0)
