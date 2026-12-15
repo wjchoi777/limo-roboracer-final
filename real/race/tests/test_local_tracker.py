@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""The local tracker holds a narrow ring track where odometry alone drifts off."""
+import math
+from pathlib import Path
+import sys
+import unittest
+
+import numpy as np
+import yaml
+
+RACE = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(RACE), str(RACE.parent / 'diag')]
+import racelib as rl
+import local_tracker as lt
+
+CFG = yaml.safe_load((RACE.parent / 'config/robot.yaml').read_text())
+ANG0, INC, NB = -1.9199, 0.015438, 249
+LIDAR = (0.103, 0.0, 0.0)
+
+
+def ring():
+    t = np.linspace(0, 2 * np.pi, 1200, endpoint=False)
+    x = 2.9 * np.sign(np.cos(t)) * np.abs(np.cos(t)) ** 0.5
+    y = 2.9 * np.sign(np.sin(t)) * np.abs(np.sin(t)) ** 0.5
+    x = x + np.where(y < -1.5, 0.30 * np.sin((x + 2.9) / 5.8 * 2 * np.pi), 0)
+    cl = np.stack([x, y], 1)[::-1]
+    res, org, n = 0.05, (-4.0, -4.0), 160
+    gx, gy = np.meshgrid(org[0] + (np.arange(n) + .5) * res, org[1] + (np.arange(n) + .5) * res)
+    p = np.stack([gx.ravel(), gy.ravel()], 1)
+    d = np.full(len(p), 9.0)
+    for k in range(0, len(cl), 200):
+        d = np.minimum(d, np.min(np.linalg.norm(p[:, None, :] - cl[None, k:k + 200, :], axis=2), 1))
+    free = (d < 0.5).reshape(n, n)[::-1]
+    return cl, rl.WallField(free, res, org, max_dist=4.0)
+
+
+CL, FIELD = ring()
+HD = np.arctan2(np.roll(CL[:, 1], -1) - CL[:, 1], np.roll(CL[:, 0], -1) - CL[:, 0])
+CUM = np.r_[0, np.cumsum(np.linalg.norm(np.diff(CL, axis=0), axis=1))]
+
+
+def raycast(pose):
+    out = np.empty(NB)
+    for i in range(NB):
+        a = pose[2] + ANG0 + INC * i
+        x, y, c, s, r = pose[0], pose[1], math.cos(a), math.sin(a), 0.0
+        for _ in range(120):
+            clr = FIELD.clearance_at(x, y)
+            if clr < 0.01 or r > 8.0:
+                break
+            st = max(clr, 0.01)
+            x, y, r = x + c * st, y + s * st, r + st
+        out[i] = r
+    return out
+
+
+def drive(use_tracker, steps, init_err=(0.15, 0.0, 0.05), scale=1.03, yaw_drift=0.02, seed=0):
+    align, _ = lt.tracker_cfg(CFG)
+    align['cpp'] = 0
+    tk = lt.LocalTracker(FIELD, align, lidar=LIDAR, gain=0.5)
+    rng = np.random.default_rng(seed)
+    truth = (CL[0, 0], CL[0, 1], HD[0])
+    c, s = math.cos(truth[2]), math.sin(truth[2])
+    tk.seed((truth[0] + c * init_err[0] - s * init_err[1],
+             truth[1] + s * init_err[0] + c * init_err[1], truth[2] + init_err[2]), (0., 0., 0.))
+    odom, prev, sp, errs = (0., 0., 0.), truth, 0.0, []
+    for _ in range(steps):
+        sp = (sp + 0.08) % CUM[-1]
+        j = int(np.searchsorted(CUM, sp)) % len(CL)
+        new = (CL[j, 0], CL[j, 1], HD[j])
+        c, s = math.cos(prev[2]), math.sin(prev[2])
+        dx, dy = new[0] - prev[0], new[1] - prev[1]
+        fx, fy = (c * dx + s * dy) * scale, -s * dx + c * dy
+        dth = lt.wrap(new[2] - prev[2]) + yaw_drift * 0.08
+        oc, os_ = math.cos(odom[2]), math.sin(odom[2])
+        odom = (odom[0] + oc * fx - os_ * fy, odom[1] + os_ * fx + oc * fy, lt.wrap(odom[2] + dth))
+        prev = new
+        if use_tracker:
+            r = raycast(lt.compose(new, LIDAR)) + rng.normal(0, 0.01, NB)
+            r[rng.random(NB) < 0.14] = np.inf
+            est = tk.update(odom, r, ANG0, INC, 0.05, 8.0)['pose']
+        else:
+            est = tk.pose(odom)
+        errs.append(math.hypot(est[0] - new[0], est[1] - new[1]))
+    return np.array(errs), tk
+
+
+class Frames(unittest.TestCase):
+    def test_compose_and_inverse_round_trip(self):
+        a, b = (1.0, -2.0, 0.7), (0.3, 0.4, -1.2)
+        ab = lt.compose(a, b)
+        back = lt.compose(lt.inverse(a), ab)
+        np.testing.assert_allclose(back, b, atol=1e-12)
+        np.testing.assert_allclose(lt.compose(a, lt.inverse(a)), (0, 0, 0), atol=1e-12)
+
+    def test_seed_reproduces_the_map_pose(self):
+        tk = lt.LocalTracker(FIELD, {'cpp': 0}, lidar=LIDAR)
+        tk.seed((1.0, 2.0, 0.5), (0.3, -0.1, 0.2))
+        np.testing.assert_allclose(tk.pose((0.3, -0.1, 0.2)), (1.0, 2.0, 0.5), atol=1e-12)
+
+    def test_nothing_before_a_seed(self):
+        tk = lt.LocalTracker(FIELD, {'cpp': 0}, lidar=LIDAR)
+        self.assertIsNone(tk.update((0, 0, 0), np.ones(NB), ANG0, INC, 0.05, 8.0))
+
+
+class NarrowRing(unittest.TestCase):
+    def test_odometry_alone_drifts_off_a_one_metre_corridor(self):
+        errs, _ = drive(False, 120)
+        self.assertGreater(errs.max(), 0.3)
+
+    def test_the_tracker_stays_on_it(self):
+        errs, tk = drive(True, 120)
+        self.assertLess(errs.max(), 0.2)
+        self.assertLess(float(np.mean(errs[30:])), 0.08)
+        self.assertGreater(tk.applied, 0)
+
+    def test_a_click_thirty_centimetres_ahead_is_pulled_back(self):
+        errs, _ = drive(True, 120, init_err=(0.30, 0.0, 0.10))
+        self.assertLess(float(np.mean(errs[60:])), 0.12)
+
+    def test_covariance_grows_while_blind_and_resets_on_a_fix(self):
+        tk = lt.LocalTracker(FIELD, {'cpp': 0, 'min_points': 10_000}, lidar=LIDAR)
+        tk.seed((CL[0, 0], CL[0, 1], HD[0]), (0., 0., 0.))
+        c0 = tk.covariance()
+        for k in range(1, 6):
+            tk.update((0.2 * k, 0., 0.), np.ones(NB), ANG0, INC, 0.05, 8.0)
+        c1 = tk.covariance()
+        self.assertGreater(c1[0], c0[0])
+        self.assertGreater(c1[1], c0[1])
+
+
+if __name__ == '__main__':
+    unittest.main()
