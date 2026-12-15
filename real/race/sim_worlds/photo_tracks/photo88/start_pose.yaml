@@ -1,0 +1,29 @@
+map_name: photo88
+created: '2026-12-16T01:33:42'
+frame: map
+mapping_start:
+  map:
+  - 0.0
+  - 0.0
+  - 0.0
+  odom:
+  - 0.0
+  - 1.0
+  - 0.0
+mapping_end:
+  map:
+  - 0.0
+  - 0.0
+  - 0.0
+  odom:
+  - 0.0
+  - 1.0
+  - 0.0
+race_initial:
+- 0.0
+- 0.0
+- 0.0
+traj_length_m: 21.643130982649843
+odom_topic: /odom
+note: 'track from a plotted outline: map frame is the world frame shifted by the spawn
+  offset'
