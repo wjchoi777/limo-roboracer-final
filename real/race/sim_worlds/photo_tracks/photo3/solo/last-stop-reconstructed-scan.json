@@ -1,0 +1,51 @@
+{
+  "kind": "stationary_reconstruction",
+  "actual_gazebo_pose": [
+    3.721346084417182,
+    0.5756017440593051,
+    0.14391444884837823,
+    -1.5576276478103421
+  ],
+  "sim_stamp_s": 11.744,
+  "topics": {
+    "raw": {
+      "topic": "/scan",
+      "frame": "laser_link",
+      "beam_count": 249,
+      "range_min_m": 0.20000000298023224,
+      "range_max_m": 8.0
+    },
+    "pro": {
+      "topic": "/scan_real_like",
+      "frame": "laser_link",
+      "beam_count": 249,
+      "range_min_m": 0.009999999776482582,
+      "range_max_m": 64.0
+    }
+  },
+  "requested_spawn_xy_yaw": [
+    3.7213390155102775,
+    0.5755392211850232,
+    -1.5576291971759564
+  ],
+  "original_scan_frame_available": false,
+  "ego_strip_half_width_m": 0.20500000000000002,
+  "front_overhang_from_base_m": 0.185,
+  "creep_forward_min_m": 0.3,
+  "closest_forward_return": {
+    "beam": 248,
+    "angle_rad": 1.908723995089531,
+    "range_m": 0.21298415958881378,
+    "base_xy_m": [
+      0.0529887913989219,
+      0.20093857134867943
+    ],
+    "world_xy_m": [
+      3.9229650054423106,
+      0.5252635661599238
+    ],
+    "estimated_forward_clearance_m": 0,
+    "nearest_wall_piece": "wall_0152",
+    "wall_footprint_distance_m": 0.002034994557689185
+  }
+}
