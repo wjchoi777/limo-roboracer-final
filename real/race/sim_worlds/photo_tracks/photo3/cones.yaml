@@ -1,0 +1,10 @@
+frame: map
+cones:
+- model: obstacle_cone_0
+  x: -2.2623619987703867
+  y: 2.533949916344175
+  base_width_m: 0.245
+- model: obstacle_cone_1
+  x: 2.701206849554973
+  y: -1.7115279479756356
+  base_width_m: 0.245

@@ -1,0 +1,229 @@
+{
+  "transport": "DDS namespaces without forwarding sensor data",
+  "scene": "nominal",
+  "order": "usual",
+  "teams": [
+    "user",
+    "joon"
+  ],
+  "start_poses": [
+    [
+      -3.265811213415012,
+      -0.9275869953169544,
+      1.623202337717919
+    ],
+    [
+      3.270644791198857,
+      0.738725246499953,
+      -1.5713254011147761
+    ]
+  ],
+  "result": "timeout",
+  "laps": [
+    4,
+    3
+  ],
+  "penalties": [
+    0,
+    0
+  ],
+  "overtakes": [
+    1,
+    0
+  ],
+  "intervention_threshold_sim_s": 15,
+  "start_protocol": "one go to each controller, no commands once racing",
+  "contact_episode_gap_s": 1.0,
+  "contact_observer_ready": false,
+  "win_rule": "10 laps plus contact penalties or 3 overtakes",
+  "penalty_rule": "contact episodes plus official removal review; vehicle attribution pending",
+  "localization_ready": [
+    true,
+    true
+  ],
+  "ready": [
+    true,
+    true
+  ],
+  "go_clock": 40.56,
+  "faults": [],
+  "progress": [
+    4.405,
+    3.9225
+  ],
+  "most_stopped": [
+    20.591999999999985,
+    45.903999999999996
+  ],
+  "total_stopped": [
+    175.51999999999992,
+    205.4719999999999
+  ],
+  "provisional_finish_s": [
+    null,
+    null
+  ],
+  "suppressed_same_location_object_contacts": 0,
+  "minimum_center_gap_m": 0.5906309400912718,
+  "removal_indicated": [
+    true,
+    true
+  ],
+  "started": [
+    true,
+    true
+  ],
+  "ambiguous_vehicle_contacts": 0,
+  "simulation_seconds": 380.016,
+  "wall_seconds": 420.49553967500015,
+  "cpu_cores": [
+    0.5393160654576209,
+    0.5349878388100643
+  ],
+  "peak_rss_mib": [
+    133.6015625,
+    125.30859375
+  ],
+  "physics_contact_max_sample_gap_s": 0.0,
+  "physics_contact_coverage_ok": false,
+  "analysis": {
+    "user": {
+      "logged_rows": 11184,
+      "stops": {
+        "no_plan": 1,
+        "blocked": 5083,
+        "plan_stale": 1144,
+        "rejoin_guard_timeout": 11,
+        "recovery_diverging": 1031,
+        "blocked_creep_guard_timeout": 107,
+        "creep_scan_blocked": 703,
+        "reversing": 280,
+        "reverse_aborted": 5,
+        "reverse_scan_behind": 45,
+        "reverse_budget": 252,
+        "reverse_done": 1,
+        "rejoin_actual_blocked": 4,
+        "dynamic_stop": 68,
+        "scan_stale": 163
+      },
+      "scan_ms_percentiles": [
+        67.37,
+        148.48,
+        203.39
+      ],
+      "plan_ms_percentiles": [
+        49.21,
+        113.07,
+        189.21
+      ],
+      "control_loop_ms_percentiles": [
+        36.2,
+        106.3,
+        455.7
+      ],
+      "tf_age_ms_percentiles": [
+        296.0,
+        632.0,
+        664.0
+      ],
+      "sim_rtf_percentiles": [
+        0.93,
+        1.01,
+        1.08
+      ],
+      "scan_hz": 8.662525773740933,
+      "scan_overruns": 234,
+      "scan_count": 3747,
+      "max_reported_stale_tf_s": 0.76,
+      "dynamic_events": 7,
+      "loop_end": null,
+      "gt_lap_crossings_s": [
+        73.712,
+        162.128,
+        217.568,
+        331.92
+      ],
+      "user_tracker": {
+        "cpu_cores": 0.184,
+        "rss_mib_peak": 72.5,
+        "wall_sample_s": 420.0
+      },
+      "user_map_server": {
+        "cpu_cores": 0.009,
+        "rss_mib_peak": 36.8,
+        "wall_sample_s": 420.0
+      },
+      "user_race": {
+        "cpu_cores": 0.539,
+        "rss_mib_peak": 133.2,
+        "wall_sample_s": 420.0
+      }
+    },
+    "joon": {
+      "logged_rows": 10951,
+      "stops": {
+        "no_plan": 3,
+        "blocked": 6483,
+        "rejoin_guard_timeout": 12,
+        "scan_stale": 23,
+        "plan_stale": 511,
+        "localization_untrusted": 434,
+        "rejoin_actual_blocked": 1,
+        "dynamic_stop": 72,
+        "dynamic_actual_blocked": 8,
+        "dynamic_guard_timeout": 6
+      },
+      "scan_ms_percentiles": [
+        70.41,
+        188.29,
+        253.54
+      ],
+      "plan_ms_percentiles": [
+        49.92,
+        124.87,
+        204.12
+      ],
+      "control_loop_ms_percentiles": [
+        34.6,
+        90.81,
+        3070.69
+      ],
+      "tf_age_ms_percentiles": [
+        152.0,
+        704.0,
+        744.0
+      ],
+      "sim_rtf_percentiles": [
+        0.93,
+        1.01,
+        1.07
+      ],
+      "scan_hz": 8.408166671112017,
+      "scan_overruns": 307,
+      "scan_count": 3640,
+      "max_reported_stale_tf_s": 1.06,
+      "dynamic_events": 9,
+      "loop_end": null,
+      "gt_lap_crossings_s": [
+        91.744,
+        157.328,
+        269.216
+      ],
+      "joon_map_server": {
+        "cpu_cores": 0.009,
+        "rss_mib_peak": 36.5,
+        "wall_sample_s": 420.0
+      },
+      "joon_amcl": {
+        "cpu_cores": 0.056,
+        "rss_mib_peak": 38.8,
+        "wall_sample_s": 420.0
+      },
+      "joon_race": {
+        "cpu_cores": 0.535,
+        "rss_mib_peak": 125.1,
+        "wall_sample_s": 420.0
+      }
+    }
+  }
+}

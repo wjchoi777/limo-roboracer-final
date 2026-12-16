@@ -1,0 +1,89 @@
+{
+  "transport": "DDS namespaces without forwarding sensor data",
+  "scene": "nominal",
+  "order": "usual",
+  "teams": [
+    "user",
+    "joon"
+  ],
+  "start_poses": [
+    [
+      -3.265811213415012,
+      -0.9275869953169544,
+      1.623202337717919
+    ],
+    [
+      3.270644791198857,
+      0.738725246499953,
+      -1.5713254011147761
+    ]
+  ],
+  "result": "timeout",
+  "laps": [
+    4,
+    3
+  ],
+  "penalties": [
+    0,
+    0
+  ],
+  "overtakes": [
+    1,
+    0
+  ],
+  "intervention_threshold_sim_s": 15,
+  "start_protocol": "one go to each controller, no commands once racing",
+  "contact_episode_gap_s": 1.0,
+  "contact_observer_ready": false,
+  "win_rule": "10 laps plus contact penalties or 3 overtakes",
+  "penalty_rule": "contact episodes plus official removal review; vehicle attribution pending",
+  "localization_ready": [
+    true,
+    true
+  ],
+  "ready": [
+    true,
+    true
+  ],
+  "go_clock": 40.56,
+  "faults": [],
+  "progress": [
+    4.405,
+    3.9225
+  ],
+  "most_stopped": [
+    20.591999999999985,
+    45.903999999999996
+  ],
+  "total_stopped": [
+    175.51999999999992,
+    205.4719999999999
+  ],
+  "provisional_finish_s": [
+    null,
+    null
+  ],
+  "suppressed_same_location_object_contacts": 0,
+  "minimum_center_gap_m": 0.5906309400912718,
+  "removal_indicated": [
+    true,
+    true
+  ],
+  "started": [
+    true,
+    true
+  ],
+  "ambiguous_vehicle_contacts": 0,
+  "simulation_seconds": 380.016,
+  "wall_seconds": 420.49553967500015,
+  "cpu_cores": [
+    0.5393160654576209,
+    0.5349878388100643
+  ],
+  "peak_rss_mib": [
+    133.6015625,
+    125.30859375
+  ],
+  "physics_contact_max_sample_gap_s": 0.0,
+  "physics_contact_coverage_ok": false
+}
