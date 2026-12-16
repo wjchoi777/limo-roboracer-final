@@ -3,6 +3,7 @@
 import math
 from pathlib import Path
 import sys
+import threading
 import types
 import unittest
 
@@ -232,6 +233,63 @@ class RecoveryThatDrivesOffThePath(unittest.TestCase):
         n = self.guard(recov_diverge_m=float('inf'))
         self.g(n, 100.0, 0.37, rejoining=True)
         self.assertAlmostEqual(self.g(n, 101.0, 0.9, rejoining=True)[0], 0.3)
+
+    def trip(self, n):
+        self.g(n, 100.0, 0.37, rejoining=True)
+        v, _, reasons = self.g(n, 101.0, 0.55, rejoining=True)
+        self.assertEqual(v, 0.0)
+        self.assertIn('recovery_diverging', reasons)
+
+    def test_three_seconds_standing_still_lifts_the_hold_from_where_the_car_is(self):
+        n = self.guard(recov_release_s=3.0, v_meas=0.0)
+        self.trip(n)
+        self.assertEqual(self.g(n, 103.9, 0.55, rejoining=True)[0], 0.0)
+        v, _, reasons = self.g(n, 104.0, 0.55, rejoining=True)
+        self.assertAlmostEqual(v, 0.3)
+        self.assertNotIn('recovery_diverging', reasons)
+        self.assertFalse(n.recov_diverged)
+        self.assertAlmostEqual(n.recov_lat0, 0.55)
+        self.assertEqual(n.recov_releases, 1)
+
+    def test_after_the_lift_a_further_drift_holds_again(self):
+        n = self.guard(recov_release_s=3.0, v_meas=0.0)
+        self.trip(n)
+        self.g(n, 104.0, 0.55, rejoining=True)
+        self.assertAlmostEqual(self.g(n, 104.5, 0.60, rejoining=True)[0], 0.3)
+        v, _, reasons = self.g(n, 105.0, 0.70, rejoining=True)
+        self.assertEqual(v, 0.0)
+        self.assertIn('recovery_diverging', reasons)
+        self.assertEqual(n.recov_events, 2)
+
+    def test_a_moving_car_keeps_the_hold(self):
+        n = self.guard(recov_release_s=3.0, v_meas=-0.12)
+        self.trip(n)
+        for t in (102.0, 104.0, 106.0):
+            self.assertEqual(self.g(n, t, 0.55, rejoining=True)[0], 0.0)
+        self.assertTrue(n.recov_diverged)
+
+    def test_without_the_release_setting_the_hold_stays(self):
+        n = self.guard(v_meas=0.0)
+        self.trip(n)
+        self.assertEqual(self.g(n, 200.0, 0.55, rejoining=True)[0], 0.0)
+
+    def test_an_estop_clears_the_hold_so_the_remote_alone_can_restart(self):
+        n, _ = node()
+        n.recov_lat0, n.recov_diverged, n.recov_still_since = 0.37, True, 5.0
+        n.started, n.estop = True, False
+        n.out_lock = threading.Lock()
+        n.kappa_prev = n.lat_i = 0.0
+        n.last_ctl = None
+        n.rc_resume_armed = True
+        n._publish_twist = lambda v, w: None
+        rn.RaceNodeReal.set_estop(n, True, source='리모컨')
+        self.assertTrue(n.estop)
+        self.assertIsNone(n.recov_lat0)
+        self.assertFalse(n.recov_diverged)
+        self.assertIsNone(n.recov_still_since)
+
+    def test_the_pro_config_lifts_after_three_seconds(self):
+        self.assertEqual(float(BC['diverge_release_s']), 3.0)
 
     def test_a_diverged_recovery_hands_over_to_the_reverse_even_with_room_ahead(self):
         n, path = node()

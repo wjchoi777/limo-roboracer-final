@@ -844,6 +844,7 @@ class RaceNodeReal(Node):
         self.bcreep_progress_m = float(bc.get('progress_m', 0.15))
         self.bcreep_retry_s = float(bc.get('retry_after_s', float('inf')))
         self.recov_diverge_m = float(bc.get('diverge_m', float('inf')))
+        self.recov_release_s = float(bc.get('diverge_release_s', float('inf')))
         self.rev_enable = bool(int(bc.get('reverse_enable', 0)))
         self.rev_after_s = float(bc.get('reverse_after_s', 2.0))
         self.rev_speed = float(bc.get('reverse_speed_mps', 0.15))
@@ -887,6 +888,8 @@ class RaceNodeReal(Node):
         self.recov_diverged = False
         self.recov_clear_since = None
         self.recov_events = 0
+        self.recov_still_since = None
+        self.recov_releases = 0
         self.bcreep_active = False
         self.bcreep_events = 0
         self.bcreep_seconds = 0.0
@@ -1279,6 +1282,10 @@ class RaceNodeReal(Node):
             # Disarm before releasing estop; no publish can interleave.
             self.started = False
             self.estop = want
+            if want:
+                self.recov_lat0 = None
+                self.recov_diverged = False
+                self.recov_still_since = None
             self.kappa_prev = 0.
             self.lat_i = 0.
             self.last_ctl = None
@@ -3215,6 +3222,20 @@ class RaceNodeReal(Node):
                      % (abs(lat_err) - abs(lat0), lat0, lat_err))
         if not self.recov_diverged:
             return v_cmd, kappa, stop_reasons
+        if abs(float(getattr(self, 'v_meas', 0.0))) < 0.05:
+            still = getattr(self, 'recov_still_since', None)
+            if still is None:
+                self.recov_still_since = still = now
+            if now - still >= getattr(self, 'recov_release_s', float('inf')):
+                self.recov_lat0 = float(lat_err)
+                self.recov_diverged = False
+                self.recov_still_since = None
+                self.recov_releases = getattr(self, 'recov_releases', 0) + 1
+                self.log('복구 전진 금지를 %.1f s 정지 뒤 푼다: 지금 자리(%.2f m)를 새 기준으로 삼는다'
+                         % (self.recov_release_s, lat_err))
+                return v_cmd, kappa, stop_reasons
+        else:
+            self.recov_still_since = None
         if v_cmd > 0.0:
             v_cmd, kappa = 0.0, 0.0
         return v_cmd, kappa, stop_reasons + ['recovery_diverging']
@@ -3939,6 +3960,7 @@ def summarize(session, args, node):
                                else round(float(node.bcreep_min_scan_clear), 4)),
         },
         'recovery_diverging_events': getattr(node, 'recov_events', 0),
+        'recovery_releases': getattr(node, 'recov_releases', 0),
         'reverse': {
             'events': getattr(node, 'rev_events', 0),
             'refused': dict(getattr(node, 'rev_refused', {})),
