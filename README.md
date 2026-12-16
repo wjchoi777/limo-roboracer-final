@@ -1,24 +1,91 @@
 # limo-roboracer-final
 
-AgileX LIMO 실차 자율주행 스택 (ROS 2 Humble). 배포 브랜치는 `main`, 최신 태그는 `real-final-17`다.
-실제 라이다 수신·매핑 품질·실차 주행 검증은 현장에서 남아 있다.
+AgileX LIMO PRO 시험 주행 코드 (ROS 2 Humble). 아래 순서대로 로봇 터미널에 친다.
 
-시험 당일은 로봇 화면과 무선 키보드만 쓰고 네 단어로 끝낸다 — `i` → `rr` → `go` → `bye`.
-기종(PRO · LIMO1)은 명령이 보드에서 스스로 판별한다. 첫 줄은 이것이고, 나머지는
-[RUNBOOK.md](RUNBOOK.md) 0절을 따른다.
+## 시험 순서 (복사해서 쓰기)
+
+### 1. 코드 받기 — 와이파이 켠 상태, 한 번
+
+처음이거나 `bye` 로 지운 뒤:
 
 ```bash
-git clone --depth 1 https://github.com/wjchoi777/limo-roboracer-final ~/Documents/limo-roboracer-final && ~/Documents/limo-roboracer-final/i
+git clone https://github.com/wjchoi777/limo-roboracer-final ~/Documents/limo-roboracer-final
+~/Documents/limo-roboracer-final/i
 ```
 
-`i` 가 `~/.bashrc` 에 `source .../sc.sh` 한 줄을 넣고 `sp`(저장소 갱신 + 기종 이미지 + 맵 설치)를
-돌린다. 그 뒤 `rr` 한 단어가 정리·bringup·통신 점검·경로·주행까지 한 창에서 처리하고, 출발은
-그 창에 `go`, 정리는 `bye` 다. 기종별 드라이버 워크스페이스는 컨테이너 안에서도 직접 source한다.
+이미 받아 둔 차:
 
-매핑은 `ros2 launch real/launch/mapping.launch.py`, 주행은
-`ros2 launch real/launch/race.launch.py`다. 기본 맵은 `track`, PRO 속도 상한은 1.0 m/s다.
-이번 매핑의 맵과 궤적으로 새 경로를 생성해 PASS일 때만 출발할 수 있다.
-새 매핑이나 경로 생성이 실패하면 이전 파일로 출발하지 않는다.
+```bash
+cd ~/Documents/limo-roboracer-final
+git pull
+sp
+```
+
+`sudo` 비밀번호를 물으면 넣는다. 마지막 줄이 `sp 실패: [맵]` 이어도 괜찮다(맵은 시험장에서 넣는다).
+그다음 **터미널을 닫고 새로 연다**. 새 터미널에서 `sc` 를 치면 명령 목록이 나온다.
+
+### 2. 시험장 — 와이파이 끄고
+
+| 순서 | 할 일 | 칠 것 |
+|---|---|---|
+| 1 | 맵 `.yaml` + `.pgm` 을 `~/Downloads` 로 끌어다 놓고 USB 를 뺀다 | `xm` |
+| 2 | 트랙 밖에서: RViz 에 출발선을 찍고 **시계 방향으로** 드래그 → `경로 저장 끝` | `xp` |
+| 3 | 차를 출발선에 진행 방향으로 올린다 | `rr` |
+| 4 | 새 터미널: **2D Pose Estimate** 로 차 자리·방향을 찍고 RViz 를 닫는다 | `rv` |
+| 5 | `출발 준비 완료` 뒤 심판 신호에 3번 창에 | `go` |
+
+```bash
+xm
+```
+
+```bash
+xp
+```
+
+```bash
+rr
+```
+
+```bash
+rv
+```
+
+```bash
+go
+```
+
+### 3. 주행 중
+
+- **비상정지 = 리모컨 켜기.** 리모컨을 끄면 키보드 없이 스스로 다시 출발한다.
+- 상대가 앞에 서 있고 우리 차가 1 m 안으로 다가가면 닿기 전에 리모컨을 켠다. 상대가 치워지면 끈다.
+- 3번 창 키보드: `stop` 정지 · `clear` 해제 · `go` 출발 · `pose` 레이저로 자리 다시 찾기 · Ctrl+C 종료
+
+### 4. 막히면
+
+| 증상 | 할 것 |
+|---|---|
+| `xm` 이 "후보가 여러 개" | `xm ~/Downloads/<폴더이름>` |
+| `REFUSING TO START … 지도 일치` | `rv` 로 차 자리를 다시 찍는다 (방향 10° 안쪽) |
+| 경로를 잘못 만들었다 (방향 반대 등) | Ctrl+C 뒤 `xp` (이전 경로는 `maps/exam/old/` 로 옮겨진다) |
+| 같은 맵으로 다시 달린다 | `rr` 부터 (경로는 남아 있다) |
+| 반대편 출발선에서 출발 | 경로 그대로. 차를 진행 방향으로 놓고 `rr` → `rv` → `go` |
+| 위치추정이 계속 이상하다 | 아래 한 줄 뒤 `rr` 부터 다시 (AMCL 로 되돌림) |
+
+```bash
+sed -i 's/^    mode: tracker$/    mode: amcl/' ~/Documents/limo-roboracer-final/real/config/robot.yaml
+```
+
+### 5. 끝나면
+
+로그가 필요하면 `~/Documents/limo-roboracer-final/logs` 를 먼저 복사한다. `bye` 는 저장소 폴더까지 지운다(이미지는 남긴다).
+
+```bash
+bye
+```
+
+---
+
+## 참고
 
 구조·측정값·한계·결정 기록은 [NOTES.md](NOTES.md)에 있다.
 
