@@ -159,6 +159,20 @@ class WhatTheyRun(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(res.stdout.splitlines(), ['-d', str(REPO / 'real/launch/real.rviz')])
 
+    def test_rv_talks_on_the_same_transport_as_rr(self):
+        probe = 'rviz2() {{ echo "$RMW_IMPLEMENTATION $ROS_LOCALHOST_ONLY ${{CYCLONEDDS_URI:-none}}"; }}'
+        for env, want in (('ROS_LOCALHOST_ONLY=0 CYCLONEDDS_URI=x', 'rmw_fastrtps_cpp 1 none'),
+                          ('LIMO_RR_TRANSPORT=cyclone_lo', 'rmw_cyclonedds_cpp 0 file://')):
+            res = bash(f'''source {shlex.quote(str(SC))}
+                PATH=/nonexistent
+                limo_sc_source_ros() {{ {probe.format()} }}
+                export {env}
+                rv''')
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertTrue(res.stdout.strip().startswith(want), res.stdout)
+        self.assertIn('ROS_LOCALHOST_ONLY="$EXAM_LOCALHOST"', HOST_SH)
+        self.assertIn('EXAM_RMW=rmw_fastrtps_cpp', HOST_SH)
+
     def test_the_map_copy_needs_a_source_and_calls_the_tool(self):
         body = body_of('mc')
         self.assertIn('real/race/tools/exam_map.py', body)
