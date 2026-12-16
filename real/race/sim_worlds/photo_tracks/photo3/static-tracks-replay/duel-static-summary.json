@@ -22,7 +22,8 @@
       "fresh_wall_only": 0,
       "fresh_wall_only_ids": [],
       "gt_unmatched_rows": 0,
-      "minimum_wall_m": 0.42119827576282115
+      "minimum_wall_m": 0.42119827576282115,
+      "logged_events_verified": 115
     },
     "joon": {
       "occurrences": 453,
@@ -45,7 +46,12 @@
       "fresh_wall_only": 0,
       "fresh_wall_only_ids": [],
       "gt_unmatched_rows": 0,
-      "minimum_wall_m": 0.5172850421829518
+      "minimum_wall_m": 0.5172850421829518,
+      "logged_events_verified": 173
     }
+  },
+  "commits": {
+    "user": "1e487ef6a42441361cb8d5a5c7db90e5a755a34a",
+    "joon": "387fef5d9401b5e607a267e4b82ff87a79c11c2d"
   }
 }

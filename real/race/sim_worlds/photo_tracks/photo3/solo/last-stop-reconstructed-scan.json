@@ -47,5 +47,18 @@
     "estimated_forward_clearance_m": 0,
     "nearest_wall_piece": "wall_0152",
     "wall_footprint_distance_m": 0.002034994557689185
+  },
+  "reconstructed_return_wall_filter_check": {
+    "raw_point_clearance_m": 0.025,
+    "pose_correction_candidate_clearance_m": 0.025,
+    "wall_reject_threshold_m": 0.12372760332674648,
+    "historical_yaw_sigma_rad": 0.0175,
+    "historical_alignment_candidate": [
+      0.0,
+      0.05,
+      0.03
+    ],
+    "passes_to_obstacle_clustering_raw": false,
+    "passes_to_obstacle_clustering_with_candidate": false
   }
 }

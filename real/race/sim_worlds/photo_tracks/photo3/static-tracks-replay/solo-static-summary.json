@@ -1,0 +1,38 @@
+{
+  "run": "photo3-solo-static-replay",
+  "kind": "instrumented_new_run",
+  "time": "LaserScan stamp, Gazebo clock and seconds after go",
+  "cutoff_m": 0.1,
+  "fresh_max_last_hit_age_wall_s": 0.3,
+  "range_definition": "static track centre to occupied footprint; zero inside footprint",
+  "stats": {
+    "user": {
+      "occurrences": 318,
+      "frames": 162,
+      "ids": [
+        1,
+        2
+      ],
+      "within_10cm_wall": 0,
+      "within_10cm_cone_base": 318,
+      "within_10cm_rival": 0,
+      "within_10cm_wall_only": 0,
+      "wall_only_ids": [],
+      "fresh_wall_only": 0,
+      "fresh_wall_only_ids": [],
+      "gt_unmatched_rows": 0,
+      "minimum_wall_m": 0.8506032875496203,
+      "logged_events_verified": 162
+    }
+  },
+  "commits": {
+    "user": "1e487ef6a42441361cb8d5a5c7db90e5a755a34a"
+  },
+  "result": {
+    "exit_reason": "completed 10 laps",
+    "independent_gt_progress_laps": 10.0025,
+    "independent_gt_completed_laps": 10,
+    "simulation_seconds": 333.90062658245006,
+    "wall_seconds": 336.25564646720886
+  }
+}
