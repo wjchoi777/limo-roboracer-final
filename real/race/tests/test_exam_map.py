@@ -169,5 +169,51 @@ class LoaderAgreement(unittest.TestCase):
             self.assertTrue(done['image_out'].endswith('map.pgm'))
 
 
+class StalePath(unittest.TestCase):
+    def install_with_path(self, tmp):
+        run(source_dir(tmp), tmp)
+        dest = Path(tmp) / 'real/race/maps/exam'
+        for name in exam_map.DERIVED:
+            (dest / name).write_text('old')
+        return dest
+
+    def test_a_new_map_moves_the_old_path_aside(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = self.install_with_path(tmp)
+            other = Path(tmp) / 'usb2'
+            other.mkdir()
+            meta = dict(META, origin=[-4.0, -4.0, 0.0])
+            (other / 'm.yaml').write_text(yaml.safe_dump(meta))
+            (other / 'exam_track.pgm').write_bytes(PGM)
+            res = run(other, tmp)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            for name in exam_map.DERIVED:
+                self.assertFalse((dest / name).exists(), name)
+            olds = list((dest / 'old').iterdir())
+            self.assertEqual(len(olds), 1)
+            self.assertTrue((olds[0] / 'global_path.npz').is_file())
+            self.assertIn('이전 경로를 치웠다', res.stdout)
+
+    def test_the_same_map_again_keeps_the_computed_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = self.install_with_path(tmp)
+            src = Path(tmp) / 'usb'
+            res = run(src, tmp)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            for name in exam_map.DERIVED:
+                self.assertTrue((dest / name).is_file(), name)
+            self.assertFalse((dest / 'old').exists())
+            self.assertIn('이미 계산한 경로를 그대로 쓴다', res.stdout)
+
+    def test_a_changed_image_alone_counts_as_a_new_map(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = self.install_with_path(tmp)
+            src = Path(tmp) / 'usb'
+            (src / 'exam_track.pgm').write_bytes(HEADER.encode() + b'\x00' + b'\xff' * 15)
+            res = run(src, tmp)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertFalse((dest / 'global_path.npz').exists())
+
+
 if __name__ == '__main__':
     unittest.main()

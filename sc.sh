@@ -149,11 +149,15 @@ sp() {
     timeout 300 git pull --ff-only || echo '   sp 경고: git pull 이 안 됐다 — 지금 체크아웃 그대로 간다'
     echo '== sp [이미지] docker pull'
     if ! limo_sc_docker_t 2700 pull "$image"; then
-      echo "   sp: pull 실패 — $file 로 빌드한다"
-      limo_sc_docker_t 3600 build -t "$image" -f "$file" "$LIMO_SC_REPO/docker" || {
-        echo "sp 실패: [이미지] pull 과 빌드가 모두 실패했다 ($image)" >&2
-        return 1
-      }
+      if limo_sc_docker_t 60 image inspect "$image" >/dev/null 2>&1; then
+        echo "   sp: pull 실패 — 로컬에 있는 $image 를 그대로 쓴다"
+      else
+        echo "   sp: pull 실패 — $file 로 빌드한다"
+        limo_sc_docker_t 3600 build -t "$image" -f "$file" "$LIMO_SC_REPO/docker" || {
+          echo "sp 실패: [이미지] pull 과 빌드가 모두 실패했다 ($image)" >&2
+          return 1
+        }
+      fi
     fi
     if [ $# -ge 1 ]; then
       map="$1"
@@ -176,6 +180,31 @@ sp() {
 rr() {
   ( cd "$LIMO_SC_REPO" || return 1
     bash real/race/tools/exam_host.sh "${1:-exam}" )
+}
+
+xm() {
+  ( cd "$LIMO_SC_REPO" || return 1
+    local map
+    if [ $# -ge 1 ]; then
+      map="$1"
+    else
+      echo '== xm [맵] USB(/media) 와 ~/Downloads 에서 YAML + PGM 짝을 찾는다 (네트워크 안 씀)'
+      map="$(timeout 60 python3 real/race/tools/find_exam_map.py)" || {
+        echo 'xm 실패: [맵] 쓸 맵을 하나로 정하지 못했다 — 위 후보 중 하나를 xm <경로> 로 준다' >&2
+        return 1
+      }
+    fi
+    echo "== xm [맵] $map -> real/race/maps/exam"
+    timeout 60 python3 real/race/tools/exam_map.py "$map" || {
+      echo 'xm 실패: [맵] 맵 설치가 안 됐다 — 위 줄의 이유를 본다' >&2
+      return 1
+    }
+    echo '== xm 완료' )
+}
+
+xr() {
+  xm "$@" || return 1
+  rr exam
 }
 
 bye() {
@@ -279,6 +308,8 @@ limo_sc_wifi() {
 
 sc() {
   cat <<'HELP'
+xr [맵폴더]  시험장: USB 맵 설치 -> rr (RViz 에서 출발점 클릭 -> 경로 PASS -> 주행 창에 go)
+xm [맵폴더]  맵 설치만 (네트워크 안 씀, 맵이 바뀌면 이전 경로를 old/ 로 치운다)
 sp [맵폴더]  와이파이 켠 상태 1회: git pull + 기종 이미지 pull/빌드 + 맵 설치
              (폴더를 안 주면 USB·Downloads 에서 YAML+PGM 짝을 찾는다)
 rr [맵이름]  터미널 하나: 정리 -> bringup -> 통신 점검 -> 주행 (기본 exam)

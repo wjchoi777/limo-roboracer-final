@@ -12,8 +12,8 @@ REPO = Path(__file__).resolve().parents[3]
 SC = REPO / 'sc.sh'
 TEXT = SC.read_text()
 RUNBOOK = (REPO / 'RUNBOOK.md').read_text()
-SHORTCUTS = ('sp', 'rr', 'bye', 'bu', 'ct', 'dc', 'mc', 'mp', 'pt', 'rc', 'ep', 'er',
-             'rv', 'wf', 'wn', 'sc')
+SHORTCUTS = ('sp', 'rr', 'xm', 'xr', 'bye', 'bu', 'ct', 'dc', 'mc', 'mp', 'pt', 'rc', 'ep',
+             'er', 'rv', 'wf', 'wn', 'sc')
 INSTALLER = REPO / 'i'
 INSTALL_SH = INSTALLER.read_text()
 HOST_SH = (REPO / 'real/race/tools/exam_host.sh').read_text()
@@ -179,6 +179,33 @@ class WhatTheyRun(unittest.TestCase):
             body = body_of(name)
             for banned in ('speed', 'cov_xy_max', 'match_max', 'force', 'reverse'):
                 self.assertNotIn(banned, body)
+
+
+class ExamDay(unittest.TestCase):
+    def test_the_map_install_stays_off_the_network(self):
+        body = body_of('xm')
+        self.assertIn('find_exam_map.py', body)
+        self.assertIn('exam_map.py "$map"', body)
+        for word in ('git ', 'pull', 'docker', 'build', 'nmcli'):
+            self.assertNotIn(word, body)
+
+    def test_the_exam_word_installs_the_map_then_drives_the_exam_map(self):
+        lines = [l.strip() for l in body_of('xr').splitlines() if l.strip()]
+        self.assertEqual(lines, ['xm "$@" || return 1', 'rr exam'])
+
+    def test_a_failed_install_never_reaches_the_drive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            res = bash('source %s && rr() { echo DROVE; } && LIMO_SC_REPO=%s xr %s/none'
+                       % (SC, REPO, tmp))
+        self.assertNotIn('DROVE', res.stdout)
+        self.assertNotEqual(res.returncode, 0)
+
+    def test_setup_keeps_a_local_image_when_the_pull_fails_offline(self):
+        body = body_of('sp')
+        pull = body.index('pull "$image"')
+        local = body.index('image inspect "$image"', pull)
+        build = body.index('build -t "$image"', pull)
+        self.assertLess(local, build)
 
 
 class TwoCommands(unittest.TestCase):
@@ -538,7 +565,7 @@ class DriveScriptDryRun(unittest.TestCase):
 
 
 class SetupCommandRun(unittest.TestCase):
-    def run_sp(self, pull_ok=True):
+    def run_sp(self, pull_ok=True, local_image=False):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
@@ -547,7 +574,10 @@ class SetupCommandRun(unittest.TestCase):
         calls.mkdir()
         (stubs / 'docker').write_text(
             '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$CALLS/docker"\n'
-            'case "$1" in pull) exit %d;; esac\nexit 0\n' % (0 if pull_ok else 1))
+            'case "$1" in pull) exit %d;; esac\n'
+            'if [ "$1 $2" = "image inspect" ] && [ ! -f "$CALLS/built" ] && [ %d = 0 ]; then exit 1; fi\n'
+            'if [ "$1" = build ]; then : > "$CALLS/built"; fi\n'
+            'exit 0\n' % (0 if pull_ok else 1, 1 if local_image else 0))
         (stubs / 'git').write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "$CALLS/git"\n')
         (stubs / 'sudo').write_text('#!/usr/bin/env bash\ncase "$1" in -n|-v) exit 0;; esac\nexec "$@"\n')
         for name in ('docker', 'git', 'sudo'):
@@ -570,6 +600,12 @@ class SetupCommandRun(unittest.TestCase):
         self.assertIn('sp 실패: [맵]', res.stderr)
         self.assertFalse((REPO / 'real/race/maps/exam').exists(),
                          'a test must never install a map into the clone')
+
+    def test_a_failed_pull_keeps_a_local_image_without_building(self):
+        res, docker, _ = self.run_sp(pull_ok=False, local_image=True)
+        self.assertNotIn('build', docker)
+        self.assertIn('로컬에 있는 wj7777/limo_race:limo1-humble 를 그대로 쓴다', res.stdout)
+        self.assertIn('sp 실패: [맵]', res.stderr)
 
     def test_a_failed_pull_builds_the_image_for_this_model(self):
         res, docker, _ = self.run_sp(pull_ok=False)
