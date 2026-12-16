@@ -1,0 +1,726 @@
+model=PRO hostname=472ea2a74ea5 config=/workspace/limo-roboracer-final/logs/tmp/duel-photo3/user-1e487ef.yaml
+device-tree="override" sim=True timeout=610s logdir=/workspace/limo-roboracer-final/logs/tmp/photo3-solo-1e487ef
+--- race_node_real --mode unified ---
+none of /odometry/filtered, /odom/filtered is published, measured speed comes from /odom
+global path /workspace/limo-roboracer-final/real/race/maps/sim_exam8_deep/global_path.npz
+  built 2026-12-15T23:56:17 from map sim_exam8_deep
+  verdict PASS, seed official, points 400, kappa cap 1.8000
+executor: 4 threads, control timer 30 Hz on its own callback group, scan and planner on another; plan slowdown x1
+lidar frame "laser_link" at base_link + (0.1236, 0.0000) m, yaw +0.0000 rad from /tf_static
+  위치추정 수렴 대기 0 s: /amcl_pose 1회, cov 진행 none 횡 none yaw none, 지도 일치 0.025 m (목표 진행 <= 0.60, 횡 <= 0.25, yaw <= 0.20, 1.5 s 유지, 일치 <= 0.14 m)
+  위치추정 수렴 대기 1 s: /amcl_pose 10회, cov 진행 0.0004 횡 0.0004 yaw 0.0001, 지도 일치 0.025 m (목표 진행 <= 0.60, 횡 <= 0.25, yaw <= 0.20, 1.5 s 유지, 일치 <= 0.14 m)
+
+========================================================================
+  SELF CHECK
+    ok    /scan 9.5 Hz, 249 beams, 219.4 deg span
+    ok    /odom 611 messages
+    ok    map -> base_link fresh (0.000 s), pose (-3.27, -0.93, 1.62 rad)
+    ok    map -> odom: 146 messages, single publisher
+    ok    odom -> base_link: 611 messages, single publisher
+    ok    sim: motion_mode and battery checks skipped
+    ok    sim: /cmd_vel listener count not checked
+    ok    lidar matches the PRO profile in the config
+    ok    localization converged: covariance along 0.0004 across 0.0004 yaw 0.0001 over 46 /amcl_pose updates
+    ok    laser scan matches the map at this pose (0.025 m over 240 beams, limit 0.140 m)
+    ok    wall clearance at the start pose 0.506 m
+    ok    0.000 m from the global path
+    ok    scan alignment runs the C++ backend
+========================================================================
+
+  path 400 points, 21.44 m, speed 1.00..1.00 m/s, mode unified (v<=1.00, a_lat<=1.40)
+  start index 0, laps to run 10
+  lap plausibility floor 10.7 s (21.44 m at 1.00 m/s x 0.50); speed cap none
+  --yes: starting immediately
+
+holding, stop reasons: no_plan
+static tracks 1 (nearest 2.74 m), dynamic 0, align q 0.00
+obstacle idx 65-76: pass left offset +0.20 m, obstacle clearance 0.215 m (plan 0.215 m), wall clearance 0.316 m, feasible=True [rollout], speed cap 1.00
+REJOIN: blocked_plan, lateral error -0.001 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+REJOIN: back on the path at -0.001 m after 0.1 s
+REJOIN: blocked_plan, lateral error -0.005 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+REJOIN: back on the path at 0.002 m after 0.1 s
+static tracks 1 (nearest 1.30 m), dynamic 0, align q 0.00
+static tracks 1 (nearest 0.41 m), dynamic 0, align q 0.00
+obstacle passed, back to the global path
+static tracks 1 (nearest 1.11 m), dynamic 0, align q 0.00
+static tracks 1 (nearest 3.07 m), dynamic 0, align q 0.00
+10 s: scan 19.8 / 100.8 ms mean/max, plan_age max 0.206 s, cov 0.0004/0.0004/0.0001, align cpp, recovery 0 ok / 0 refused in 0.0 s, pre-corner 0 ok / 0 refused, 리모컨 비상정지 0회, 재정합 0통과 / 0거부, 복귀 타깃 거부 future_clear 3, budget 2, behind 1, 최장 막힘 0.0 s
+static tracks 1 (nearest 5.02 m), dynamic 0, align q 0.00
+obstacle idx 246-256: pass right offset -0.30 m, obstacle clearance 0.207 m (plan 0.207 m), wall clearance 0.214 m, feasible=True [rollout], speed cap 1.00
+static tracks 2 (nearest 2.19 m), dynamic 0, align q 0.00
+static tracks 2 (nearest 0.73 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error 0.014 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+REJOIN: back on the path at 0.010 m after 0.1 s
+REJOIN: blocked_plan, lateral error 0.003 m, forward recovery at 0.30 m/s
+REJOIN: back on the path at -0.001 m after 0.1 s
+static tracks 2 (nearest 0.98 m), dynamic 0, align q 0.00
+obstacle passed, back to the global path
+static tracks 2 (nearest 2.93 m), dynamic 0, align q 0.00
+static tracks 2 (nearest 4.71 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error -0.044 m, forward recovery at 0.30 m/s
+rejoin found no target for 7.0 s (lateral error -0.044 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked
+obstacle idx 59-63: pass right offset -0.02 m, obstacle clearance 0.225 m (plan 0.225 m), wall clearance 0.325 m, feasible=True [rollout], speed cap 0.76
+static tracks 2 (nearest 4.68 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+REJOIN: back on the path at 0.019 m after 0.1 s
+REJOIN: blocked_plan, lateral error 0.009 m, forward recovery at 0.30 m/s
+static tracks 2 (nearest 3.73 m), dynamic 0, align q 0.00
+lap 1: 26.07 s, max |lateral error| 0.352 m
+holding, stop reasons: blocked
+holding, stop reasons: blocked
+static tracks 2 (nearest 3.63 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+holding, stop reasons: blocked
+static tracks 2 (nearest 3.41 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+holding, stop reasons: blocked
+REJOIN: back on the path at 0.008 m after 5.9 s
+static tracks 2 (nearest 2.79 m), dynamic 0, align q 0.00
+static tracks 2 (nearest 1.35 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error -0.042 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+REJOIN: back on the path at -0.042 m after 0.1 s
+static tracks 2 (nearest 0.44 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error -0.041 m, forward recovery at 0.30 m/s
+REJOIN: back on the path at -0.037 m after 0.3 s
+static tracks 2 (nearest 0.82 m), dynamic 0, align q 0.00
+obstacle passed, back to the global path
+static tracks 2 (nearest 2.81 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error -0.026 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+REJOIN: back on the path at -0.028 m after 0.3 s
+obstacle idx 241-245: pass right offset -0.30 m, obstacle clearance 0.318 m (plan 0.318 m), wall clearance 0.125 m, feasible=True [rollout], speed cap 0.80
+REJOIN: blocked_plan, lateral error -0.013 m, forward recovery at 0.30 m/s
+static tracks 2 (nearest 4.47 m), dynamic 0, align q 0.00
+REJOIN: back on the path at -0.007 m after 0.3 s
+REJOIN: blocked_plan, lateral error -0.010 m, forward recovery at 0.30 m/s
+REJOIN: back on the path at -0.004 m after 0.1 s
+REJOIN: blocked_plan, lateral error 0.032 m, forward recovery at 0.30 m/s
+rejoin found no target for 0.6 s (lateral error 0.032 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked
+static tracks 2 (nearest 3.62 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+REJOIN: blocked_plan, lateral error 0.010 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+static tracks 2 (nearest 3.11 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+rejoin found no target for 0.5 s (lateral error 0.001 m, plan blocked): handing back to the frenet plan from here
+계획이 1.0 s 막혔다 (blocked): 앞 1.05 m 가 비어 있어 0.10 m/s 로 전진한다
+holding: final command trajectory timed out (blocked_creep)
+static tracks 2 (nearest 3.03 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error 0.010 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+REJOIN: back on the path at 0.017 m after 0.6 s
+static tracks 2 (nearest 2.20 m), dynamic 0, align q 0.00
+static tracks 2 (nearest 0.73 m), dynamic 0, align q 0.00
+static tracks 2 (nearest 0.77 m), dynamic 0, align q 0.00
+obstacle passed, back to the global path
+static tracks 2 (nearest 2.68 m), dynamic 0, align q 0.00
+static tracks 2 (nearest 4.48 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error -0.039 m, forward recovery at 0.30 m/s
+rejoin found no target for 11.4 s (lateral error -0.039 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked
+obstacle idx 60-64: pass left offset +0.15 m, obstacle clearance 0.299 m (plan 0.299 m), wall clearance 0.225 m, feasible=True [rollout], speed cap 0.95
+static tracks 2 (nearest 4.70 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+lap 2: 36.87 s, max |lateral error| 0.356 m
+REJOIN: blocked_plan, lateral error -0.009 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+static tracks 2 (nearest 3.57 m), dynamic 0, align q 0.00
+rejoin found no target for 0.5 s (lateral error -0.009 m, plan blocked): handing back to the frenet plan from here
+계획이 1.0 s 막혔다 (blocked): 앞 1.87 m 가 비어 있어 0.10 m/s 로 전진한다
+REJOIN: blocked_plan, lateral error -0.001 m, forward recovery at 0.30 m/s
+static tracks 2 (nearest 3.42 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+holding, stop reasons: blocked
+REJOIN: back on the path at 0.013 m after 1.6 s
+static tracks 2 (nearest 2.92 m), dynamic 0, align q 0.00
+static tracks 2 (nearest 1.45 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error -0.040 m, forward recovery at 0.30 m/s
+REJOIN: back on the path at -0.041 m after 0.1 s
+static tracks 2 (nearest 0.45 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error -0.039 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+REJOIN: back on the path at -0.038 m after 0.1 s
+REJOIN: blocked_plan, lateral error -0.079 m, forward recovery at 0.30 m/s
+rejoin found no target for 1.4 s (lateral error -0.079 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked
+static tracks 2 (nearest 0.71 m), dynamic 0, align q 0.00
+obstacle passed, back to the global path
+static tracks 2 (nearest 2.55 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error -0.032 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+static tracks 2 (nearest 4.50 m), dynamic 0, align q 0.00
+obstacle idx 242-246: pass right offset -0.30 m, obstacle clearance 0.266 m (plan 0.266 m), wall clearance 0.135 m, feasible=True [rollout], speed cap 0.80
+REJOIN: back on the path at 0.005 m after 0.4 s
+REJOIN: blocked_plan, lateral error -0.016 m, forward recovery at 0.30 m/s
+REJOIN: back on the path at -0.013 m after 0.3 s
+REJOIN: blocked_plan, lateral error -0.008 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+REJOIN: back on the path at 0.018 m after 0.6 s
+REJOIN: blocked_plan, lateral error 0.019 m, forward recovery at 0.30 m/s
+static tracks 2 (nearest 4.09 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+rejoin found no target for 0.5 s (lateral error 0.019 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked
+static tracks 2 (nearest 3.65 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+REJOIN: blocked_plan, lateral error 0.049 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+static tracks 2 (nearest 3.48 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+map -> base_link is 0.53 s old, holding stop
+REJOIN: back on the path at 0.051 m after 3.0 s
+holding, stop reasons: blocked, plan_stale
+map -> base_link is 0.59 s old, holding stop
+holding, stop reasons: blocked, plan_stale
+map -> base_link is 0.50 s old, holding stop
+holding, stop reasons: blocked, plan_stale
+map -> base_link is 0.52 s old, holding stop
+static tracks 2 (nearest 3.37 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error 0.049 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+holding, stop reasons: blocked
+standstill has lasted 4.5 s, past the 4.5 s supervisor limit
+REJOIN: back on the path at 0.049 m after 1.3 s
+REJOIN: blocked_plan, lateral error 0.037 m, forward recovery at 0.30 m/s
+rejoin found no target for 0.7 s (lateral error 0.037 m, plan blocked): handing back to the frenet plan from here
+static tracks 2 (nearest 2.88 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+static tracks 2 (nearest 1.36 m), dynamic 0, align q 0.00
+static tracks 2 (nearest 0.44 m), dynamic 0, align q 0.00
+obstacle passed, back to the global path
+static tracks 2 (nearest 1.72 m), dynamic 0, align q 0.00
+static tracks 2 (nearest 3.59 m), dynamic 0, align q 0.00
+static tracks 2 (nearest 5.30 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error -0.044 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+REJOIN: back on the path at -0.019 m after 0.3 s
+REJOIN: blocked_plan, lateral error -0.005 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+map -> base_link is 0.54 s old, holding stop
+REJOIN: back on the path at 0.015 m after 2.0 s
+holding, stop reasons: blocked, plan_stale
+static tracks 2 (nearest 4.38 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error 0.015 m, forward recovery at 0.30 m/s
+rejoin found no target for 1.2 s (lateral error 0.015 m, plan blocked): handing back to the frenet plan from here
+obstacle idx 67-71: pass left offset +0.25 m, obstacle clearance 0.209 m (plan 0.209 m), wall clearance 0.250 m, feasible=True [rollout], speed cap 0.81
+holding, stop reasons: blocked
+lap 3: 42.61 s, max |lateral error| 0.363 m
+static tracks 2 (nearest 3.27 m), dynamic 0, align q 0.00
+static tracks 2 (nearest 1.61 m), dynamic 0, align q 0.00
+static tracks 2 (nearest 0.47 m), dynamic 0, align q 0.00
+static tracks 2 (nearest 0.63 m), dynamic 0, align q 0.00
+obstacle passed, back to the global path
+static tracks 2 (nearest 2.36 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error -0.031 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+static tracks 2 (nearest 4.42 m), dynamic 0, align q 0.00
+obstacle idx 242-246: pass right offset -0.30 m, obstacle clearance 0.274 m (plan 0.274 m), wall clearance 0.125 m, feasible=True [rollout], speed cap 0.80
+REJOIN: back on the path at 0.002 m after 0.6 s
+REJOIN: blocked_plan, lateral error -0.020 m, forward recovery at 0.30 m/s
+REJOIN: back on the path at -0.023 m after 0.1 s
+REJOIN: blocked_plan, lateral error -0.008 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+REJOIN: back on the path at -0.000 m after 0.1 s
+REJOIN: blocked_plan, lateral error 0.038 m, forward recovery at 0.30 m/s
+REJOIN: back on the path at 0.035 m after 0.1 s
+REJOIN: blocked_plan, lateral error 0.037 m, forward recovery at 0.30 m/s
+static tracks 2 (nearest 3.83 m), dynamic 0, align q 0.00holding, stop reasons: blocked
+
+REJOIN: back on the path at 0.045 m after 0.8 s
+REJOIN: blocked_plan, lateral error 0.047 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+REJOIN: back on the path at 0.044 m after 0.6 s
+REJOIN: blocked_plan, lateral error 0.041 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+static tracks 2 (nearest 3.34 m), dynamic 0, align q 0.00
+rejoin found no target for 0.5 s (lateral error 0.033 m, plan blocked): handing back to the frenet plan from here
+계획이 1.0 s 막혔다 (blocked): 앞 1.49 m 가 비어 있어 0.10 m/s 로 전진한다
+holding: final command trajectory timed out (blocked_creep)
+holding, stop reasons: blocked
+static tracks 2 (nearest 3.04 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error 0.005 m, forward recovery at 0.30 m/s
+REJOIN: back on the path at 0.011 m after 0.4 s
+static tracks 2 (nearest 1.67 m), dynamic 0, align q 0.00
+static tracks 2 (nearest 0.48 m), dynamic 0, align q 0.00
+static tracks 2 (nearest 1.48 m), dynamic 0, align q 0.00
+obstacle passed, back to the global path
+static tracks 2 (nearest 3.49 m), dynamic 0, align q 0.00
+static tracks 2 (nearest 5.23 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error -0.041 m, forward recovery at 0.30 m/s
+rejoin found no target for 10.8 s (lateral error -0.041 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked
+obstacle idx 60-64: pass left offset +0.15 m, obstacle clearance 0.302 m (plan 0.302 m), wall clearance 0.175 m, feasible=True [rollout], speed cap 0.91
+holding, stop reasons: blocked
+static tracks 2 (nearest 4.52 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error 0.025 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+REJOIN: back on the path at 0.020 m after 0.1 s
+REJOIN: blocked_plan, lateral error 0.013 m, forward recovery at 0.30 m/s
+rejoin found no target for 0.5 s (lateral error 0.011 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked
+static tracks 2 (nearest 3.90 m), dynamic 0, align q 0.00
+lap 4: 31.95 s, max |lateral error| 0.374 m
+holding, stop reasons: blocked
+REJOIN: blocked_plan, lateral error 0.016 m, forward recovery at 0.30 m/s
+holding: final command trajectory timed out (rejoin)
+holding, stop reasons: blocked
+static tracks 2 (nearest 3.44 m), dynamic 0, align q 0.00
+REJOIN: back on the path at 0.030 m after 1.5 s
+static tracks 2 (nearest 2.40 m), dynamic 0, align q 0.00
+static tracks 2 (nearest 1.02 m), dynamic 0, align q 0.00
+static tracks 2 (nearest 0.40 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error -0.080 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+REJOIN: back on the path at -0.056 m after 0.2 s
+obstacle passed, back to the global path
+static tracks 2 (nearest 1.54 m), dynamic 0, align q 0.00
+static tracks 2 (nearest 3.58 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error -0.025 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+REJOIN: back on the path at -0.023 m after 0.3 s
+REJOIN: blocked_plan, lateral error -0.018 m, forward recovery at 0.30 m/s
+obstacle idx 244-248: pass right offset -0.35 m, obstacle clearance 0.248 m (plan 0.248 m), wall clearance 0.103 m, feasible=True [rollout], speed cap 0.88
+REJOIN: back on the path at -0.004 m after 0.4 s
+static tracks 2 (nearest 4.33 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error 0.003 m, forward recovery at 0.30 m/s
+rejoin found no target for 0.7 s (lateral error 0.003 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked
+holding, stop reasons: blocked
+REJOIN: blocked_plan, lateral error 0.038 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+static tracks 2 (nearest 3.61 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+rejoin found no target for 0.5 s (lateral error 0.048 m, plan blocked): handing back to the frenet plan from here
+static tracks 2 (nearest 3.42 m), dynamic 0, align q 0.00
+static tracks 2 (nearest 1.79 m), dynamic 0, align q 0.00
+static tracks 2 (nearest 0.51 m), dynamic 0, align q 0.00
+static tracks 2 (nearest 1.15 m), dynamic 0, align q 0.00
+obstacle passed, back to the global path
+static tracks 2 (nearest 3.12 m), dynamic 0, align q 0.00
+static tracks 2 (nearest 4.90 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error -0.040 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+REJOIN: back on the path at -0.014 m after 0.3 s
+obstacle idx 62-66: pass left offset +0.20 m, obstacle clearance 0.265 m (plan 0.265 m), wall clearance 0.175 m, feasible=True [rollout], speed cap 0.95
+REJOIN: blocked_plan, lateral error -0.010 m, forward recovery at 0.30 m/s
+static tracks 2 (nearest 4.45 m), dynamic 0, align q 0.00
+REJOIN: back on the path at -0.025 m after 0.3 s
+REJOIN: blocked_plan, lateral error -0.006 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+REJOIN: back on the path at -0.016 m after 0.2 s
+REJOIN: blocked_plan, lateral error -0.016 m, forward recovery at 0.30 m/s
+REJOIN: back on the path at -0.021 m after 0.6 s
+lap 5: 32.39 s, max |lateral error| 0.364 m
+REJOIN: blocked_plan, lateral error -0.004 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+static tracks 2 (nearest 3.48 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+REJOIN: back on the path at 0.025 m after 1.9 s
+static tracks 2 (nearest 2.96 m), dynamic 0, align q 0.00
+static tracks 2 (nearest 1.47 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error -0.039 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+static tracks 2 (nearest 0.44 m), dynamic 0, align q 0.00
+REJOIN: back on the path at -0.036 m after 0.3 s
+static tracks 2 (nearest 0.91 m), dynamic 0, align q 0.00
+obstacle passed, back to the global path
+static tracks 2 (nearest 2.84 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error -0.034 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+static tracks 2 (nearest 4.40 m), dynamic 0, align q 0.00
+obstacle idx 242-246: pass right offset -0.30 m, obstacle clearance 0.283 m (plan 0.283 m), wall clearance 0.135 m, feasible=True [rollout], speed cap 0.80
+REJOIN: back on the path at -0.005 m after 0.3 s
+REJOIN: blocked_plan, lateral error -0.000 m, forward recovery at 0.30 m/s
+REJOIN: back on the path at 0.010 m after 0.3 s
+REJOIN: blocked_plan, lateral error 0.013 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+holding, stop reasons: blocked
+REJOIN: back on the path at 0.041 m after 1.2 s
+static tracks 2 (nearest 4.31 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error 0.048 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+holding, stop reasons: blocked
+static tracks 2 (nearest 4.05 m), dynamic 0, align q 0.00
+rejoin found no target for 0.5 s (lateral error 0.023 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked
+static tracks 2 (nearest 3.65 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error 0.103 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+holding, stop reasons: blocked
+static tracks 2 (nearest 3.55 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+holding, stop reasons: blocked
+rejoin found no target for 0.5 s (lateral error 0.142 m, plan blocked): handing back to the frenet plan from here
+static tracks 2 (nearest 3.50 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked, creep_scan_blocked
+holding, stop reasons: blocked, creep_scan_blocked
+앞이 0.12 m 로 막혀 2.0 s 정지: 0.50 m 후진 시작 (1회째)
+후진 중단(scan_behind): 0.01 m 물러남
+REJOIN: blocked_plan, lateral error 0.134 m, forward recovery at 0.30 m/s
+static tracks 2 (nearest 3.50 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+holding, stop reasons: blocked
+static tracks 2 (nearest 3.41 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+rejoin found no target for 0.6 s (lateral error 0.177 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked, creep_scan_blocked
+static tracks 2 (nearest 3.41 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.176 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+static tracks 2 (nearest 3.35 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+holding, stop reasons: blocked
+rejoin found no target for 0.5 s (lateral error 0.217 m, plan blocked): handing back to the frenet plan from here
+static tracks 2 (nearest 3.32 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.217 m, forward recovery at 0.30 m/s
+static tracks 2 (nearest 3.32 m), dynamic 0, align q 0.00
+standstill has lasted 4.5 s, past the 4.5 s supervisor limit
+holding, stop reasons: blocked
+WARNING: standing still for more than 5 s - a real run would be judged as not fully autonomous
+holding, stop reasons: blocked
+rejoin found no target for 0.5 s (lateral error 0.226 m, plan blocked): handing back to the frenet plan from here
+static tracks 2 (nearest 3.26 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked, creep_scan_blocked
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.226 m, forward recovery at 0.30 m/s
+rejoin found no target for 0.5 s (lateral error 0.226 m, plan blocked): handing back to the frenet plan from here
+계획이 3.0 s 막혔다: 런타임 정적 트랙을 비우고 다시 계획한다 (1/3, 맵에 있는 장애물은 그대로)
+static tracks 1 (nearest 2.78 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+static tracks 1 (nearest 1.30 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error 0.016 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+REJOIN: back on the path at 0.014 m after 0.1 s
+static tracks 1 (nearest 0.48 m), dynamic 0, align q 0.00
+static tracks 1 (nearest 1.48 m), dynamic 0, align q 0.00
+obstacle passed, back to the global path
+static tracks 1 (nearest 3.51 m), dynamic 0, align q 0.00
+static tracks 1 (nearest 5.21 m), dynamic 0, align q 0.00
+static tracks 1 (nearest 5.91 m), dynamic 0, align q 0.00
+lap 6: 52.63 s, max |lateral error| 0.489 m
+obstacle idx 65-77: pass left offset +0.20 m, obstacle clearance 0.229 m (plan 0.229 m), wall clearance 0.316 m, feasible=True [rollout], speed cap 1.00
+static tracks 2 (nearest 1.91 m), dynamic 0, align q 0.00
+static tracks 2 (nearest 0.68 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error -0.045 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+REJOIN: back on the path at -0.043 m after 0.1 s
+REJOIN: blocked_plan, lateral error -0.037 m, forward recovery at 0.30 m/s
+rejoin found no target for 0.5 s (lateral error -0.037 m, plan blocked): handing back to the frenet plan from here
+static tracks 2 (nearest 0.42 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+map -> base_link is 0.50 s old, holding stop
+map -> base_link is 0.62 s old, holding stop
+holding, stop reasons: plan_stale
+map -> base_link is 0.52 s old, holding stop
+holding, stop reasons: plan_stale
+static tracks 2 (nearest 0.81 m), dynamic 0, align q 0.00
+map -> base_link is 0.53 s old, holding stop
+map -> base_link is 0.63 s old, holding stop
+map -> base_link is 0.62 s old, holding stop
+holding, stop reasons: plan_stale
+map -> base_link is 0.50 s old, holding stop
+holding, stop reasons: plan_stale
+map -> base_link is 0.51 s old, holding stop
+standstill has lasted 4.5 s, past the 4.5 s supervisor limit
+holding, stop reasons: plan_stale
+static tracks 2 (nearest 0.96 m), dynamic 0, align q 0.00
+obstacle passed, back to the global path
+static tracks 2 (nearest 2.16 m), dynamic 0, align q 0.00
+static tracks 2 (nearest 3.86 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error -0.024 m, forward recovery at 0.30 m/s
+holding: final command trajectory timed out (rejoin)
+holding, stop reasons: blocked
+holding, stop reasons: blocked
+static tracks 2 (nearest 4.47 m), dynamic 0, align q 0.00
+obstacle idx 243-247: pass right offset -0.30 m, obstacle clearance 0.240 m (plan 0.240 m), wall clearance 0.146 m, feasible=True [rollout], speed cap 0.91
+REJOIN: back on the path at -0.000 m after 1.8 s
+REJOIN: blocked_plan, lateral error -0.017 m, forward recovery at 0.30 m/s
+rejoin found no target for 0.6 s (lateral error -0.017 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked
+holding, stop reasons: blocked
+static tracks 2 (nearest 4.09 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error 0.044 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+holding, stop reasons: blocked
+static tracks 2 (nearest 3.80 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+static tracks 2 (nearest 3.61 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+holding, stop reasons: blocked
+holding, stop reasons: blocked
+static tracks 2 (nearest 3.45 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+holding, stop reasons: blocked
+static tracks 2 (nearest 3.38 m), dynamic 0, align q 0.00
+rejoin found no target for 0.5 s (lateral error 0.137 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked, creep_scan_blocked
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.137 m, forward recovery at 0.30 m/s
+static tracks 2 (nearest 3.38 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+holding, stop reasons: blocked
+static tracks 2 (nearest 3.33 m), dynamic 0, align q 0.00
+standstill has lasted 4.5 s, past the 4.5 s supervisor limit
+holding, stop reasons: blocked
+holding, stop reasons: blocked
+static tracks 2 (nearest 3.24 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+holding, stop reasons: blocked
+static tracks 2 (nearest 3.15 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+rejoin found no target for 0.5 s (lateral error 0.178 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked
+static tracks 2 (nearest 3.05 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.178 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+static tracks 2 (nearest 3.01 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+holding, stop reasons: blocked
+static tracks 2 (nearest 2.85 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked
+rejoin found no target for 0.5 s (lateral error 0.209 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked
+static tracks 2 (nearest 2.69 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.209 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked
+static tracks 2 (nearest 2.69 m), dynamic 0, align q 0.00
+standstill has lasted 4.5 s, past the 4.5 s supervisor limit
+rejoin found no target for 0.5 s (lateral error 0.221 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked
+holding, stop reasons: blocked, creep_scan_blocked
+static tracks 2 (nearest 2.65 m), dynamic 0, align q 0.00
+REJOIN: blocked_plan, lateral error 0.221 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked, creep_scan_blocked
+rejoin found no target for 0.5 s (lateral error 0.221 m, plan blocked): handing back to the frenet plan from here
+계획이 3.1 s 막혔다: 런타임 정적 트랙을 비우고 다시 계획한다 (1/3, 맵에 있는 장애물은 그대로)
+holding, stop reasons: blocked
+static tracks 1 (nearest 2.65 m), dynamic 0, align q 0.00
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.001 m, forward recovery at 0.30 m/s
+standstill has lasted 9.5 s, past the 4.5 s supervisor limit
+rejoin found no target for 0.6 s (lateral error 0.001 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked, creep_scan_blocked
+static tracks 1 (nearest 2.64 m), dynamic 0, align q 0.00
+계획이 3.0 s 막혔다: 런타임 정적 트랙을 비우고 다시 계획한다 (1/3, 맵에 있는 장애물은 그대로)
+holding, stop reasons: blocked
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked, creep_scan_blocked
+static tracks 1 (nearest 2.44 m), dynamic 0, align q 0.02
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked, creep_scan_blocked
+계획이 3.0 s 막혔다: 런타임 정적 트랙을 비우고 다시 계획한다 (1/3, 맵에 있는 장애물은 그대로)
+holding, stop reasons: blocked, creep_scan_blocked
+static tracks 1 (nearest 2.45 m), dynamic 0, align q 0.03
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked, creep_scan_blocked
+계획이 5.0 s 막혔다: 런타임 정적 트랙을 비우고 다시 계획한다 (2/3, 맵에 있는 장애물은 그대로)
+holding, stop reasons: blocked, creep_scan_blocked
+standstill has lasted 4.5 s, past the 4.5 s supervisor limit
+static tracks 1 (nearest 2.45 m), dynamic 0, align q 0.04
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked, creep_scan_blocked
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+계획이 7.1 s 막혔다: 런타임 정적 트랙을 비우고 다시 계획한다 (3/3, 맵에 있는 장애물은 그대로)
+holding, stop reasons: blocked, creep_scan_blocked
+static tracks 1 (nearest 2.45 m), dynamic 0, align q 0.04
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked, creep_scan_blocked
+static tracks 1 (nearest 2.44 m), dynamic 0, align q 0.03
+holding, stop reasons: blocked, creep_scan_blocked
+standstill has lasted 9.5 s, past the 4.5 s supervisor limit
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked, creep_scan_blocked
+static tracks 1 (nearest 2.44 m), dynamic 0, align q 0.03
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked, creep_scan_blocked
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+static tracks 1 (nearest 2.45 m), dynamic 0, align q 0.02
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked, creep_scan_blocked
+holding, stop reasons: blocked, creep_scan_blocked
+standstill has lasted 14.5 s, past the 4.5 s supervisor limit
+static tracks 1 (nearest 2.45 m), dynamic 0, align q 0.03
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked, creep_scan_blocked
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked, creep_scan_blocked
+static tracks 1 (nearest 2.45 m), dynamic 0, align q 0.02
+holding, stop reasons: blocked, creep_scan_blocked
+map -> base_link is 0.51 s old, holding stop
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked, creep_scan_blocked
+static tracks 1 (nearest 2.44 m), dynamic 0, align q 0.02
+standstill has lasted 19.5 s, past the 4.5 s supervisor limit
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked, creep_scan_blocked
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+static tracks 1 (nearest 2.44 m), dynamic 0, align q 0.03
+holding, stop reasons: blocked, creep_scan_blocked
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+static tracks 1 (nearest 2.44 m), dynamic 0, align q 0.03
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked, creep_scan_blocked
+standstill has lasted 24.6 s, past the 4.5 s supervisor limit
+holding, stop reasons: blocked, creep_scan_blocked
+static tracks 1 (nearest 2.45 m), dynamic 0, align q 0.02
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked, creep_scan_blocked
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked, creep_scan_blocked
+static tracks 1 (nearest 2.44 m), dynamic 0, align q 0.02
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked, creep_scan_blocked
+static tracks 1 (nearest 2.44 m), dynamic 0, align q 0.02
+standstill has lasted 29.6 s, past the 4.5 s supervisor limit
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked, creep_scan_blocked
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+static tracks 1 (nearest 2.45 m), dynamic 0, align q 0.02
+holding, stop reasons: blocked, creep_scan_blocked
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+static tracks 1 (nearest 2.44 m), dynamic 0, align q 0.02
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked, creep_scan_blocked
+standstill has lasted 34.6 s, past the 4.5 s supervisor limit
+holding, stop reasons: blocked, creep_scan_blocked
+static tracks 1 (nearest 2.44 m), dynamic 0, align q 0.02
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked, creep_scan_blocked
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked, creep_scan_blocked
+static tracks 1 (nearest 2.45 m), dynamic 0, align q 0.03
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked, creep_scan_blocked
+standstill has lasted 39.6 s, past the 4.5 s supervisor limit
+static tracks 1 (nearest 2.43 m), dynamic 0, align q 0.02
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked, creep_scan_blocked
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+static tracks 1 (nearest 2.45 m), dynamic 0, align q 0.04
+holding, stop reasons: blocked, creep_scan_blocked
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+static tracks 1 (nearest 2.44 m), dynamic 0, align q 0.02
+holding, stop reasons: blocked, creep_scan_blocked
+standstill has lasted 44.6 s, past the 4.5 s supervisor limit
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+static tracks 1 (nearest 2.45 m), dynamic 0, align q 0.01
+holding, stop reasons: blocked, creep_scan_blocked
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked, creep_scan_blocked
+map -> base_link is 0.51 s old, holding stop
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+static tracks 1 (nearest 2.45 m), dynamic 0, align q 0.03
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked, creep_scan_blocked
+standstill has lasted 49.6 s, past the 4.5 s supervisor limit
+holding, stop reasons: blocked, creep_scan_blocked
+static tracks 1 (nearest 2.45 m), dynamic 0, align q 0.03
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked, creep_scan_blocked
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked, creep_scan_blocked
+static tracks 1 (nearest 2.45 m), dynamic 0, align q 0.03
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked, creep_scan_blocked
+static tracks 1 (nearest 2.44 m), dynamic 0, align q 0.04
+standstill has lasted 54.6 s, past the 4.5 s supervisor limit
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked, creep_scan_blocked
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+static tracks 1 (nearest 2.44 m), dynamic 0, align q 0.02
+holding, stop reasons: blocked, creep_scan_blocked
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+static tracks 1 (nearest 2.43 m), dynamic 0, align q 0.04
+rejoin found no target for 0.6 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked, creep_scan_blocked
+standstill has lasted 59.7 s, past the 4.5 s supervisor limit
+holding, stop reasons: blocked, creep_scan_blocked
+static tracks 1 (nearest 2.43 m), dynamic 0, align q 0.04
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked, creep_scan_blocked
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked, creep_scan_blocked
+static tracks 1 (nearest 2.45 m), dynamic 0, align q 0.03
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked, creep_scan_blocked
+standstill has lasted 64.7 s, past the 4.5 s supervisor limit
+static tracks 1 (nearest 2.45 m), dynamic 0, align q 0.04
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked, creep_scan_blocked
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+static tracks 1 (nearest 2.44 m), dynamic 0, align q 0.03
+holding, stop reasons: blocked, creep_scan_blocked
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+static tracks 1 (nearest 2.44 m), dynamic 0, align q 0.04
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked, creep_scan_blocked
+standstill has lasted 69.7 s, past the 4.5 s supervisor limit
+holding, stop reasons: blocked, creep_scan_blocked
+static tracks 1 (nearest 2.44 m), dynamic 0, align q 0.03
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked, creep_scan_blocked
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked, creep_scan_blocked
+static tracks 1 (nearest 2.45 m), dynamic 0, align q 0.03
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+holding, stop reasons: blocked, creep_scan_blocked
+standstill has lasted 74.7 s, past the 4.5 s supervisor limit
+static tracks 1 (nearest 2.44 m), dynamic 0, align q 0.03
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+holding, stop reasons: blocked, creep_scan_blocked
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+static tracks 1 (nearest 2.45 m), dynamic 0, align q 0.02
+holding, stop reasons: blocked, creep_scan_blocked
+holding, stop reasons: blocked, creep_scan_blocked
+REJOIN: blocked_plan, lateral error 0.022 m, forward recovery at 0.30 m/s
+rejoin found no target for 0.5 s (lateral error 0.022 m, plan blocked): handing back to the frenet plan from here
+static tracks 1 (nearest 2.44 m), dynamic 0, align q 0.02
+holding, stop reasons: blocked, creep_scan_blocked
+standstill has lasted 79.7 s, past the 4.5 s supervisor limit
+stalled: no movement for 80 s
+last published command: (0.0, 0.0)
+
+run ended: stalled: no movement for 80 s
+laps 6, wrote /workspace/limo-roboracer-final/logs/tmp/photo3-solo-1e487ef

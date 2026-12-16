@@ -1,0 +1,15 @@
+{
+  "source": "photo3-solo-1e487ef",
+  "original_laser_scan_frames_available": false,
+  "stop_start_elapsed_wall_s": 283.937114238739,
+  "stop_end_elapsed_wall_s": 363.937114238739,
+  "last_pose_xyz_yaw": [
+    3.7213390155102775,
+    0.5755392211850232,
+    0.0,
+    -1.5576291971759564
+  ],
+  "gt_sample_count": 3307,
+  "first_gt_clock_s": 300.976,
+  "last_gt_clock_s": 380.32000000000005
+}

@@ -1,0 +1,77 @@
+{
+  "samples": 14946,
+  "coverage_ok": true,
+  "max_sample_gap_s": 0.18163418769836426,
+  "min_distance_by_obstacle": {
+    "obstacle_cone_0": 0.12537048896906153,
+    "obstacle_cone_1": 0.17580206795797304
+  },
+  "any_contact_measured": false,
+  "swept_clearance_lower_bound_m": 0.10218984499662158,
+  "contact_free_certified": false,
+  "max_standstill_s": 79.79981994628906,
+  "physics_contact_coverage_ok": false,
+  "physics_contact_samples": 44968,
+  "physics_max_sim_gap_s": 0.016000000000019554,
+  "physics_obstacle_contact": false,
+  "body_box_overlap_detected": false,
+  "distance_geometry": "body box only; full-car contact from all-link Gazebo physics",
+  "groundtruth_laps": null,
+  "groundtruth_laps_ok": false,
+  "lap_verification_error": "'mapping_start'",
+  "laps": 6,
+  "exit_reason": "stalled: no movement for 80 s",
+  "pass_run": false,
+  "independent_gt_progress_laps": 6.52,
+  "independent_gt_completed_laps": 6,
+  "independent_gt_lap_crossings_sim_s": [
+    25.872,
+    62.592,
+    104.064,
+    135.84,
+    168.064,
+    220.224
+  ],
+  "terminal_gt_pose": [
+    3.721338824798414,
+    0.5755400999906339,
+    -1.5576309432516229
+  ],
+  "terminal_gt_front_strip_gap_m": 0.0,
+  "terminal_gt_front_strip_nearest": "wall_0131",
+  "terminal_stop_reasons_raw": "blocked;creep_scan_blocked;reverse_scan_behind",
+  "wall_seconds": 364.1046619415283,
+  "simulation_seconds": 359.53150592042624,
+  "avg_rtf_from_gazebo_state_samples": 0.9874399959706188,
+  "min_rtf_race_clock": 0.5340538720696446,
+  "scan_cb_ms_p50_p95_p99": [
+    53.08,
+    132.16,
+    196.826
+  ],
+  "tf_lost_rows": 267,
+  "control_rows": 10602,
+  "tf_lost_tf_age_ms_p50_p95_p99": [
+    608.0,
+    653.6,
+    710.88
+  ],
+  "tf_age_max_s": 0.76400000000001,
+  "tick_dt_max_ms": 209.69843864440918,
+  "scan_cb_overruns": 348,
+  "scan_tf_missing": 162,
+  "reverse": {
+    "events": 1,
+    "refused": {
+      "scan_behind": 2386
+    }
+  },
+  "sim_s_at_node_lap_crossings": [
+    25.908,
+    62.592,
+    104.059,
+    135.869,
+    168.063,
+    220.225
+  ]
+}

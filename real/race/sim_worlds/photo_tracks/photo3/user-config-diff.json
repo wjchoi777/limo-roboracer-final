@@ -1,0 +1,11 @@
+{
+  "base_commit": "1e487ef6a42441361cb8d5a5c7db90e5a755a34a",
+  "differences": [
+    {
+      "key": "topics.scan",
+      "change": "changed",
+      "robot_yaml": "/scan",
+      "run_yaml": "/scan_real_like"
+    }
+  ]
+}

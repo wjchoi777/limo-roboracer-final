@@ -1,0 +1,468 @@
+body:
+  half_width_measured_m: 0.11
+  half_width_plan_m: 0.155
+  length_m: 0.322
+  lidar_x_m: 0.103
+  lidar_z_m: -0.034
+  sim_length_m: 0.37
+  sim_width_m: 0.31
+  width_m: 0.22
+bridge:
+  enable: true
+  exit_zero_s: 0.6
+  input_timeout_s: 0.3
+  rate_hz: 50.0
+description: LIMO PRO (Jetson Orin Nano), unified exam configuration
+diag:
+  script_timeout_s: 300
+lidar:
+  angle_increment_rad: 0.015438
+  angle_min_rad: -1.9199
+  beams: 249
+  model: PRO stock 2D lidar (measured 2026-11-18)
+  range_max_m: 64.0
+  range_min_m: 0.01
+  rate_hz: 10.0
+limits:
+  a_lat_max: 1.4
+  a_long_max: 0.6
+  path_kappa_max: 1.4
+  path_kappa_max_relaxed: 1.8
+  speed_max_mps: 1.0
+  track_kappa_narrow: 0.6
+  track_width_min_verified_m: 1.38
+  track_width_narrow_m: 1.05
+limo_status:
+  ackermann_motion_mode: 1
+  command_control_mode: 1
+  motion_mode_names:
+    0: four_wheel_diff
+    1: ackermann
+    2: mecanum
+  rc_auto_resume: 1
+  rc_resume_delay_s: 1.0
+  rc_resume_still_mps: 0.05
+  rc_status_max_age_s: 0.5
+model: PRO
+race:
+  control:
+    kappa_max: 2.0
+    kappa_rate_limit: 5.0
+    lat_i_clamp: 0.15
+    lat_i_gain: 0.08
+    lat_i_leak_s: 2.0
+    lookahead_base: 0.2
+    lookahead_floor_enable: false
+    lookahead_floor_m: 0.45
+    lookahead_gain: 0.3
+    lookahead_min_m: 0.12
+    rate_hz: 30.0
+    speed_cmd_gain: 1.0
+    v_min: 0.1
+  fast:
+    candidates: '15:2'
+    candidates2: 0:2
+    kappa_rounds: 80
+    points: 400
+    race_iters: 400
+    smooth_iters_center: 30
+    smooth_win_center: 9
+  localization:
+    amcl:
+      alpha1: 0.2
+      alpha2: 0.2
+      alpha3: 0.2
+      alpha4: 0.2
+      alpha5: 0.1
+      initial_cov_aa: 0.03
+      initial_cov_xx: 0.05
+      initial_cov_yy: 0.05
+      laser_max_range: 8.0
+      laser_min_range: 0.2
+      laser_model_type: likelihood_field
+      max_beams: 180
+      max_particles: 2000
+      min_particles: 500
+      recovery_alpha_fast: 0.1
+      recovery_alpha_slow: 0.001
+      resample_interval: 1
+      sigma_hit: 0.2
+      transform_tolerance: 0.3
+      update_min_a: 0.02
+      update_min_d: 0.02
+      z_hit: 0.5
+      z_max: 0.05
+      z_rand: 0.5
+      z_short: 0.05
+    local_tracker:
+      confirm_m: 0.08
+      gain: 0.5
+      sxy_per_m: 0.03
+      syaw_per_m: 0.02
+    mode: tracker
+    pre_corner:
+      enable: 1
+      lookahead_m: 2.0
+      max_tries: 2
+      min_interval_s: 1.0
+      speed_mps: 0.3
+    reseed:
+      after_s: 2.0
+      enable: true
+      max_events: 20
+      max_fail_at_place: 3
+      max_fix_m: 0.25
+      max_fix_rad: 0.2
+      max_move_m: 0.05
+      min_interval_s: 3.0
+      place_tol_m: 0.5
+    search:
+      beams: 240
+      cap_m: 0.5
+      cost_max_m: 0.14
+      enable: true
+      margin_min_m: 0.05
+      separate_m: 4.0
+      step_m: 0.25
+      trim: 0.8
+  map:
+    blob_attach_dist_m: 0.12
+    blob_min_area_m2: 0.1
+    hole_fill_max_m2: 1.2
+    resolution: 0.05
+  modes:
+    unified:
+      a_lat_max: 1.4
+      planner: frenet
+      speed_max: 1.0
+  obs2:
+    align:
+      coarse_rot_rad: 0.06
+      coarse_trans_m: 0.1
+      cpp: 1
+      enable: true
+      fine_steps: 2
+      max_points: 200
+      min_points: 40
+      quality_floor: 0.25
+      rot_range_rad: 0.18
+      trans_range_m: 0.2
+      wall_band_m: 0.3
+    avoid_control:
+      lat_i_clamp: 0.18
+      lat_i_gain: 0.11
+      lookahead_base_m: 0.18
+      lookahead_gain: 0.26
+      lookahead_min_m: 0.12
+    blocked_creep:
+      after_s: 1.0
+      diverge_m: 0.12
+      enable: 1
+      max_s: 10.0
+      progress_m: 0.15
+      retry_after_s: 5.0
+      reverse_after_s: 2.0
+      reverse_dist_m: 0.5
+      reverse_enable: 1
+      reverse_front_m: 0.45
+      reverse_max: 2
+      reverse_obs_clear_m: 0.08
+      reverse_speed_mps: 0.15
+      reverse_timeout_s: 5.0
+      reverse_track_m: 1.5
+      reverse_wall_floor_m: 0.05
+      reverse_window_s: 30.0
+      scan_clear_m: 0.3
+      speed_mps: 0.1
+      vehicle_moved_disp_m: 0.3
+      vehicle_moved_s: 3.0
+      vehicle_range_m: 2.0
+      vehicle_size_m: 0.2
+      vehicle_skip: 1
+    budget_ms: 45.0
+    cluster_link_cells: 1
+    cluster_min_points: 4
+    confirm_frames: 3
+    confirm_window_s: 0.8
+    dynamic:
+      brake_clear_m: 0.35
+      clear_min_m: 0.18
+      creep_speed_mps: 0.1
+      enable: true
+      follow_gap_min_m: 1.3
+      follow_gap_pass_clear_m: 0.25
+      follow_gap_range_m: 3.0
+      follow_gap_s: 0.8
+      horizon_min_s: 1.5
+      horizon_s: 2.0
+      predict_along_cos: 0.8
+      predict_along_path: 0
+      predict_travel_min_m: 0.3
+      same_dir_cos: 0.6
+      slow_speed_mps: 0.35
+      steer_around: true
+      step_s: 0.25
+      stop_hold_s: 4.0
+    final_guard_budget_s: 0.04
+    frenet:
+      anchor_tol_m: 0.08
+      beam: 3
+      budget_ms: 45.0
+      check_stride: 1
+      creep_mps: 0.1
+      creep_obs_clear_m: 0.01
+      creep_wall_clear_m: 0.0
+      d_step_m: 0.05
+      dyn_horizon_s: 2.5
+      dyn_step_s: 0.25
+      gate_join_m: 0.6
+      kappa_frac: 0.92
+      lead:
+        backoff: 1
+        backoff_drop_mps: 0.25
+        backoff_floor_mps: 0.25
+        backoff_max_s: 6.0
+        cooldown_s: 2.0
+        enable: 0
+        hold_ahead_m: 0.0
+        hold_s: 1.0
+        horizon_s: 4.0
+        kappa_max: 0.0
+        max_speed_frac: 0.85
+        min_ahead_m: 1.6
+        min_disp_m: 0.5
+        min_gain_mps: 0.15
+        pad_m: 0.05
+        pass_speed_mps: 0.0
+        range_m: 3.0
+        reserve_m: 0.5
+        room_slack_m: 0.0
+      max_gates: 3
+      obs_clear_m:
+      - 0.2
+      - 0.12
+      - 0.06
+      pass_reserve_s: 0.8
+      pass_speed_mps: 0.7
+      restart_after_s: 1.0
+      return_heading_trigger_rad: 0.5
+      return_m: 1.2
+      return_scales_extra:
+      - 2.0
+      - 2.5
+      - 3.0
+      return_trigger_m: 0.3
+      rollout_candidates: 2
+      rollout_slack_m: 0.05
+      same_dir_cos: 0.6
+      side_switch_cost: 0.3
+      slope_cap_deg: 20.0
+      speed_clear_ref_m: 0.34
+      speed_floor_mps: 0.3
+      stage_speed_mps:
+      - 0.8
+      - 0.3
+      - 0.2
+      static_coincide_m: 0.35
+      sweep_cross_frac: 0.6
+      sweep_lost_hold_s: 3.0
+      sweep_memory_s: 12.0
+      sweep_move_speed_mps: 0.1
+      sweep_yield_gap_m: 0.9
+      transition_min_m: 0.6
+      wall_clear_m:
+      - 0.05
+      - 0.03
+      - 0.02
+      wall_cost: 1.0
+      wall_cost_ref_m: 0.25
+      yield_gap_m: 0.25
+    motion:
+      min_move_m: 0.04
+      min_speed_mps: 0.03
+      window_s: 1.0
+    plan:
+      budget_ms: 45.0
+      check_stride: 1
+      ramp_in_m: 2.0
+      ramp_out_m: 1.2
+      rollout_candidates: 4
+      speed_clear_ref_m: 0.34
+    plan_age:
+      scan_stop_after_s: 1.0
+      slow_after_s: 0.6
+      slow_factor: 0.4
+      stop_after_s: 1.5
+    range_from_speed:
+      decel_mps2: 1.2
+      entry_m: 2.0
+      max_m: 3.0
+      min_m: 1.5
+      pad_m: 0.6
+    rejoin:
+      block_handover_s: 0.5
+      clear_heading_err_rad: 0.25
+      clear_lat_err_m: 0.15
+      footprint_clear_m: 0.03
+      handover_after_s: 0.5
+      lookahead_m: 0.22
+      obstacle_clear_m: 0.1
+      project_back_idx: 6
+      project_forward_idx: 46
+      rollout_dt_s: 0.05
+      rollout_horizon_s: 12.0
+      search_ahead_m: 3.0
+      search_budget_ms: 8.0
+      speed_mps: 0.3
+      suppress_s: 2.0
+      trigger_hold_s: 1.0
+      trigger_lat_err_m: 0.35
+      wall_creep_after_s: 2.0
+      wall_creep_speed_mps: 0.15
+    rollout:
+      enable: true
+      horizon_max_s: 9.0
+      horizon_min_s: 1.5
+      horizon_s: 2.0
+      reach_pad_m: 0.6
+      rollout_candidates: 4
+      step_s: 0.06
+    track:
+      accel_sigma: 0.8
+      blocked_reset_after_s: 3.0
+      blocked_reset_grace_s: 2.0
+      blocked_reset_max: 3
+      confirm_hits: 3
+      dynamic_forget_s: 0.8
+      dynamic_hits: 4
+      dynamic_speed: 0.1
+      free_gap_beams: 2
+      gate_m: 0.5
+      init_pos_var: 0.02
+      init_vel_var: 0.25
+      meas_sigma: 0.06
+      obstacle_size_max_m: 0.5
+      rest_disp_m: 0.15
+      rival_size_m: 0.55
+      static_disp_max_m: 0.3
+      static_hold_s: 0.6
+      static_max_remembered: 4
+      tentative_forget_s: 0.5
+      vehicle_hold_disp_m: 0.12
+      vehicle_hold_range_m: 1.5
+      vehicle_hold_s: 0.8
+      vehicle_hold_size_m: 0.3
+    wall_base_m: 0.12
+    wall_cap_m: 0.6
+    yaw_sigma_floor_rad: 0.0175
+    yaw_sigma_max_rad: 0.0698
+  obstacles:
+    cell_m: 0.07
+    detect_pad_m: 0.25
+    enable: true
+    hold_m: 0.0
+    lat_window_m: 0.35
+    margin_m: 0.2
+    margin_max_m: 0.28
+    margin_reserve_m: 0.05
+    max_cells: 90
+    memory_s: 1.0
+    min_hits: 2
+    narrow_gate: 0.25
+    narrow_pad: 0.0
+    narrow_speed: 1.0
+    narrow_window_m: 1.0
+    ramp_in_m: 2.5
+    ramp_in_narrow_m: 0.0
+    ramp_out_m: 1.5
+    range_m: 3.0
+    ray_step_m: 0.025
+    shortfall_m: 0.25
+    slack: 0.0
+    slack_ref: 0.0
+    speed_max: 1.0
+    speed_min: 1.0
+    tight_slack: 0.0
+    untrusted_speed: 0.35
+    use_ray_shortfall: false
+    wall_ignore_m: 0.25
+    wall_margin_m: 0.05
+  path:
+    body_clear_min: 0.07
+    candidates: 15:2,0:2,25:3
+    candidates2: 10:2,20:2,30:3,5:1
+    center_weight: 0.0
+    clear_floor: 0.0
+    kappa_allow: 0.12
+    kappa_cap: 0.0
+    kappa_floor: 0.24
+    kappa_rounds: 800
+    kappa_safety_frac: 0.92
+    length_ratio_max: 1.25
+    length_ratio_min: 0.85
+    parallel: 1
+    path_clear_min: 0.15
+    points: 800
+    precheck_enable: 1
+    precheck_step_m: 0.03
+    precheck_window_m: 0.18
+    race_iters: 9000
+    race_margin: 0.36
+    recenter_rounds: 2
+    recenter_smooth_win: 21
+    safety_margin: 0.05
+    seed_mode: traj
+    seed_smooth: 15
+    smooth_iters_center: 30
+    smooth_iters_final: 8
+    smooth_iters_race: 30
+    smooth_iters_recenter: 20
+    smooth_win_center: 9
+    smooth_win_race: 7
+    smooth_win_recenter: 5
+    smoothing_iterations: 0
+    smoothing_step: 0.3
+    v_floor: 0.2
+    widen_when_over_cap: 1
+    widen_when_relaxed: 1
+    yaw_rate_max: 1.6
+  selfcheck:
+    battery_min_v: 10.0
+    cov_along_max: 0.6
+    cov_xy_max: 0.25
+    cov_yaw_max: 0.2
+    degraded_start:
+      enable: 1
+      grace_s: 10.0
+      hard_m: 0.35
+      warn_m: 0.14
+    match_max_m: 0.14
+    match_wait_s: 180.0
+    odom_min_hz: 10.0
+    require_limo_status: true
+    scan_min_hz: 5.0
+    settle_s: 3.0
+    standstill_log_s: 4.5
+    status_banner_after_s: 10.0
+    tf_max_age_s: 0.3
+  tf:
+    slow_after_s: 0.2
+    slow_factor: 0.4
+    stop_after_s: 0.5
+  viz:
+    rate_hz: 2.0
+topics:
+  ack_cmd: /limo/ack_cmd
+  cmd_vel: /cmd_vel
+  imu: /imu
+  limo_status: /limo_status
+  odom: /odom
+  odom_filtered: /odometry/filtered
+  odom_filtered_alt: /odom/filtered
+  scan: /scan_real_like
+vehicle:
+  kappa_max_theoretical: 2.2329
+  max_central_steer_rad: 0.42
+  max_inner_steer_rad: 0.50554
+  track_m: 0.172
+  wheelbase_m: 0.2
