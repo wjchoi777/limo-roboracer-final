@@ -1,0 +1,51 @@
+{
+  "run": "photo3-duel-static-replay-c",
+  "kind": "instrumented_new_run",
+  "time": "LaserScan stamp, Gazebo clock and seconds after go",
+  "cutoff_m": 0.1,
+  "fresh_max_last_hit_age_wall_s": 0.3,
+  "range_definition": "static track centre to occupied footprint; zero inside footprint",
+  "stats": {
+    "user": {
+      "occurrences": 229,
+      "frames": 115,
+      "ids": [
+        1,
+        2,
+        3
+      ],
+      "within_10cm_wall": 0,
+      "within_10cm_cone_base": 213,
+      "within_10cm_rival": 16,
+      "within_10cm_wall_only": 0,
+      "wall_only_ids": [],
+      "fresh_wall_only": 0,
+      "fresh_wall_only_ids": [],
+      "gt_unmatched_rows": 0,
+      "minimum_wall_m": 0.42119827576282115
+    },
+    "joon": {
+      "occurrences": 453,
+      "frames": 173,
+      "ids": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "within_10cm_wall": 0,
+      "within_10cm_cone_base": 406,
+      "within_10cm_rival": 47,
+      "within_10cm_wall_only": 0,
+      "wall_only_ids": [],
+      "fresh_wall_only": 0,
+      "fresh_wall_only_ids": [],
+      "gt_unmatched_rows": 0,
+      "minimum_wall_m": 0.5172850421829518
+    }
+  }
+}
