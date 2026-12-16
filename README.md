@@ -56,7 +56,7 @@ go
 
 ### 3. 주행 중
 
-- **비상정지 = 리모컨 켜기.** 리모컨을 끄면 키보드 없이 스스로 다시 출발한다.
+- **비상정지 = 리모컨 켜기.** 리모컨을 끄면 키보드 없이 1초 뒤 스스로 다시 출발한다. 그러니 리모컨은 심판이 재시작을 허락한 순간에만 끈다(헤딩 변경 중에 끄지 않는다).
 - 상대가 앞에 서 있고 우리 차가 1 m 안으로 다가가면 닿기 전에 리모컨을 켠다. 상대가 치워지면 끈다.
 - 3번 창 키보드: `stop` 정지 · `clear` 해제 · `go` 출발 · `pose` 레이저로 자리 다시 찾기 · Ctrl+C 종료
 
@@ -65,6 +65,7 @@ go
 | 증상 | 할 것 |
 |---|---|
 | `xm` 이 "후보가 여러 개" | `xm ~/Downloads/<폴더이름>` |
+| `xm: command not found` | `source ~/.bashrc` |
 | `REFUSING TO START … 지도 일치` | `rv` 로 차 자리를 다시 찍는다 (방향 10° 안쪽) |
 | 경로를 잘못 만들었다 (방향 반대 등) | Ctrl+C 뒤 `xp` (이전 경로는 `maps/exam/old/` 로 옮겨진다) |
 | 같은 맵으로 다시 달린다 | `rr` 부터 (경로는 남아 있다) |
@@ -81,6 +82,12 @@ sed -i 's/^    mode: tracker$/    mode: amcl/' ~/Documents/limo-roboracer-final/
 
 ```bash
 bye
+```
+
+규정상 Docker 이미지도 지운다:
+
+```bash
+sudo docker rmi wj7777/limo_race:pro-humble
 ```
 
 ---
