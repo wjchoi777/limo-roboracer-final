@@ -9,6 +9,7 @@ DRIVE_WAIT=120
 DRIVE_LOGS="$DRIVE_REPO/logs/exam_drive_$$"
 DRIVE_BRINGUP=0
 DRIVE_RVIZ=0
+DRIVE_PATH_ONLY=0
 DRIVE_BRINGUP_PID=""
 DRIVE_RVIZ_PID=""
 
@@ -45,6 +46,7 @@ while [ $# -gt 0 ]; do
     --logs) DRIVE_LOGS="$2"; shift 2 ;;
     --bringup) DRIVE_BRINGUP=1; shift ;;
     --rviz) DRIVE_RVIZ=1; shift ;;
+    --path-only) DRIVE_PATH_ONLY=1; shift ;;
     *) die "모르는 옵션: $1" ;;
   esac
 done
@@ -104,6 +106,14 @@ grep -q '^PASS' "$DRIVE_LOGS/dds_check.log" \
   || die "통신 점검 실패 — 위 MISSING 줄이 원인이다 (map_server/get_state 가 MISSING 이면 RUNBOOK 3-A 폴백으로 바꾼다)"
 say '토픽 3개 + map_server/get_state 확인'
 
+if [ "$DRIVE_PATH_ONLY" = 1 ]; then
+  DRIVE_STAGE=경로만
+  [ "$DRIVE_MAP" = exam ] || die '경로만 계산하는 것은 exam 맵에서만 한다'
+  DRIVE_OLD="$(python3 -c 'import sys; sys.path.insert(0, "real/race/tools"); import exam_map; print(exam_map.retire_old_path("real/race/maps/exam") or "")')" \
+    || die '이전 경로를 치우지 못했다'
+  [ -n "$DRIVE_OLD" ] && say "이전 경로를 $DRIVE_OLD 로 치웠다"
+fi
+
 if [ "$DRIVE_MAP" = exam ] && [ ! -f "$DRIVE_REPO/real/race/maps/exam/global_path.npz" ]; then
   if [ "$DRIVE_RVIZ" = 1 ]; then
     DRIVE_STAGE=RViz
@@ -124,6 +134,12 @@ if [ "$DRIVE_MAP" = exam ] && [ ! -f "$DRIVE_REPO/real/race/maps/exam/global_pat
   stop_child "$DRIVE_RVIZ_PID"
   DRIVE_RVIZ_PID=""
   say '경로 PASS'
+fi
+
+if [ "$DRIVE_PATH_ONLY" = 1 ]; then
+  DRIVE_STAGE=경로만
+  say '경로 저장 끝. 차를 트랙에 놓고 rr -> RViz(rv) 2D Pose Estimate -> go'
+  exit 0
 fi
 
 DRIVE_STAGE=주행

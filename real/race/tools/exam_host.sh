@@ -4,6 +4,8 @@ set -uo pipefail
 EXAM_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 EXAM_STAGE=init
 EXAM_MAP="${1:-track}"
+EXAM_PATH_ONLY=0
+[ "${2:-}" = path ] && EXAM_PATH_ONLY=1
 EXAM_BRINGUP_PID=""
 EXAM_RVIZ_PID=""
 EXAM_CONTAINER=limo_race
@@ -215,7 +217,7 @@ if [ "$EXAM_MODEL" = PRO ]; then
   kill -0 "$EXAM_BRINGUP_PID" 2>/dev/null \
     || die "호스트 bringup 이 바로 죽었다 — $EXAM_BRINGUP_LOG 의 마지막 줄을 본다"
   say "호스트 bringup PID $EXAM_BRINGUP_PID, 로그 $EXAM_BRINGUP_LOG"
-  if [ "$EXAM_MAP" = exam ] && [ ! -f "$EXAM_REPO/real/race/maps/exam/global_path.npz" ]; then
+  if [ "$EXAM_MAP" = exam ] && { [ "$EXAM_PATH_ONLY" = 1 ] || [ ! -f "$EXAM_REPO/real/race/maps/exam/global_path.npz" ]; }; then
     EXAM_STAGE=RViz
     if command -v rviz2 >/dev/null 2>&1 && [ -n "${DISPLAY:-}" ]; then
       setsid env "${EXAM_DDS_UNSET[@]+"${EXAM_DDS_UNSET[@]}"}" LIMO_DRIVER_WS="$EXAM_DRIVER_WS" \
@@ -239,6 +241,7 @@ EXAM_TTY=()
 EXAM_ARGS=(--model "$EXAM_MODEL" --map "$EXAM_MAP" --wait "$EXAM_WAIT_S" --logs "$EXAM_LOGS")
 [ "$EXAM_MODEL" = LIMO1 ] && EXAM_ARGS+=(--bringup)
 [ "$EXAM_RVIZ_IN_CONTAINER" = 1 ] && EXAM_ARGS+=(--rviz)
+[ "$EXAM_PATH_ONLY" = 1 ] && EXAM_ARGS+=(--path-only)
 EXAM_RUN=(run --rm --pull=never "${EXAM_TTY[@]}" --name "$EXAM_CONTAINER"
           --network host --ipc host --privileged
           -v "$HOME:$HOME" -v /tmp/.X11-unix:/tmp/.X11-unix -w "$EXAM_REPO"

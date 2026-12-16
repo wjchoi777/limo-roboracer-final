@@ -179,7 +179,11 @@ sp() {
 
 rr() {
   ( cd "$LIMO_SC_REPO" || return 1
-    bash real/race/tools/exam_host.sh "${1:-exam}" )
+    bash real/race/tools/exam_host.sh "${1:-exam}" "${2:-}" )
+}
+
+xp() {
+  rr exam path
 }
 
 xm() {
@@ -309,6 +313,7 @@ limo_sc_wifi() {
 sc() {
   cat <<'HELP'
 xr [맵폴더]  시험장: USB 맵 설치 -> rr (RViz 에서 출발점 클릭 -> 경로 PASS -> 주행 창에 go)
+xp           경로만: RViz 에서 출발점 클릭 -> PASS 저장 후 끝 (차는 트랙 밖이어도 된다)
 xm [맵폴더]  맵 설치만 (네트워크 안 씀, 맵이 바뀌면 이전 경로를 old/ 로 치운다)
 sp [맵폴더]  와이파이 켠 상태 1회: git pull + 기종 이미지 pull/빌드 + 맵 설치
              (폴더를 안 주면 USB·Downloads 에서 YAML+PGM 짝을 찾는다)

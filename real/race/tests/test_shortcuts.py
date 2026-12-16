@@ -12,7 +12,7 @@ REPO = Path(__file__).resolve().parents[3]
 SC = REPO / 'sc.sh'
 TEXT = SC.read_text()
 RUNBOOK = (REPO / 'RUNBOOK.md').read_text()
-SHORTCUTS = ('sp', 'rr', 'xm', 'xr', 'bye', 'bu', 'ct', 'dc', 'mc', 'mp', 'pt', 'rc', 'ep',
+SHORTCUTS = ('sp', 'rr', 'xm', 'xr', 'xp', 'bye', 'bu', 'ct', 'dc', 'mc', 'mp', 'pt', 'rc', 'ep',
              'er', 'rv', 'wf', 'wn', 'sc')
 INSTALLER = REPO / 'i'
 INSTALL_SH = INSTALLER.read_text()
@@ -199,6 +199,23 @@ class ExamDay(unittest.TestCase):
                        % (SC, REPO, tmp))
         self.assertNotIn('DROVE', res.stdout)
         self.assertNotEqual(res.returncode, 0)
+
+    def test_the_path_word_asks_rr_for_the_path_alone(self):
+        lines = [l.strip() for l in body_of('xp').splitlines() if l.strip()]
+        self.assertEqual(lines, ['rr exam path'])
+        self.assertIn('"${2:-}"', body_of('rr'))
+        self.assertIn('[ "${2:-}" = path ] && EXAM_PATH_ONLY=1', HOST_SH)
+        self.assertIn('[ "$EXAM_PATH_ONLY" = 1 ] && EXAM_ARGS+=(--path-only)', HOST_SH)
+
+    def test_path_only_retires_the_old_path_computes_and_stops_before_driving(self):
+        retire = DRIVE_SH.index('exam_map.retire_old_path')
+        compute = DRIVE_SH.index('precompute_real.py --map-name exam --rviz-start')
+        stop = DRIVE_SH.index("경로 저장 끝")
+        drive = DRIVE_SH.index('ros2 launch real/launch/race.launch.py map_name')
+        self.assertLess(retire, compute)
+        self.assertLess(compute, stop)
+        self.assertLess(stop, drive)
+        self.assertIn('exit 0', DRIVE_SH[stop:drive])
 
     def test_setup_keeps_a_local_image_when_the_pull_fails_offline(self):
         body = body_of('sp')
