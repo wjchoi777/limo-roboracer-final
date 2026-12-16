@@ -66,6 +66,7 @@ go
 |---|---|
 | `xm` 이 "후보가 여러 개" | `xm ~/Downloads/<폴더이름>` |
 | `xm: command not found` | `source ~/.bashrc` |
+| `xp` 에서 2D Pose Estimate 를 찍어도 반응이 없다 | `xp` 는 그대로 두고 새 터미널에 아래 두 번째 줄 → 다시 찍는다 → `경로 저장 끝` 뒤 그 터미널 Ctrl+C |
 | `REFUSING TO START … 지도 일치` | `rv` 로 차 자리를 다시 찍는다 (방향 10° 안쪽) |
 | 경로를 잘못 만들었다 (방향 반대 등) | Ctrl+C 뒤 `xp` (이전 경로는 `maps/exam/old/` 로 옮겨진다) |
 | 같은 맵으로 다시 달린다 | `rr` 부터 (경로는 남아 있다) |
@@ -75,6 +76,14 @@ go
 ```bash
 sed -i 's/^    mode: tracker$/    mode: amcl/' ~/Documents/limo-roboracer-final/real/config/robot.yaml
 ```
+
+`xp` 클릭 무반응일 때 (새 터미널):
+
+```bash
+source /opt/ros/humble/setup.bash && ROS_LOCALHOST_ONLY=1 RMW_IMPLEMENTATION=rmw_fastrtps_cpp ros2 run tf2_ros static_transform_publisher --frame-id map --child-frame-id rviz_pick
+```
+
+`rv` 는 새 터미널에서 따로 `source` 없이 바로 친다(ROS 와 전송 설정을 스스로 맞춘다).
 
 ### 5. 끝나면
 
